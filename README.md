@@ -155,6 +155,10 @@ bash scripts/deploy.sh
 
 [Muse2API](https://github.com/paipiange/muse2api) 是部署在用户自己机器（或自有服务器）上的开源多模态网关，工作台把它当作一类可选后端接入。所有请求由 Host 发送，密钥不进入浏览器代码。
 
+> **说明**：Muse2API 是独立运行的服务器代码，本插件只是它的客户端，不包含、也不托管服务端。获取方式：
+> - **服务端源码**：[github.com/paipiange/muse2api](https://github.com/paipiange/muse2api)（可 Fork 后按仓库说明自行部署）
+> - **一键安装 exe 与工作台源码**：[夸克网盘](https://pan.quark.cn/s/45db6a9f9140)
+
 1. **部署服务**：按 Muse2API 仓库说明在本机或自有服务器启动服务，默认监听 `http://127.0.0.1:18610`。本地服务不必暴露到公网；若使用反代，请配置 HTTPS 并限制来源。
 2. **添加后端**：设置中心 → 后端管理 → 新增，类型选择「Muse2API」，填写 Base URL（可带或不带 `/v1`，会自动规范化）与 API Key。
 3. **连接测试**：点「测试连接」。工作台调用 `GET /v1/models` 校验密钥与服务可达性，不会消耗生成额度，并区分 401/403/404/断网给出可操作提示。
