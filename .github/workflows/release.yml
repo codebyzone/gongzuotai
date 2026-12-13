@@ -57,6 +57,11 @@ jobs:
             echo '```bash'
             echo "npm install -g ./dsh-paipiange-${VERSION}.tgz  # 或放入 profile 的 node_modules"
             echo '```'
+            echo ""
+            echo "### 下载"
+            echo ""
+            echo "- **GitHub**：本页 Assets 中的 \`dsh-paipiange-${VERSION}.tgz\`"
+            echo "- **夸克网盘**：一键安装 exe 与工作台源码 https://pan.quark.cn/s/61599daa3e9b"
           } > dist/RELEASE_NOTES.md
 
       - name: Create GitHub Release
