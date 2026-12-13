@@ -8191,6 +8191,112 @@
   font-size: 13px;
 }
 
+.pa-root .pa-muse__about {
+  border: 1px solid var(--pa-border-soft);
+  border-radius: var(--pa-radius-lg);
+  background: color-mix(in srgb, var(--pa-surface-panel) 60.0%, transparent);
+}
+
+.pa-root .pa-muse__about summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pa-gold);
+  list-style: none;
+  border-radius: var(--pa-radius-lg);
+  user-select: none;
+}
+
+.pa-root .pa-muse__about summary::-webkit-details-marker {
+  display: none;
+}
+
+.pa-root .pa-muse__about summary:focus-visible {
+  outline: 2px solid var(--pa-gold);
+  outline-offset: -2px;
+}
+
+.pa-root .pa-muse__about-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 16px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--pa-text);
+}
+
+.pa-root .pa-muse__about-body p {
+  margin: 0;
+}
+
+.pa-root .pa-muse__about-links {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pa-root .pa-muse__about-links li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--pa-border-soft);
+  border-radius: var(--pa-radius-md);
+  background: color-mix(in srgb, var(--pa-surface) 70.0%, transparent);
+}
+
+.pa-root .pa-muse__about-link-label {
+  font-size: 12px;
+  color: var(--pa-muted);
+  white-space: nowrap;
+}
+
+.pa-root .pa-muse__about-links a {
+  flex: 1;
+  min-width: 160px;
+  font-size: 12px;
+  color: var(--pa-gold);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.pa-root .pa-muse__about-links a:hover {
+  text-decoration: underline;
+}
+
+.pa-root .pa-muse__copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  min-height: 28px;
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-surface);
+  color: var(--pa-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pa-root .pa-muse__copy-btn:hover {
+  border-color: var(--pa-gold);
+  color: var(--pa-gold);
+}
+
+.pa-root .pa-muse__copy-btn:focus-visible {
+  outline: 2px solid var(--pa-gold);
+  outline-offset: 1px;
+}
+
 .pa-root .pa-muse__grid {
   display: grid;
   grid-template-columns: 1fr;

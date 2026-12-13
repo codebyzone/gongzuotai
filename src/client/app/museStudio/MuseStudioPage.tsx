@@ -12,10 +12,12 @@ import {
   ChatCircleText,
   CheckCircle,
   CloudArrowUp,
+  CopySimple,
   DownloadSimple,
   FolderOpen,
   Gear,
   ImageSquare,
+  Info,
   PaperPlaneTilt,
   SpinnerGap,
   UploadSimple,
@@ -100,6 +102,11 @@ const PHASE_LABELS: Record<string, string> = {
   cancelled_local: '已取消',
 }
 
+const MUSE2API_ABOUT_LINKS = [
+  { key: 'github', label: '服务端源码（GitHub，可 Fork）', url: 'https://github.com/paipiange/muse2api' },
+  { key: 'quark', label: '一键安装 exe 与工作台源码（夸克网盘）', url: 'https://pan.quark.cn/s/61599daa3e9b' },
+] as const
+
 const TASK_STATUS_LABELS: Record<string, string> = {
   queued: '排队中',
   running: '进行中',
@@ -143,6 +150,7 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
   const [chatInput, setChatInput] = useState('')
   const [chatBusy, setChatBusy] = useState(false)
   const [chatError, setChatError] = useState<string | null>(null)
+  const [copiedLink, setCopiedLink] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pollAbortRef = useRef<AbortController | null>(null)
 
@@ -477,6 +485,19 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
     }
   }
 
+  const copyLink = async (key: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedLink(key)
+      onToast('链接已复制', 'success')
+      window.setTimeout(() => {
+        setCopiedLink((current) => (current === key ? '' : current))
+      }, 2000)
+    } catch {
+      onToast('复制失败，请手动复制链接', 'warning')
+    }
+  }
+
   const videoResultId = !imageMode && task?.status === 'success' ? String(task.result.assetId ?? '') : ''
   const videoMeta = !imageMode && task?.status === 'success'
     ? task.result as { width?: number; height?: number; durationSec?: number; fps?: number }
@@ -552,6 +573,40 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
           <button type="button" className="pa-btn pa-btn--primary" onClick={onOpenSettings}>去设置中心配置</button>
         </section>
       )}
+
+      <details className="pa-muse__about">
+        <summary>
+          <Info aria-hidden="true" size={16} />
+          <span>关于 Muse2API（是什么 · 怎么安装）</span>
+        </summary>
+        <div className="pa-muse__about-body">
+          <p>
+            <strong>Muse2API 是独立运行的服务器代码</strong>：它把 Muse 网页的聊天、生图、生视频能力封装成
+            OpenAI 兼容接口。工作台只是它的客户端——通过你配置的 Base URL 与 API Key 调用服务，
+            <strong>插件本身不包含、也不托管 Muse2API 服务端代码</strong>。
+          </p>
+          <ul className="pa-muse__about-links">
+            {MUSE2API_ABOUT_LINKS.map((item) => (
+              <li key={item.key}>
+                <span className="pa-muse__about-link-label">{item.label}</span>
+                <a href={item.url} target="_blank" rel="noopener noreferrer">{item.url.replace(/^https?:\/\//, '')}</a>
+                <button
+                  type="button"
+                  className="pa-muse__copy-btn"
+                  onClick={() => void copyLink(item.key, item.url)}
+                >
+                  {copiedLink === item.key
+                    ? <><CheckCircle aria-hidden="true" size={13} weight="fill" /> 已复制</>
+                    : <><CopySimple aria-hidden="true" size={13} /> 复制</>}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="pa-muse__hint">
+            安装并启动服务后，到「设置中心」新增 Muse2API 后端：默认地址 http://127.0.0.1:18610，填入你的 API Key 即可使用。
+          </p>
+        </div>
+      </details>
 
       <div className="pa-muse__grid">
         <section className="pa-muse__panel" aria-label="创作模式与参考素材">
