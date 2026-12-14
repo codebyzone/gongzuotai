@@ -954,6 +954,24 @@ const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 21,
+    name: 'inspiration-saves',
+    sql: `
+      CREATE TABLE IF NOT EXISTS inspiration_saves (
+        id TEXT PRIMARY KEY,
+        source_url TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        author TEXT NOT NULL DEFAULT '',
+        source_platform TEXT NOT NULL CHECK(source_platform IN ('gzh','xhs','hotspot')),
+        source_label TEXT NOT NULL DEFAULT '',
+        cover_url TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_inspiration_saves_created ON inspiration_saves(created_at DESC);
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

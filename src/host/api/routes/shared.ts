@@ -3,6 +3,7 @@ import type { SettingsRepository } from '../../storage/SettingsRepository'
 import type { AssetRepository } from '../../storage/assetRepository'
 import type { TemplateRepository } from '../../storage/templateRepository'
 import type { InspirationRepository } from '../../storage/inspirationRepository'
+import type { SavedInspirationRepository } from '../../storage/SavedInspirationRepository'
 import type { PublishRepository } from '../../storage/publishRepository'
 import type { TaskRepository } from '../../storage/taskRepository'
 import type { GraphicSessionRepository } from '../../storage/graphicSessionRepository'
@@ -29,6 +30,7 @@ export type ApiDeps = {
   assets: AssetRepository
   templates: TemplateRepository
   inspirations: InspirationRepository
+  savedInspirations: SavedInspirationRepository
   publish: PublishRepository
   exports: ExportService
   tasks: TaskRepository

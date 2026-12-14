@@ -998,8 +998,29 @@
   font-size: 12px;
 }
 
+/* ---------- 爆款榜单 / 账号二级视图 ---------- */
+
+.pa-root .pa-hot__account-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--pa-panel);
+  border: 1px solid var(--pa-border-soft);
+  border-radius: var(--pa-radius-md);
+}
+
+.pa-root .pa-hot__account-panel {
+  width: min(720px, 100%);
+}
+
 @container (max-width: 640px) {
   .pa-root .pa-hot__article {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .pa-root .pa-hot__account-row {
     gap: 10px;
     padding: 12px;
   }

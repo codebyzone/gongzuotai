@@ -26,6 +26,7 @@ import { registerStorybookRoutes } from './routes/storybook'
 import { registerComicRoutes } from './routes/comic'
 import { registerGzhRoutes } from './routes/gzh'
 import { registerHotSpotRoutes } from './routes/hotspot'
+import { registerInspirationSaveRoutes } from './routes/inspiration'
 import { registerMuseRoutes } from './routes/muse'
 import type { ApiDeps, RegisterRoute } from './routes/shared'
 
@@ -42,5 +43,6 @@ export function registerApiRoutes(deps: ApiDeps, register: RegisterRoute) {
   registerComicRoutes(deps, register)
   registerGzhRoutes(deps, register)
   registerHotSpotRoutes(deps, register)
+  registerInspirationSaveRoutes(deps, register)
   registerMuseRoutes(deps, register)
 }

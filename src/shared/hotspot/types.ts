@@ -177,3 +177,250 @@ export const REDFOX_ERROR_MESSAGES: Record<string, string> = {
   NOT_CONFIGURED: '请先配置 RedFox API Key',
   DISABLED: '热点数据源未启用',
 }
+
+// ---------------------------------------------------------------------------
+// 爆款榜单（一期）
+// ---------------------------------------------------------------------------
+
+export type RankPlatform = 'gzh' | 'xhs'
+
+export const RANK_PLATFORM_LABELS: Record<RankPlatform, string> = {
+  gzh: '公众号',
+  xhs: '小红书',
+}
+
+export type RankKind =
+  | 'gzh-tenw' | 'gzh-original' | 'gzh-strength' | 'gzh-growth' | 'gzh-headline'
+  | 'xhs-daily' | 'xhs-weekly' | 'xhs-darkhorse'
+
+export const RANK_KIND_ORDER: RankKind[] = [
+  'gzh-headline', 'gzh-original', 'gzh-growth', 'gzh-strength', 'gzh-tenw',
+  'xhs-daily', 'xhs-weekly', 'xhs-darkhorse',
+]
+
+/** 公众号 10W+/原创榜单分类（上游口径，无美食/民生/时事）。 */
+export const GZH_CATEGORIES_TENW = [
+  '总排名', '人文资讯', '知识百科', '健康养生', '时尚潮流', '乐活生活', '旅游出行',
+  '搞笑幽默', '情感心理', '体育娱乐', '美容美体', '文摘精选', '财富理财', '科技数码',
+  '创投商业', '汽车交通', '房产楼市', '职场发展', '教育考试', '学术研究', '企业品牌',
+] as const
+
+/** 公众号实力/头条增长榜单分类（上游口径全量）。 */
+export const GZH_CATEGORIES_FULL = [
+  '总排名', '人文资讯', '知识百科', '健康养生', '时尚潮流', '美食餐饮', '乐活生活',
+  '旅游出行', '搞笑幽默', '情感心理', '体育娱乐', '美容美体', '文摘精选', '民生资讯',
+  '财富理财', '科技数码', '创投商业', '汽车交通', '房产楼市', '职场发展', '教育考试',
+  '学术研究', '企业品牌', '时事新闻',
+] as const
+
+/** 小红书榜单分类（上游口径全量）。 */
+export const XHS_CATEGORIES = [
+  '综合全部', '出行代步', '休闲爱好', '影视娱乐', '数码科技', '医疗保健', '综合杂项',
+  '星座情感', '时尚穿搭', '婚庆婚礼', '拍摄记录', '学习教育', '化妆美容', '居家装修',
+  '旅行度假', '亲子育儿', '个人护理', '美味佳肴', '职业发展', '宠物天地', '潮流鞋包',
+  '日常生活', '科学探索', '新闻资讯', '体育锻炼',
+] as const
+
+export interface RankMeta {
+  kind: RankKind
+  platform: RankPlatform
+  label: string
+  /** 是否支持分类筛选（不支持时 UI 隐藏分类）。 */
+  hasCategory: boolean
+  defaultCategory: string
+  categories: string[]
+  /** 数据更新时间口径（展示用）。 */
+  hint: string
+}
+
+export const RANK_META: Record<RankKind, RankMeta> = {
+  'gzh-tenw': {
+    kind: 'gzh-tenw', platform: 'gzh', label: '10W+ 阅读', hasCategory: true,
+    defaultCategory: '总排名', categories: [...GZH_CATEGORIES_TENW],
+    hint: '每日 18:30 更新昨日数据',
+  },
+  'gzh-original': {
+    kind: 'gzh-original', platform: 'gzh', label: '原创爆款', hasCategory: true,
+    defaultCategory: '总排名', categories: [...GZH_CATEGORIES_TENW],
+    hint: '每日 18:30 更新昨日数据',
+  },
+  'gzh-strength': {
+    kind: 'gzh-strength', platform: 'gzh', label: '综合实力', hasCategory: true,
+    defaultCategory: '总排名', categories: [...GZH_CATEGORIES_FULL],
+    hint: '每日 14:00 更新昨日数据',
+  },
+  'gzh-growth': {
+    kind: 'gzh-growth', platform: 'gzh', label: '阅读增长', hasCategory: false,
+    defaultCategory: '总排名', categories: [],
+    hint: '每日更新昨日数据',
+  },
+  'gzh-headline': {
+    kind: 'gzh-headline', platform: 'gzh', label: '头条增长', hasCategory: true,
+    defaultCategory: '总排名', categories: [...GZH_CATEGORIES_FULL],
+    hint: '每周一下午更新上周数据',
+  },
+  'xhs-daily': {
+    kind: 'xhs-daily', platform: 'xhs', label: '日榜', hasCategory: true,
+    defaultCategory: '综合全部', categories: [...XHS_CATEGORIES],
+    hint: '每日 18:00 更新昨日榜单',
+  },
+  'xhs-weekly': {
+    kind: 'xhs-weekly', platform: 'xhs', label: '七日榜', hasCategory: true,
+    defaultCategory: '综合全部', categories: [...XHS_CATEGORIES],
+    hint: '每日 19:00 更新昨日榜单',
+  },
+  'xhs-darkhorse': {
+    kind: 'xhs-darkhorse', platform: 'xhs', label: '黑马榜', hasCategory: true,
+    defaultCategory: '综合全部', categories: [...XHS_CATEGORIES],
+    hint: '低粉账号爆款，每日 18:00 更新昨日数据',
+  },
+}
+
+export interface RankQuery {
+  kind: RankKind
+  /** 分类（未传或非法时由 Host 使用榜单默认分类）。 */
+  category?: string
+  /** 榜单日期 YYYY-MM-DD；头条增长榜为统计周周一（Host 自动兜底）。 */
+  rankDate?: string
+  /** 综合实力榜周期。 */
+  rankType?: 'day' | 'week' | 'month'
+  /** 头条增长榜页码（1-5）。 */
+  page?: number
+  startDate?: string
+  endDate?: string
+}
+
+export interface RankMetric {
+  label: string
+  value: string
+}
+
+export interface RankItem {
+  id: string
+  /** 榜单内顺序（从 1 开始，分页榜单为页内顺序）。 */
+  rank: number | null
+  title: string
+  author: string
+  url?: string
+  summary?: string
+  coverUrl?: string
+  authorAvatar?: string
+  publicTime?: string
+  category?: string
+  metrics: RankMetric[]
+  /** 账号标识（用于「查看作品」搜索），上游缺失时不展示入口。 */
+  accountId?: string
+}
+
+export interface RankResult {
+  kind: RankKind
+  label: string
+  category?: string
+  rankDate?: string
+  items: RankItem[]
+  total: number | null
+  cacheState: 'fresh' | 'stale' | 'miss'
+  fetchedAt: string | null
+  expiresAt: string | null
+  /** 只读列表未命中缓存时为 true（客户端提示「需要付费刷新」）。 */
+  needsFetch: boolean
+  usage: { attemptedToday: number; dailyLimit: number }
+  error?: { code: string; message: string }
+}
+
+// ---------------------------------------------------------------------------
+// 账号搜索与作品列表（一期）
+// ---------------------------------------------------------------------------
+
+export type AccountSortType = '_0' | '_2' | '_4'
+
+export interface AccountSearchQuery {
+  platform: RankPlatform
+  keyword: string
+  /** 从 0 开始，每页 +20。 */
+  offset: number
+  sortType?: AccountSortType
+}
+
+export interface AccountInfoItem {
+  /** gzh=微信号；xhs=userid。 */
+  id: string
+  platform: RankPlatform
+  name: string
+  avatar?: string
+  description?: string
+  fans?: number
+  works?: number
+  category?: string
+  verify?: string
+  extra: Record<string, string>
+}
+
+export interface AccountSearchResult {
+  platform: RankPlatform
+  keyword: string
+  items: AccountInfoItem[]
+  total: number | null
+  hasMore: boolean
+  usage: { attemptedToday: number; dailyLimit: number }
+}
+
+export interface AccountWorkQuery {
+  platform: RankPlatform
+  accountId: string
+  accountName?: string
+  offset: number
+  sortType?: AccountSortType
+}
+
+export interface AccountWorkItem {
+  id: string
+  title: string
+  url?: string
+  summary?: string
+  coverUrl?: string
+  publicTime?: string
+  views?: number
+  likes?: number
+  comments?: number
+  shares?: number
+  collects?: number
+  original?: boolean
+}
+
+export interface AccountWorksResult {
+  platform: RankPlatform
+  account: { id: string; name: string; avatar?: string }
+  items: AccountWorkItem[]
+  hasMore: boolean
+  usage: { attemptedToday: number; dailyLimit: number }
+}
+
+// ---------------------------------------------------------------------------
+// 灵感收藏（存为灵感）
+// ---------------------------------------------------------------------------
+
+export type InspirationSourcePlatform = 'gzh' | 'xhs' | 'hotspot'
+
+export interface SavedInspiration {
+  id: string
+  title: string
+  summary: string
+  author: string
+  sourceUrl: string | null
+  sourcePlatform: InspirationSourcePlatform
+  /** 来源描述（如「公众号 · 原创爆款」）。 */
+  sourceLabel: string
+  coverUrl: string | null
+  createdAt: string
+}
+
+export interface SaveInspirationInput {
+  title: string
+  summary?: string
+  author?: string
+  sourceUrl?: string
+  sourcePlatform: InspirationSourcePlatform
+  sourceLabel?: string
+  coverUrl?: string
+}

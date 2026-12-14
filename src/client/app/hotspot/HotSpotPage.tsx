@@ -13,11 +13,13 @@ import {
   DownloadSimple,
   FileCsv,
   FolderOpen,
+  Lightbulb,
   MagnifyingGlass,
   Newspaper,
   NotePencil,
   Star,
   Trash,
+  UsersThree,
   WarningCircle,
   X,
 } from '@phosphor-icons/react'
@@ -26,6 +28,12 @@ import {
   ARTICLE_PLATFORM_LABELS,
   HOT_PLATFORM_IDS,
   HOT_PLATFORM_LABELS,
+  RANK_KIND_ORDER,
+  RANK_META,
+  RANK_PLATFORM_LABELS,
+  type AccountInfoItem,
+  type AccountSearchResult,
+  type AccountWorksResult,
   type ArticleSearchItem,
   type ArticleSearchPlatform,
   type ArticleSearchRange,
@@ -36,15 +44,25 @@ import {
   type HotQuery,
   type HotRange,
   type RadarTopic,
+  type RankKind,
+  type RankPlatform,
+  type RankQuery,
+  type RankResult,
+  type SaveInspirationInput,
 } from '../../../shared/hotspot/types'
 import {
   addHotFavorite,
+  addSavedInspiration,
   createHotSpotGzhDraft,
   deleteHotFavorite,
+  getAccountWorks,
   getGzhCapabilities,
+  getHotRankList,
   getHotSpotList,
   listHotFavorites,
+  refreshHotRank,
   refreshHotSpot,
+  searchHotAccounts,
   searchHotArticles,
   updateHotFavorite,
 } from '../hostClient'
@@ -136,7 +154,7 @@ export function HotSpotPage({
   onOpenSettings: () => void
   onOpenGzhProject: (projectId: string) => void
 }) {
-  const [tab, setTab] = useState<'aggregate' | 'platform' | 'favorites' | 'articles'>('aggregate')
+  const [tab, setTab] = useState<'aggregate' | 'platform' | 'favorites' | 'articles' | 'ranks'>('aggregate')
   const [range, setRange] = useState<HotRange>('today')
   const [platform, setPlatform] = useState<HotPlatform>('weibo')
   const [search, setSearch] = useState('')
@@ -178,6 +196,30 @@ export function HotSpotPage({
   const [articleGzhPage, setArticleGzhPage] = useState(0)
   const [articleXhsPage, setArticleXhsPage] = useState(1)
 
+  const [rankPlatform, setRankPlatform] = useState<RankPlatform>('gzh')
+  const [rankKind, setRankKind] = useState<RankKind>('gzh-headline')
+  const [rankCategory, setRankCategory] = useState('')
+  const [rankResult, setRankResult] = useState<RankResult | null>(null)
+  const [rankLoading, setRankLoading] = useState(false)
+  const [rankError, setRankError] = useState('')
+  const [rankRefreshing, setRankRefreshing] = useState(false)
+  const [rankConfirm, setRankConfirm] = useState(false)
+  const [savingInspirationKey, setSavingInspirationKey] = useState('')
+
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [accountPlatform, setAccountPlatform] = useState<RankPlatform>('gzh')
+  const [accountKeyword, setAccountKeyword] = useState('')
+  const [accountResult, setAccountResult] = useState<AccountSearchResult | null>(null)
+  const [accountLoading, setAccountLoading] = useState(false)
+  const [accountError, setAccountError] = useState('')
+  const [accountConfirm, setAccountConfirm] = useState<'' | 'search' | 'more' | 'works' | 'worksMore'>('')
+  const [accountOffset, setAccountOffset] = useState(0)
+  const [worksAccount, setWorksAccount] = useState<AccountInfoItem | null>(null)
+  const [worksResult, setWorksResult] = useState<AccountWorksResult | null>(null)
+  const [worksLoading, setWorksLoading] = useState(false)
+  const [worksError, setWorksError] = useState('')
+  const [worksOffset, setWorksOffset] = useState(0)
+
   const articleToday = articleDayKey(new Date())
   const articleMinStart = articleDayKey(new Date(Date.now() - 29 * 86400_000))
 
@@ -199,7 +241,7 @@ export function HotSpotPage({
   }, [])
 
   useEffect(() => {
-    if (tab === 'favorites' || tab === 'articles') return
+    if (tab === 'favorites' || tab === 'articles' || tab === 'ranks') return
     void loadList(query)
     // 切 tab / 范围 / 平台只读缓存，不产生第三方请求。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -236,17 +278,20 @@ export function HotSpotPage({
 
   // Escape 关闭抽屉与弹窗。
   useEffect(() => {
-    if (!detail && !settingsOpen && !refreshConfirm && !articleConfirm) return
+    if (!detail && !settingsOpen && !refreshConfirm && !articleConfirm && !rankConfirm && !accountConfirm && !accountOpen) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setDetail(null)
       setSettingsOpen(false)
       setRefreshConfirm(false)
       setArticleConfirm('')
+      setRankConfirm(false)
+      setAccountConfirm('')
+      setAccountOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [detail, settingsOpen, refreshConfirm, articleConfirm])
+  }, [detail, settingsOpen, refreshConfirm, articleConfirm, rankConfirm, accountConfirm, accountOpen])
 
   const doRefresh = async (force: boolean) => {
     setRefreshConfirm(false)
@@ -380,6 +425,157 @@ export function HotSpotPage({
       'application/json',
     )
     onToast('已导出 JSON（本机生成，不经网络）', 'success')
+  }
+
+  // ---------- 爆款榜单（一期） ----------
+
+  const rankMeta = RANK_META[rankKind]
+  const rankQuery: RankQuery = useMemo(() => ({
+    kind: rankKind,
+    ...(rankMeta.hasCategory && rankCategory ? { category: rankCategory } : {}),
+  }), [rankKind, rankMeta.hasCategory, rankCategory])
+
+  const loadRank = useCallback(async (next: RankQuery) => {
+    setRankLoading(true)
+    setRankError('')
+    try {
+      setRankResult(await getHotRankList(next))
+    } catch (cause) {
+      setRankResult(null)
+      setRankError(cause instanceof Error ? cause.message : '读取榜单缓存失败')
+    } finally {
+      setRankLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (tab !== 'ranks') return
+    void loadRank(rankQuery)
+    // 切榜单 / 分类只读本地缓存，不产生第三方请求。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, rankQuery, loadRank])
+
+  const switchRankPlatform = (next: RankPlatform) => {
+    if (next === rankPlatform) return
+    setRankPlatform(next)
+    const kinds = RANK_KIND_ORDER.filter((kind) => RANK_META[kind].platform === next)
+    setRankKind(kinds[0])
+    setRankCategory('')
+  }
+
+  const switchRankKind = (next: RankKind) => {
+    if (next === rankKind) return
+    setRankKind(next)
+    setRankCategory('')
+  }
+
+  const doRankRefresh = async () => {
+    setRankConfirm(false)
+    setRankRefreshing(true)
+    try {
+      const next = await refreshHotRank(rankQuery)
+      setRankResult(next)
+      onToast(next.items.length > 0 ? `榜单已更新（${next.items.length} 条）` : '榜单已更新（上游暂无数据）', 'success')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '刷新榜单失败', 'warning')
+    } finally {
+      setRankRefreshing(false)
+    }
+  }
+
+  // ---------- 账号搜索与作品 ----------
+
+  const openAccountPanel = (keyword = '') => {
+    setAccountKeyword(keyword)
+    setAccountPlatform(rankPlatform)
+    setAccountResult(null)
+    setAccountError('')
+    setAccountOffset(0)
+    setWorksAccount(null)
+    setWorksResult(null)
+    setWorksError('')
+    setWorksOffset(0)
+    setAccountOpen(true)
+  }
+
+  const runAccountSearch = async (offset: number, append: boolean) => {
+    setAccountLoading(true)
+    setAccountError('')
+    try {
+      const res = await searchHotAccounts({
+        platform: accountPlatform,
+        keyword: accountKeyword.trim().slice(0, 100),
+        offset,
+      })
+      setAccountResult((prev) => (append && prev && prev.platform === accountPlatform
+        ? { ...res, items: [...prev.items, ...res.items] }
+        : res))
+      setAccountOffset(offset)
+      onToast(res.items.length > 0 ? `找到 ${res.total ?? res.items.length} 个账号` : '没有找到匹配账号', res.items.length > 0 ? 'success' : 'info')
+    } catch (cause) {
+      setAccountError(cause instanceof Error ? cause.message : '账号搜索失败')
+    } finally {
+      setAccountLoading(false)
+    }
+  }
+
+  const startAccountSearch = () => {
+    if (!accountKeyword.trim()) {
+      onToast('请输入账号搜索关键词', 'warning')
+      return
+    }
+    setAccountConfirm('search')
+  }
+
+  const runWorks = async (account: AccountInfoItem, offset: number, append: boolean) => {
+    setWorksLoading(true)
+    setWorksError('')
+    try {
+      const res = await getAccountWorks({
+        platform: account.platform,
+        accountId: account.id,
+        accountName: account.name,
+        offset,
+      })
+      setWorksResult((prev) => (append && prev ? { ...res, items: [...prev.items, ...res.items] } : res))
+      setWorksOffset(offset)
+      onToast(res.items.length > 0 ? `已加载 ${res.items.length} 篇作品` : '该账号暂无作品数据', res.items.length > 0 ? 'success' : 'info')
+    } catch (cause) {
+      setWorksError(cause instanceof Error ? cause.message : '读取作品失败')
+    } finally {
+      setWorksLoading(false)
+    }
+  }
+
+  const openWorks = (account: AccountInfoItem) => {
+    setWorksAccount(account)
+    setWorksResult(null)
+    setWorksError('')
+    setWorksOffset(0)
+    setAccountConfirm('works')
+  }
+
+  const confirmAccountAction = () => {
+    const mode = accountConfirm
+    setAccountConfirm('')
+    if (mode === 'search') void runAccountSearch(0, false)
+    else if (mode === 'more') void runAccountSearch(accountOffset + 20, true)
+    else if (mode === 'works' && worksAccount) void runWorks(worksAccount, 0, false)
+    else if (mode === 'worksMore' && worksAccount) void runWorks(worksAccount, worksOffset + 20, true)
+  }
+
+  // ---------- 存为灵感 ----------
+
+  const saveInspiration = async (input: SaveInspirationInput, key: string) => {
+    setSavingInspirationKey(key)
+    try {
+      const { reused } = await addSavedInspiration(input)
+      onToast(reused ? '该内容已在灵感中心的「热点收藏」里' : '已存入灵感中心「热点收藏」', reused ? 'info' : 'success')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '存为灵感失败', 'warning')
+    } finally {
+      setSavingInspirationKey('')
+    }
   }
 
   const saveNote = async () => {
@@ -530,6 +726,302 @@ export function HotSpotPage({
           </li>
         ))}
       </ol>
+    )
+  }
+
+  const renderRankRow = (item: RankResult['items'][number]) => {
+    const saveKey = `rank:${item.id}`
+    return (
+      <li key={item.id} className="pa-hot__article">
+        <div className="pa-hot__article-cover">
+          {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" /> : item.authorAvatar ? <img src={item.authorAvatar} alt="" loading="lazy" /> : <Newspaper aria-hidden="true" size={20} />}
+        </div>
+        <div className="pa-hot__article-body">
+          <div className="pa-hot__article-head">
+            {item.rank !== null && <span className="pa-hot__order">{String(item.rank).padStart(2, '0')}</span>}
+            {item.url ? (
+              <button type="button" className="pa-hot__title" onClick={() => safeOpen(item.url as string)}>
+                {item.title}<ArrowSquareOut aria-hidden="true" size={13} />
+              </button>
+            ) : (
+              <span className="pa-hot__article-title">{item.title}</span>
+            )}
+          </div>
+          <div className="pa-hot__chips">
+            {item.author && <span className="pa-hot__chip-sm">{item.author}</span>}
+            {item.category && <span className="pa-hot__chip-sm">{item.category}</span>}
+            {item.publicTime && <span className="pa-hot__chip-sm">{formatLocalTime(item.publicTime)}</span>}
+            {item.metrics.map((metric) => (
+              <span key={metric.label} className="pa-hot__tag">{metric.label} {metric.value}</span>
+            ))}
+          </div>
+          {item.summary && <p className="pa-hot__article-summary">{item.summary}</p>}
+        </div>
+        <div className="pa-hot__actions">
+          {item.accountId && (
+            <button type="button" className="pa-hot__btn" onClick={() => openAccountPanel(item.author)}>
+              <UsersThree aria-hidden="true" size={15} />查作品
+            </button>
+          )}
+          <button
+            type="button"
+            className="pa-hot__btn"
+            disabled={savingInspirationKey === saveKey}
+            onClick={() => void saveInspiration({
+              title: item.title,
+              summary: item.summary ?? '',
+              author: item.author,
+              sourceUrl: item.url,
+              sourcePlatform: rankMeta.platform,
+              sourceLabel: `${RANK_PLATFORM_LABELS[rankMeta.platform]} · ${rankMeta.label}`,
+              coverUrl: item.coverUrl,
+            }, saveKey)}
+          >
+            <Lightbulb aria-hidden="true" size={15} />{savingInspirationKey === saveKey ? '保存中…' : '存为灵感'}
+          </button>
+        </div>
+      </li>
+    )
+  }
+
+  const renderRanksTab = () => {
+    if (rankLoading) {
+      return <div className="pa-hot__spinner" role="status" aria-live="polite"><span className="pa-hot__spinner-dot" aria-hidden="true" />正在读取榜单缓存…</div>
+    }
+    if (rankError) {
+      return (
+        <div className="pa-hot__banner" data-tone="danger" role="alert">
+          <WarningCircle aria-hidden="true" size={18} />
+          <span>{rankError}</span>
+          <button type="button" className="pa-hot__btn" onClick={() => void loadRank(rankQuery)}>重试</button>
+        </div>
+      )
+    }
+    if (!rankResult) return null
+    if (rankResult.cacheState === 'miss') {
+      return (
+        <div className="pa-hot__empty">
+          <div className="pa-hot__empty-icon"><Crosshair aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>该榜单暂无本地缓存</h2>
+          <p>{rankMeta.hint}。榜单数据只在本机缓存，首次查看需要向 RedFox 发起一次真实请求（按调用计费），请确认后加载。</p>
+          <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setRankConfirm(true)} disabled={rankRefreshing}>
+            <ArrowClockwise aria-hidden="true" size={16} />{rankRefreshing ? '加载中…' : '加载榜单（可能收费）'}
+          </button>
+        </div>
+      )
+    }
+    if (rankResult.items.length === 0) {
+      return (
+        <div className="pa-hot__empty">
+          <div className="pa-hot__empty-icon"><FolderOpen aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>该榜单当前没有数据</h2>
+          <p>上游在所选条件下没有返回条目（榜单数据按固定时间更新：{rankMeta.hint}），可切换分类或稍后刷新。</p>
+        </div>
+      )
+    }
+    return <ol className="pa-hot__list">{rankResult.items.map(renderRankRow)}</ol>
+  }
+
+  const renderWorksItem = (item: AccountWorksResult['items'][number]) => {
+    const saveKey = `work:${item.id}`
+    const metrics: Array<{ label: string; value: number | undefined }> = [
+      { label: accountPlatform === 'gzh' ? '阅读' : '互动', value: item.views },
+      { label: '点赞', value: item.likes },
+      { label: '评论', value: item.comments },
+      ...(accountPlatform === 'xhs' ? [{ label: '收藏', value: item.collects }] : []),
+      { label: '分享', value: item.shares },
+    ].filter((metric) => metric.value !== undefined)
+    return (
+      <li key={item.id} className="pa-hot__article">
+        <div className="pa-hot__article-cover">
+          {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" /> : <Newspaper aria-hidden="true" size={20} />}
+        </div>
+        <div className="pa-hot__article-body">
+          <div className="pa-hot__article-head">
+            {item.url ? (
+              <button type="button" className="pa-hot__title" onClick={() => safeOpen(item.url as string)}>
+                {item.title}<ArrowSquareOut aria-hidden="true" size={13} />
+              </button>
+            ) : (
+              <span className="pa-hot__article-title">{item.title}</span>
+            )}
+          </div>
+          <div className="pa-hot__chips">
+            {item.publicTime && <span className="pa-hot__chip-sm">{formatLocalTime(item.publicTime)}</span>}
+            {item.original && <span className="pa-hot__chip-sm">原创</span>}
+            {metrics.map((metric) => (
+              <span key={metric.label} className="pa-hot__tag">{metric.label} {formatArticleCount(metric.value)}</span>
+            ))}
+          </div>
+          {item.summary && <p className="pa-hot__article-summary">{item.summary}</p>}
+        </div>
+        <div className="pa-hot__actions">
+          <button
+            type="button"
+            className="pa-hot__btn"
+            disabled={savingInspirationKey === saveKey}
+            onClick={() => void saveInspiration({
+              title: item.title,
+              summary: item.summary ?? '',
+              author: worksAccount?.name ?? '',
+              sourceUrl: item.url,
+              sourcePlatform: accountPlatform,
+              sourceLabel: `${RANK_PLATFORM_LABELS[accountPlatform]} · 账号作品`,
+              coverUrl: item.coverUrl,
+            }, saveKey)}
+          >
+            <Lightbulb aria-hidden="true" size={15} />{savingInspirationKey === saveKey ? '保存中…' : '存为灵感'}
+          </button>
+        </div>
+      </li>
+    )
+  }
+
+  const renderAccountPanel = () => {
+    if (!accountOpen) return null
+    return (
+      <div className="pa-hot__drawer" onClick={(event) => { if (event.target === event.currentTarget) setAccountOpen(false) }}>
+        <div className="pa-hot__drawer-panel pa-hot__account-panel" role="dialog" aria-modal="true" aria-labelledby="pa-hot-account-title">
+          <div className="pa-hot__drawer-head">
+            <h2 id="pa-hot-account-title">账号搜索与作品</h2>
+            <button type="button" className="pa-hot__btn" data-ghost="true" aria-label="关闭账号面板" onClick={() => setAccountOpen(false)}><X aria-hidden="true" size={16} /></button>
+          </div>
+          <div className="pa-hot__drawer-body">
+            <div>
+              <div className="pa-hot__platforms" role="group" aria-label="选择账号平台" style={{ padding: 0 }}>
+                {(['gzh', 'xhs'] as const).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="pa-hot__chip"
+                    data-active={accountPlatform === id}
+                    aria-pressed={accountPlatform === id}
+                    onClick={() => {
+                      if (accountPlatform === id) return
+                      setAccountPlatform(id)
+                      setAccountResult(null)
+                      setAccountError('')
+                      setAccountOffset(0)
+                    }}
+                  >
+                    {RANK_PLATFORM_LABELS[id]}
+                  </button>
+                ))}
+              </div>
+              <div className="pa-hot__search" style={{ position: 'relative', marginTop: 10 }}>
+                <MagnifyingGlass aria-hidden="true" size={15} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--pa-quiet)', pointerEvents: 'none' }} />
+                <input
+                  className="pa-hot__input"
+                  style={{ paddingLeft: 36 }}
+                  value={accountKeyword}
+                  onChange={(event) => setAccountKeyword(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') startAccountSearch()
+                  }}
+                  placeholder={accountPlatform === 'gzh' ? '搜索公众号账号…' : '搜索小红书博主…'}
+                  aria-label="账号搜索关键词"
+                />
+              </div>
+              <div className="pa-hot__config-side" style={{ marginTop: 10 }}>
+                <button type="button" className="pa-hot__btn" data-primary="true" onClick={startAccountSearch} disabled={accountLoading}>
+                  <MagnifyingGlass aria-hidden="true" size={15} />{accountLoading ? '搜索中…' : '搜索账号（可能收费）'}
+                </button>
+                <span className="pa-hot__field-hint">账号搜索按调用计费，结果仅本次展示</span>
+              </div>
+            </div>
+
+            {accountError && (
+              <div className="pa-hot__banner" data-tone="danger" role="alert">
+                <WarningCircle aria-hidden="true" size={18} />
+                <span>{accountError}</span>
+              </div>
+            )}
+            {accountLoading && <div className="pa-hot__spinner" role="status" aria-live="polite"><span className="pa-hot__spinner-dot" aria-hidden="true" />正在搜索账号…</div>}
+            {!accountLoading && accountResult && accountResult.items.length === 0 && (
+              <div className="pa-hot__empty">
+                <div className="pa-hot__empty-icon"><UsersThree aria-hidden="true" size={27} weight="duotone" /></div>
+                <h2>没有找到匹配账号</h2>
+                <p>换个关键词试试；账号数据来自 RedFox 优质库。</p>
+              </div>
+            )}
+            {!accountLoading && accountResult && accountResult.items.length > 0 && (
+              <div>
+                <p className="pa-hot__section-title">账号结果（共 {accountResult.total ?? accountResult.items.length} 个）</p>
+                <ul className="pa-hot__list">
+                  {accountResult.items.map((account) => (
+                    <li key={account.id} className="pa-hot__account-row">
+                      <div className="pa-hot__article-cover">
+                        {account.avatar ? <img src={account.avatar} alt="" loading="lazy" /> : <UsersThree aria-hidden="true" size={20} />}
+                      </div>
+                      <div className="pa-hot__article-body">
+                        <div className="pa-hot__article-head">
+                          <span className="pa-hot__article-title">{account.name}</span>
+                        </div>
+                        <div className="pa-hot__chips">
+                          {account.category && <span className="pa-hot__chip-sm">{account.category}</span>}
+                          {account.verify && <span className="pa-hot__chip-sm">{account.verify}</span>}
+                          {account.fans !== undefined && <span className="pa-hot__tag">粉丝 {formatArticleCount(account.fans)}</span>}
+                          {account.works !== undefined && <span className="pa-hot__tag">作品 {formatArticleCount(account.works)}</span>}
+                          {account.extra.region && <span className="pa-hot__chip-sm">{account.extra.region}</span>}
+                          {account.extra.tags && <span className="pa-hot__chip-sm">{account.extra.tags}</span>}
+                        </div>
+                        {account.description && <p className="pa-hot__article-summary">{account.description}</p>}
+                      </div>
+                      <div className="pa-hot__actions">
+                        <button type="button" className="pa-hot__btn" onClick={() => openWorks(account)} disabled={worksLoading}>
+                          <Newspaper aria-hidden="true" size={15} />查看作品
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {accountResult.hasMore && (
+                  <div className="pa-hot__pager">
+                    <button type="button" className="pa-hot__btn" onClick={() => setAccountConfirm('more')}>
+                      <CaretDown aria-hidden="true" size={15} />加载更多账号（可能收费）
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {worksAccount && (
+              <div>
+                <p className="pa-hot__section-title">「{worksAccount.name}」的作品</p>
+                {worksError && (
+                  <div className="pa-hot__banner" data-tone="danger" role="alert">
+                    <WarningCircle aria-hidden="true" size={18} />
+                    <span>{worksError}</span>
+                  </div>
+                )}
+                {worksLoading && <div className="pa-hot__spinner" role="status" aria-live="polite"><span className="pa-hot__spinner-dot" aria-hidden="true" />正在读取作品…</div>}
+                {!worksLoading && worksResult && worksResult.items.length === 0 && (
+                  <div className="pa-hot__empty">
+                    <div className="pa-hot__empty-icon"><FolderOpen aria-hidden="true" size={27} weight="duotone" /></div>
+                    <h2>该账号暂无作品数据</h2>
+                    <p>可能未收录在 RedFox 优质库中，或近期没有发布。</p>
+                  </div>
+                )}
+                {!worksLoading && worksResult && worksResult.items.length > 0 && (
+                  <>
+                    <ul className="pa-hot__list">{worksResult.items.map(renderWorksItem)}</ul>
+                    {worksResult.hasMore && (
+                      <div className="pa-hot__pager">
+                        <button type="button" className="pa-hot__btn" onClick={() => setAccountConfirm('worksMore')}>
+                          <CaretDown aria-hidden="true" size={15} />加载更多作品（可能收费）
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="pa-hot__drawer-foot">
+            <button type="button" className="pa-hot__btn" onClick={() => setAccountOpen(false)}>关闭</button>
+          </div>
+        </div>
+      </div>
     )
   }
 
@@ -742,7 +1234,7 @@ export function HotSpotPage({
         </div>
         <div className="pa-hot__header-actions">
           <button type="button" className="pa-hot__btn" onClick={() => setSettingsOpen(true)}>数据源设置</button>
-          {tab !== 'favorites' && tab !== 'articles' && (
+          {tab !== 'favorites' && tab !== 'articles' && tab !== 'ranks' && (
             <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setRefreshConfirm(true)} disabled={refreshing || loading}>
               <ArrowClockwise aria-hidden="true" size={16} />{refreshing ? '刷新中…' : '刷新（可能收费）'}
             </button>
@@ -752,7 +1244,7 @@ export function HotSpotPage({
 
       <div className="pa-hot__toolbar">
         <div className="pa-subtabs" role="tablist" aria-label="热点雷达栏目">
-          {([['aggregate', '全网热点'], ['platform', '分平台热榜'], ['articles', '爆款搜索'], ['favorites', '我的选题']] as const).map(([value, label]) => (
+          {([['aggregate', '全网热点'], ['platform', '分平台热榜'], ['ranks', '爆款榜单'], ['articles', '爆款搜索'], ['favorites', '我的选题']] as const).map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -801,7 +1293,7 @@ export function HotSpotPage({
             </button>
           </div>
         )}
-        {tab !== 'favorites' && tab !== 'articles' && (
+        {tab !== 'favorites' && tab !== 'articles' && tab !== 'ranks' && (
           <div className="pa-hot__controls">
             <select className="pa-hot__select" aria-label="时间范围" value={range} onChange={(event) => setRange(event.target.value as HotRange)}>
               {RANGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -817,6 +1309,42 @@ export function HotSpotPage({
                 aria-label="当前榜单关键词搜索"
               />
             </div>
+          </div>
+        )}
+        {tab === 'ranks' && (
+          <div className="pa-hot__controls">
+            <div className="pa-hot__platforms" role="group" aria-label="选择榜单平台" style={{ padding: 0 }}>
+              {(['gzh', 'xhs'] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="pa-hot__chip"
+                  data-active={rankPlatform === id}
+                  aria-pressed={rankPlatform === id}
+                  onClick={() => switchRankPlatform(id)}
+                >
+                  {RANK_PLATFORM_LABELS[id]}
+                </button>
+              ))}
+            </div>
+            <select className="pa-hot__select" aria-label="榜单类型" value={rankKind} onChange={(event) => switchRankKind(event.target.value as RankKind)}>
+              {RANK_KIND_ORDER.filter((kind) => RANK_META[kind].platform === rankPlatform).map((kind) => (
+                <option key={kind} value={kind}>{RANK_META[kind].label}</option>
+              ))}
+            </select>
+            {rankMeta.hasCategory && (
+              <select className="pa-hot__select" aria-label="榜单分类" value={rankCategory} onChange={(event) => setRankCategory(event.target.value)}>
+                {rankMeta.categories.map((category) => <option key={category} value={category}>{category}</option>)}
+              </select>
+            )}
+            <button type="button" className="pa-hot__btn" onClick={() => openAccountPanel('')}>
+              <UsersThree aria-hidden="true" size={15} />搜索账号
+            </button>
+            {rankResult && rankResult.cacheState !== 'miss' && (
+              <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setRankConfirm(true)} disabled={rankRefreshing}>
+                <ArrowClockwise aria-hidden="true" size={16} />{rankRefreshing ? '刷新中…' : '刷新榜单（可能收费）'}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -857,7 +1385,7 @@ export function HotSpotPage({
         </div>
       )}
 
-      {tab !== 'favorites' && tab !== 'articles' && result && !loading && !loadError && (
+      {tab !== 'favorites' && tab !== 'articles' && tab !== 'ranks' && result && !loading && !loadError && (
         <div className="pa-hot__meta" role="status" aria-live="polite">
           <span>更新于 {result.fetchedAt ? formatLocalTime(result.fetchedAt) : '—'} · RedFox</span>
           {result.cacheState !== 'miss' && (
@@ -866,6 +1394,16 @@ export function HotSpotPage({
             </span>
           )}
           <span className="pa-hot__usage">今日已调用 {result.usage.attemptedToday} / {result.usage.dailyLimit} 次</span>
+        </div>
+      )}
+
+      {tab === 'ranks' && rankResult && !rankLoading && !rankError && rankResult.cacheState !== 'miss' && (
+        <div className="pa-hot__meta" role="status" aria-live="polite">
+          <span>更新于 {rankResult.fetchedAt ? formatLocalTime(rankResult.fetchedAt) : '—'} · RedFox</span>
+          <span className="pa-hot__state" data-tone={rankResult.cacheState === 'fresh' ? 'fresh' : 'stale'}>
+            {rankResult.cacheState === 'fresh' ? '缓存新鲜' : '缓存已过期，刷新会重新调用'}
+          </span>
+          {rankResult.usage && <span className="pa-hot__usage">今日已调用 {rankResult.usage.attemptedToday} / {rankResult.usage.dailyLimit} 次</span>}
         </div>
       )}
 
@@ -916,7 +1454,8 @@ export function HotSpotPage({
         </div>
       )}
 
-      {tab === 'favorites' ? renderFavoritesTab() : tab === 'articles' ? renderArticlesTab() : renderListTab()}
+      {tab === 'favorites' ? renderFavoritesTab() : tab === 'articles' ? renderArticlesTab() : tab === 'ranks' ? renderRanksTab() : renderListTab()}
+      {renderAccountPanel()}
 
       {settingsOpen && (
         <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false) }}>
@@ -962,6 +1501,47 @@ export function HotSpotPage({
               <button type="button" className="pa-hot__btn" onClick={() => setArticleConfirm('')}>取消</button>
               <button type="button" className="pa-hot__btn" data-primary="true" onClick={confirmArticleSearch}>
                 确认并{articleConfirm === 'loadMore' ? '加载' : '搜索'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rankConfirm && (
+        <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setRankConfirm(false) }}>
+          <div className="pa-hot__confirm-panel" role="dialog" aria-modal="true" aria-labelledby="pa-hot-rank-confirm-title">
+            <h3 id="pa-hot-rank-confirm-title">确认加载榜单</h3>
+            <p>
+              首次加载「{rankMeta.label}」会向 RedFox 发起一次真实请求，<strong>可能产生费用</strong>（按调用计费）。
+              榜单随后写入本机缓存（缓存期内复用）；相同榜单 60 秒内不会重复调用；到达每日预算后当天不再调用。
+            </p>
+            <div className="pa-hot__confirm-actions">
+              <button type="button" className="pa-hot__btn" onClick={() => setRankConfirm(false)}>取消</button>
+              <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => void doRankRefresh()}>
+                {rankRefreshing ? '加载中…' : '确认并加载'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {accountConfirm && (
+        <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setAccountConfirm('') }}>
+          <div className="pa-hot__confirm-panel" role="dialog" aria-modal="true" aria-labelledby="pa-hot-account-confirm-title">
+            <h3 id="pa-hot-account-confirm-title">
+              {accountConfirm === 'search' && '确认搜索账号'}
+              {accountConfirm === 'more' && '确认加载更多账号'}
+              {accountConfirm === 'works' && '确认读取账号作品'}
+              {accountConfirm === 'worksMore' && '确认加载更多作品'}
+            </h3>
+            <p>
+              本次会向 RedFox 发起一次真实请求，<strong>可能产生费用</strong>（按调用计费）。
+              相同条件 60 秒内不会重复调用；账号与作品结果仅本次展示，不写入本机缓存；到达每日预算后当天不再调用。
+            </p>
+            <div className="pa-hot__confirm-actions">
+              <button type="button" className="pa-hot__btn" onClick={() => setAccountConfirm('')}>取消</button>
+              <button type="button" className="pa-hot__btn" data-primary="true" onClick={confirmAccountAction}>
+                确认并继续
               </button>
             </div>
           </div>

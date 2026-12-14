@@ -28,6 +28,7 @@ import {
   Eye,
   Clock,
   VideoCamera,
+  BookmarkSimple,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { extractImageFilesFromClipboard } from './pasteImages'
@@ -60,6 +61,8 @@ import {
   fetchAihot,
   fetchTophubNodes,
   fetchTophubItems,
+  listSavedInspirations,
+  deleteSavedInspiration,
   uploadAsset,
   enqueueVideoGeneration,
   listBackends,
@@ -69,6 +72,7 @@ import {
   type TophubNode,
   type TophubItem,
   type InspirationRecord,
+  type SavedInspiration,
   type PublishItem,
   type PublishDetail,
   type PublishAttempt,
@@ -1209,7 +1213,7 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
   const [suggesting, setSuggesting] = useState(false)
 
   // aihot 热榜状态
-  const [tab, setTab] = useState<'pool' | 'aihot' | 'tophub'>('pool')
+  const [tab, setTab] = useState<'pool' | 'aihot' | 'tophub' | 'hotsaves'>('pool')
   const [aihotItems, setAihotItems] = useState<AihotItem[]>([])
   const [aihotLoading, setAihotLoading] = useState(false)
   const [aihotError, setAihotError] = useState('')
@@ -1222,6 +1226,12 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
   const [tophubLoading, setTophubLoading] = useState(false)
   const [tophubError, setTophubError] = useState('')
   const [tophubNodesLoading, setTophubNodesLoading] = useState(false)
+
+  // 热点收藏（来自热点雷达「存为灵感」）
+  const [hotSaves, setHotSaves] = useState<SavedInspiration[]>([])
+  const [hotSavesLoading, setHotSavesLoading] = useState(false)
+  const [hotSavesError, setHotSavesError] = useState('')
+  const [hotSavesDeleting, setHotSavesDeleting] = useState('')
 
   const AIHOT_CATEGORIES: { value: string; label: string }[] = [
     { value: '', label: '全部' },
@@ -1333,6 +1343,38 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
 
+  const loadHotSaves = async () => {
+    setHotSavesLoading(true)
+    setHotSavesError('')
+    try {
+      const { items } = await listSavedInspirations({ limit: 200 })
+      setHotSaves(items)
+    } catch (cause) {
+      setHotSavesError(cause instanceof Error ? cause.message : '读取热点收藏失败')
+    } finally {
+      setHotSavesLoading(false)
+    }
+  }
+
+  // 每次切到热点收藏 tab 时刷新（热点雷达保存后回来能看到新内容）
+  useEffect(() => {
+    if (tab === 'hotsaves') void loadHotSaves()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
+
+  const handleDeleteHotSave = async (item: SavedInspiration) => {
+    setHotSavesDeleting(item.id)
+    try {
+      await deleteSavedInspiration(item.id)
+      setHotSaves((prev) => prev.filter((row) => row.id !== item.id))
+      onToast('已删除该条收藏', 'success')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '删除失败', 'warning')
+    } finally {
+      setHotSavesDeleting('')
+    }
+  }
+
   if (source === 'loading') {
     return <div className="pa-page"><section className="pa-panel pa-large-empty"><p>正在读取灵感中心…</p></section></div>
   }
@@ -1350,6 +1392,9 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
           <button type="button" role="tab" aria-selected={tab === 'tophub'} className="pa-inspiration-tab" data-active={tab === 'tophub'} onClick={() => setTab('tophub')}>
             <Stack aria-hidden="true" size={15} />全网热榜
           </button>
+          <button type="button" role="tab" aria-selected={tab === 'hotsaves'} className="pa-inspiration-tab" data-active={tab === 'hotsaves'} onClick={() => setTab('hotsaves')}>
+            <BookmarkSimple aria-hidden="true" size={15} />热点收藏
+          </button>
         </div>
         {tab === 'pool' && (
           <button type="button" className="pa-primary-button" onClick={handleSuggest} disabled={suggesting}>
@@ -1366,6 +1411,12 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
           <button type="button" className="pa-secondary-button" onClick={() => tophubActive && loadTophubItems(tophubActive)} disabled={tophubLoading}>
             <ArrowClockwise aria-hidden="true" size={16} />
             {tophubLoading ? '刷新中…' : '刷新'}
+          </button>
+        )}
+        {tab === 'hotsaves' && (
+          <button type="button" className="pa-secondary-button" onClick={() => void loadHotSaves()} disabled={hotSavesLoading}>
+            <ArrowClockwise aria-hidden="true" size={16} />
+            {hotSavesLoading ? '刷新中…' : '刷新'}
           </button>
         )}
       </div>
@@ -1407,6 +1458,15 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
           onCategory={handleAihotCategory}
           onOpenStudio={() => onOpenStudio('article')}
         />
+      ) : tab === 'hotsaves' ? (
+        <HotSavesPanel
+          items={hotSaves}
+          loading={hotSavesLoading}
+          error={hotSavesError}
+          deletingId={hotSavesDeleting}
+          onDelete={handleDeleteHotSave}
+          onOpenStudio={() => onOpenStudio('article')}
+        />
       ) : (
         <TophubPanel
           nodes={tophubNodes}
@@ -1420,6 +1480,68 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
         />
       )}
     </div>
+  )
+}
+
+const HOT_SAVE_PLATFORM_LABELS: Record<string, string> = {
+  gzh: '公众号',
+  xhs: '小红书',
+  hotspot: '热点雷达',
+}
+
+function HotSavesPanel({ items, loading, error, deletingId, onDelete, onOpenStudio }: {
+  items: SavedInspiration[]
+  loading: boolean
+  error: string
+  deletingId: string
+  onDelete: (item: SavedInspiration) => void
+  onOpenStudio: () => void
+}) {
+  return (
+    <section className="pa-panel pa-aihot">
+      <div className="pa-aihot__head">
+        <p className="pa-aihot__desc">在热点雷达的「爆款榜单 / 账号作品」里点击「存为灵感」，内容会沉淀到这里，可直接作为创作选题。</p>
+      </div>
+
+      {loading ? (
+        <div className="pa-large-empty"><p>正在读取热点收藏…</p></div>
+      ) : error ? (
+        <div className="pa-large-empty">
+          <p className="pa-aihot__error">{error}</p>
+          <p>Host 服务未连接时无法读取，请检查后重试。</p>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="pa-large-empty">
+          <div className="pa-large-empty__icon"><BookmarkSimple aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>暂无热点收藏</h2>
+          <p>去热点雷达的「爆款榜单」或「账号搜索与作品」里，把感兴趣的内容「存为灵感」。</p>
+        </div>
+      ) : (
+        <ul className="pa-aihot__list">
+          {items.map((item) => (
+            <li key={item.id} className="pa-aihot__item">
+              <div className="pa-aihot__body">
+                <div className="pa-aihot__meta">
+                  <span className="pa-status-badge" data-status="draft">{HOT_SAVE_PLATFORM_LABELS[item.sourcePlatform] ?? item.sourcePlatform}</span>
+                  {item.sourceLabel && <span className="pa-aihot__source">{item.sourceLabel}</span>}
+                  <span className="pa-aihot__source">{formatLocalTime(item.createdAt)}</span>
+                </div>
+                <h3 className="pa-aihot__title">{item.title}</h3>
+                {item.summary && <p className="pa-aihot__summary">{item.summary}</p>}
+                {item.author && <p className="pa-aihot__source">作者：{item.author}</p>}
+                <div className="pa-aihot__actions">
+                  {item.sourceUrl && <a className="pa-link-button" href={item.sourceUrl} target="_blank" rel="noreferrer"><ArrowSquareOut aria-hidden="true" size={14} />查看原文</a>}
+                  <button type="button" className="pa-secondary-button" onClick={onOpenStudio}>以此为灵感创作</button>
+                  <button type="button" className="pa-secondary-button" data-danger="true" disabled={deletingId === item.id} onClick={() => onDelete(item)}>
+                    <TrashSimple aria-hidden="true" size={14} />{deletingId === item.id ? '删除中…' : '删除'}
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

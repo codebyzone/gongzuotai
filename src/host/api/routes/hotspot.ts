@@ -101,6 +101,51 @@ export function registerHotSpotRoutes(deps: ApiDeps, register: RegisterRoute) {
     }))
   }))
 
+  register('/api/paipiange.hotspot.rank', ['GET'], async (request) => wrap(() => {
+    const url = new URL(request.url)
+    return json(hotspot.listRank({
+      kind: url.searchParams.get('kind'),
+      category: url.searchParams.get('category') ?? undefined,
+      rankDate: url.searchParams.get('rankDate') ?? undefined,
+      rankType: url.searchParams.get('rankType') ?? undefined,
+      page: url.searchParams.get('page') ?? undefined,
+      startDate: url.searchParams.get('startDate') ?? undefined,
+      endDate: url.searchParams.get('endDate') ?? undefined,
+    }))
+  }))
+
+  register('/api/paipiange.hotspot.rank.refresh', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.refreshRank(body.query, body.force === true))
+  }))
+
+  register('/api/paipiange.hotspot.searchAccounts', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.searchAccounts({
+      platform: body.platform,
+      keyword: body.keyword,
+      offset: body.offset,
+      sortType: body.sortType,
+    }))
+  }))
+
+  register('/api/paipiange.hotspot.accountWorks', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.getAccountWorks({
+      platform: body.platform,
+      accountId: body.accountId,
+      accountName: body.accountName,
+      offset: body.offset,
+      sortType: body.sortType,
+    }))
+  }))
+
   register('/api/paipiange.hotspot.favorites', ['GET'], async (request) => wrap(() => {
     const url = new URL(request.url)
     return json(hotspot.listFavorites({

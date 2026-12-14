@@ -35,6 +35,7 @@ import { ComicGenService } from './comicgen/ComicGenService'
 import { GzhRepository } from './storage/gzhRepository'
 import { GzhPipelineService } from './gzh/GzhPipelineService'
 import { HotTopicRepository } from './storage/HotTopicRepository'
+import { SavedInspirationRepository } from './storage/SavedInspirationRepository'
 import { RedFoxApiClient } from './redfox/RedFoxApiClient'
 import { HotSpotService } from './hotspot/HotSpotService'
 import { MuseTaskService } from './muse/MuseTaskService'
@@ -119,6 +120,7 @@ export async function apply(ctx: Context, config: Config = {}) {
   }
 
   const inspirations = new InspirationRepository(storage.db)
+  const savedInspirations = new SavedInspirationRepository(storage.db)
   const publish = new PublishRepository(storage.db)
   const exports = new ExportService(storage.paths)
   const tasks = new TaskRepository(storage.db)
@@ -930,7 +932,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({

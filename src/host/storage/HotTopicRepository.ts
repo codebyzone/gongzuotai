@@ -8,7 +8,7 @@
  */
 
 import type Database from 'better-sqlite3'
-import type { HotFavorite, HotFavoriteStatus, HotQuery, RadarTopic } from '../../shared/hotspot/types'
+import type { HotFavorite, HotFavoriteStatus, HotQuery, RadarTopic, RankItem, RankQuery } from '../../shared/hotspot/types'
 
 interface CacheRow {
   cache_key: string
@@ -22,6 +22,14 @@ export interface HotCacheEntry {
   key: string
   query: HotQuery
   items: RadarTopic[]
+  fetchedAt: number
+  expiresAt: number
+}
+
+export interface RankCacheEntry {
+  key: string
+  query: RankQuery
+  items: RankItem[]
   fetchedAt: number
   expiresAt: number
 }
@@ -66,8 +74,33 @@ export class HotTopicRepository {
     ).run(entry.key, JSON.stringify(entry.query), JSON.stringify(entry.items), entry.fetchedAt, entry.expiresAt)
   }
 
-  /** 在全部缓存中按 topic id 查找（收藏快照用；命中多个时取最新缓存行）。 */
-  findTopicById(topicId: string): RadarTopic | null {
+  /** 榜单缓存读取（与热点缓存同表，key 带 rank: 前缀；损坏视作 miss）。 */
+  getRankCache(cacheKey: string): RankCacheEntry | null {
+    const row = this.db.prepare('SELECT * FROM hotspot_cache WHERE cache_key = ?').get(cacheKey) as CacheRow | undefined
+    if (!row) return null
+    try {
+      const query = JSON.parse(row.query_json) as RankQuery
+      const items = JSON.parse(row.items_json) as RankItem[]
+      if (!query || !Array.isArray(items)) return null
+      return { key: row.cache_key, query, items, fetchedAt: row.fetched_at, expiresAt: row.expires_at }
+    } catch {
+      return null
+    }
+  }
+
+  upsertRankCache(entry: RankCacheEntry): void {
+    this.db.prepare(
+      `INSERT INTO hotspot_cache (cache_key, query_json, items_json, fetched_at, expires_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(cache_key) DO UPDATE SET
+         query_json = excluded.query_json,
+         items_json = excluded.items_json,
+         fetched_at = excluded.fetched_at,
+         expires_at = excluded.expires_at`,
+    ).run(entry.key, JSON.stringify(entry.query), JSON.stringify(entry.items), entry.fetchedAt, entry.expiresAt)
+  }
+
+  /** 在全部缓存中按 topic id 查找（收藏快照用；命中多个时取最新缓存行）。 */  findTopicById(topicId: string): RadarTopic | null {
     const rows = this.db.prepare('SELECT items_json, fetched_at FROM hotspot_cache').all() as Array<{ items_json: string; fetched_at: number }>
     let best: RadarTopic | null = null
     let bestFetchedAt = -Infinity

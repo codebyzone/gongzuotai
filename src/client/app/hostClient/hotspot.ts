@@ -3,17 +3,30 @@
  */
 
 import type {
+  AccountSearchQuery,
+  AccountSearchResult,
+  AccountWorksResult,
+  AccountWorkQuery,
   ArticleSearchQuery,
   ArticleSearchResult,
   HotFavorite,
   HotFavoriteListResult,
   HotListResult,
   HotQuery,
+  RankQuery,
+  RankResult,
   RedFoxSummary,
 } from '../../../shared/hotspot/types'
 import { apiFetch } from './client'
 
 export type {
+  AccountInfoItem,
+  AccountSearchQuery,
+  AccountSearchResult,
+  AccountSortType,
+  AccountWorkItem,
+  AccountWorkQuery,
+  AccountWorksResult,
   ArticleSearchItem,
   ArticleSearchPlatform,
   ArticleSearchQuery,
@@ -26,6 +39,12 @@ export type {
   HotRange,
   HotPlatform,
   RadarTopic,
+  RankItem,
+  RankKind,
+  RankMetric,
+  RankPlatform,
+  RankQuery,
+  RankResult,
   RedFoxSummary,
 } from '../../../shared/hotspot/types'
 
@@ -74,6 +93,42 @@ export async function refreshHotSpot(query: HotQuery, force = false): Promise<Ho
 /** 爆款文章搜索（每次查询/翻页均为真实上游调用，可能收费）。 */
 export async function searchHotArticles(query: ArticleSearchQuery): Promise<ArticleSearchResult> {
   return apiFetch<ArticleSearchResult>('.hotspot.searchArticles', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, ...query }),
+  })
+}
+
+/** 只读榜单：只读本地缓存，绝不产生第三方请求。 */
+export async function getHotRankList(query: RankQuery): Promise<RankResult> {
+  const qs = new URLSearchParams({ kind: query.kind })
+  if (query.category) qs.set('category', query.category)
+  if (query.rankDate) qs.set('rankDate', query.rankDate)
+  if (query.rankType) qs.set('rankType', query.rankType)
+  if (query.page) qs.set('page', String(query.page))
+  if (query.startDate) qs.set('startDate', query.startDate)
+  if (query.endDate) qs.set('endDate', query.endDate)
+  return apiFetch<RankResult>(`.hotspot.rank?${qs.toString()}`)
+}
+
+/** 付费榜单刷新（需用户确认）。 */
+export async function refreshHotRank(query: RankQuery, force = false): Promise<RankResult> {
+  return apiFetch<RankResult>('.hotspot.rank.refresh', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, query, force }),
+  })
+}
+
+/** 账号搜索（每次查询均为真实上游调用，可能收费）。 */
+export async function searchHotAccounts(query: AccountSearchQuery): Promise<AccountSearchResult> {
+  return apiFetch<AccountSearchResult>('.hotspot.searchAccounts', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, ...query }),
+  })
+}
+
+/** 账号作品列表（每次翻页均为真实上游调用，可能收费）。 */
+export async function getAccountWorks(query: AccountWorkQuery): Promise<AccountWorksResult> {
+  return apiFetch<AccountWorksResult>('.hotspot.accountWorks', {
     method: 'POST',
     body: JSON.stringify({ confirmPaid: true, ...query }),
   })

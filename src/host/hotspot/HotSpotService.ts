@@ -13,6 +13,10 @@
 import type { GzhProjectRecord, GzhStyleId } from '../../shared/gzh/types'
 import { isKnownStyleId } from '../../shared/gzh/validation'
 import type {
+  AccountSearchQuery,
+  AccountSearchResult,
+  AccountWorksResult,
+  AccountWorkQuery,
   ArticleSearchPlatform,
   ArticleSearchQuery,
   ArticleSearchRange,
@@ -23,24 +27,48 @@ import type {
   HotListResult,
   HotQuery,
   RadarTopic,
+  RankItem,
+  RankKind,
+  RankPlatform,
+  RankQuery,
+  RankResult,
   RedFoxSummary,
 } from '../../shared/hotspot/types'
 import {
   HOT_PLATFORM_IDS,
   HOT_PLATFORM_LABELS,
   REDFOX_ERROR_MESSAGES,
+  RANK_META,
 } from '../../shared/hotspot/types'
 import type { GzhPipelineService } from '../gzh/GzhPipelineService'
-import { RedFoxApiClient, RedFoxError, type RFErrorCode } from '../redfox/RedFoxApiClient'
+import {
+  RedFoxApiClient,
+  RedFoxError,
+  type RankEndpointKind,
+  type RFErrorCode,
+} from '../redfox/RedFoxApiClient'
 import { normalizeAggregate, normalizePlatform } from '../redfox/normalize'
 import { normalizeArticleSearch } from '../redfox/normalizeArticles'
+import {
+  normalizeGzhAccounts,
+  normalizeGzhArticles,
+  normalizeGzhGrowth,
+  normalizeGzhHeadline,
+  normalizeGzhStrength,
+  normalizeGzhWorks,
+  normalizeXhsAccounts,
+  normalizeXhsNotes,
+  normalizeXhsWorks,
+} from '../redfox/normalizeRanks'
 import {
   buildAggregateParams,
   buildArticleSearchDateRange,
   buildPlatformParams,
   DAY_MS,
+  isValidDateKey,
   queryDayKey,
   shanghaiDayKey,
+  shiftShanghaiDay,
   type AggregateTimeRange,
   type PlatformTimeRange,
 } from '../redfox/timeRange'
@@ -79,6 +107,13 @@ const QUERY_MAX = 100
 const ARTICLE_KEYWORD_MAX = 100
 const ARTICLE_PAGE_SIZE = 10
 const ARTICLE_PAGE_MAX = 50
+const ACCOUNT_KEYWORD_MAX = 100
+const ACCOUNT_PAGE_SIZE = 20
+const ACCOUNT_OFFSET_MAX = 500
+const ACCOUNT_ITEMS_MAX = 50
+const RANK_DATE_MAX_BACK_DAYS = 30
+const TENW_SPAN_MAX_DAYS = 60
+const HEADLINE_PAGE_MAX = 5
 
 export function isHotQuery(value: unknown): value is HotQuery {
   if (!value || typeof value !== 'object') return false
@@ -99,6 +134,9 @@ export class HotSpotService {
   private readonly now: () => Date
   private readonly inflight = new Map<string, Promise<HotListResult>>()
   private readonly searchInflight = new Map<string, Promise<ArticleSearchResult>>()
+  private readonly rankInflight = new Map<string, Promise<RankResult>>()
+  private readonly accountSearchInflight = new Map<string, Promise<AccountSearchResult>>()
+  private readonly accountWorksInflight = new Map<string, Promise<AccountWorksResult>>()
   private readonly cooldownUntil = new Map<string, number>()
   private readonly favoriteLocks = new Map<string, Promise<unknown>>()
   private upstreamChain: Promise<void> = Promise.resolve()
@@ -406,6 +444,417 @@ export class HotSpotService {
     return run
   }
 
+  // ---------- 爆款榜单（一期） ----------
+
+  /** 只读榜单：只查本地缓存，绝不产生第三方请求；未命中时提示需付费刷新。 */
+  listRank(raw: unknown): RankResult {
+    const query = this.parseRankQuery(raw)
+    const meta = RANK_META[query.kind]
+    const usage = this.usageOf()
+    const base = {
+      kind: query.kind,
+      label: meta.label,
+      category: query.category,
+      rankDate: query.rankDate,
+      items: [] as RankItem[],
+      total: null as number | null,
+      usage,
+    }
+    const entry = this.deps.repo.getRankCache(this.rankKeyOf(query))
+    if (!entry) {
+      return { ...base, cacheState: 'miss', fetchedAt: null, expiresAt: null, needsFetch: true }
+    }
+    const fresh = entry.fetchedAt <= this.nowMs() && entry.expiresAt > this.nowMs()
+    return {
+      ...base,
+      items: entry.items,
+      cacheState: fresh ? 'fresh' : 'stale',
+      fetchedAt: new Date(entry.fetchedAt).toISOString(),
+      expiresAt: new Date(entry.expiresAt).toISOString(),
+      needsFetch: false,
+    }
+  }
+
+  /** 付费榜单刷新入口（同 key 并发合并；新鲜缓存未强制时直接复用）。 */
+  refreshRank(raw: unknown, force = false): Promise<RankResult> {
+    const query = this.parseRankQuery(raw)
+    const key = this.rankKeyOf(query)
+    const existing = this.rankInflight.get(key)
+    if (existing) return existing
+    const cached = this.deps.repo.getRankCache(key)
+    const nowMs = this.nowMs()
+    if (!force && cached && cached.fetchedAt <= nowMs && cached.expiresAt > nowMs) {
+      return Promise.resolve(this.toRankResult(query, cached, 'fresh'))
+    }
+    const work = Promise.resolve().then(() => this.doRefreshRank(query, key, cached))
+    this.rankInflight.set(key, work)
+    return work.finally(() => {
+      this.rankInflight.delete(key)
+    })
+  }
+
+  private async doRefreshRank(query: RankQuery, key: string, cached: RankCacheEntry | null): Promise<RankResult> {
+    const config = this.assertEnabled()
+    const nowMs = this.nowMs()
+    const cooldownAt = this.cooldownUntil.get(key) ?? 0
+    if (nowMs < cooldownAt) {
+      throw new HotSpotError('COOLDOWN', `刷新过于频繁，请 ${Math.ceil((cooldownAt - nowMs) / 1000)} 秒后再试`, 429)
+    }
+    const generation = this.generation
+    const usageDay = shanghaiDayKey(this.now())
+    if (!this.deps.repo.reserveAttempt(usageDay, config.dailyLimit)) {
+      throw new HotSpotError('DAILY_LIMIT', REDFOX_ERROR_MESSAGES.DAILY_LIMIT, 429)
+    }
+    this.cooldownUntil.set(key, nowMs + COOLDOWN_MS)
+    try {
+      const rows = await this.callRankUpstream(query, config.apiKey)
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      const items = this.normalizeRankRows(query.kind, rows)
+      const entry: RankCacheEntry = {
+        key,
+        query,
+        items,
+        fetchedAt: this.nowMs(),
+        expiresAt: this.nowMs() + config.ttlMs,
+      }
+      this.deps.repo.upsertRankCache(entry)
+      return this.toRankResult(query, entry, 'fresh')
+    } catch (cause) {
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      const failure = this.toServiceError(cause)
+      if (cached && cached.fetchedAt >= this.nowMs() - RETENTION_MS) {
+        return { ...this.toRankResult(query, cached, 'stale'), error: { code: failure.code, message: failure.message } }
+      }
+      throw failure
+    }
+  }
+
+  private callRankUpstream(query: RankQuery, apiKey: string): Promise<unknown[]> {
+    const run = this.upstreamChain.then(() => {
+      const { endpoint, params } = this.buildRankCall(query)
+      return endpoint.method === 'GET'
+        ? this.deps.redfox.getRankList(endpoint.kind, apiKey, Object.fromEntries(Object.entries(params).map(([key, value]) => [key, String(value)])))
+        : this.deps.redfox.postRankList(endpoint.kind, apiKey, params)
+    })
+    this.upstreamChain = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  private normalizeRankRows(kind: RankKind, rows: unknown[]): RankItem[] {
+    switch (kind) {
+      case 'gzh-tenw':
+      case 'gzh-original':
+        return normalizeGzhArticles(rows, kind)
+      case 'gzh-strength':
+        return normalizeGzhStrength(rows)
+      case 'gzh-growth':
+        return normalizeGzhGrowth(rows)
+      case 'gzh-headline':
+        return normalizeGzhHeadline(rows)
+      case 'xhs-daily':
+      case 'xhs-weekly':
+      case 'xhs-darkhorse':
+        return normalizeXhsNotes(rows, kind)
+    }
+  }
+
+  private toRankResult(query: RankQuery, entry: RankCacheEntry, cacheState: RankResult['cacheState']): RankResult {
+    const meta = RANK_META[query.kind]
+    return {
+      kind: query.kind,
+      label: meta.label,
+      category: query.category,
+      rankDate: query.rankDate,
+      items: entry.items,
+      total: entry.items.length,
+      cacheState,
+      fetchedAt: new Date(entry.fetchedAt).toISOString(),
+      expiresAt: new Date(entry.expiresAt).toISOString(),
+      needsFetch: false,
+      usage: this.usageOf(),
+    }
+  }
+
+  /** 榜单查询解析：补默认分类/日期，非法取值拒绝。 */
+  private parseRankQuery(raw: unknown): RankQuery {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const kind = input.kind
+    if (typeof kind !== 'string' || !(kind in RANK_META)) {
+      throw new HotSpotError('INVALID_QUERY', '榜单类型无效', 400)
+    }
+    const meta = RANK_META[kind as RankKind]
+    let category = meta.defaultCategory
+    if (input.category !== undefined && input.category !== null && input.category !== '') {
+      if (typeof input.category !== 'string' || !meta.categories.includes(input.category)) {
+        throw new HotSpotError('INVALID_QUERY', '榜单分类无效', 400)
+      }
+      category = input.category
+    }
+    const today = shanghaiDayKey(this.now())
+    const yesterday = shiftShanghaiDay(today, -1)
+    const rankKind = kind as RankKind
+    const base: RankQuery = { kind: rankKind, category }
+
+    switch (rankKind) {
+      case 'gzh-tenw':
+      case 'gzh-original': {
+        const startDate = this.parseDateKey(input.startDate, yesterday, 30)
+        const endDate = this.parseDateKey(input.endDate, yesterday, 30)
+        if (startDate > endDate) throw new HotSpotError('INVALID_QUERY', '起始日期不能晚于结束日期', 400)
+        const span = daySpan(startDate, endDate)
+        if (span > TENW_SPAN_MAX_DAYS) throw new HotSpotError('INVALID_QUERY', `查询区间跨度不能超过 ${TENW_SPAN_MAX_DAYS} 天`, 400)
+        return { ...base, startDate, endDate }
+      }
+      case 'gzh-strength': {
+        const rankType = input.rankType === 'week' || input.rankType === 'month' ? input.rankType : 'day'
+        const rawDate = this.parseDateKey(input.rankDate, yesterday, 30)
+        const rankDate = rankType === 'week' ? toMonday(rawDate) : rankType === 'month' ? toMonthStart(rawDate) : rawDate
+        return { ...base, rankType, rankDate }
+      }
+      case 'gzh-growth': {
+        return { ...base, rankDate: this.parseDateKey(input.rankDate, yesterday, 30) }
+      }
+      case 'gzh-headline': {
+        const page = Math.min(HEADLINE_PAGE_MAX, Math.max(1, Math.round(Number(input.page) || 1)))
+        // 数据每周一 16:30 更新；8 天前的周一必然已发布。
+        const rankDate = toMonday(shiftShanghaiDay(today, -8))
+        return { ...base, rankDate, page }
+      }
+      case 'xhs-daily': {
+        return { ...base, rankDate: this.parseDateKey(input.rankDate, yesterday, 30) }
+      }
+      case 'xhs-weekly': {
+        return input.rankDate === undefined || input.rankDate === null || input.rankDate === ''
+          ? base
+          : { ...base, rankDate: this.parseDateKey(input.rankDate, yesterday, 30) }
+      }
+      case 'xhs-darkhorse': {
+        return { ...base, startDate: this.parseDateKey(input.startDate, yesterday, 30) }
+      }
+    }
+  }
+
+  /** 日期键校验：必须是合法日期键，且不晚于今天、不早于今天 N 天前。 */
+  private parseDateKey(value: unknown, fallback: string, maxBackDays: number): string {
+    if (value === undefined || value === null || value === '') return fallback
+    if (typeof value !== 'string' || !isValidDateKey(value)) {
+      throw new HotSpotError('INVALID_QUERY', '日期格式无效，请使用 YYYY-MM-DD', 400)
+    }
+    const today = shanghaiDayKey(this.now())
+    if (value > today) throw new HotSpotError('INVALID_QUERY', '日期不能晚于今天', 400)
+    const min = shiftShanghaiDay(today, -Math.max(maxBackDays, RANK_DATE_MAX_BACK_DAYS))
+    if (value < min) throw new HotSpotError('INVALID_QUERY', `日期最多回溯 ${Math.max(maxBackDays, RANK_DATE_MAX_BACK_DAYS)} 天`, 400)
+    return value
+  }
+
+  private rankKeyOf(query: RankQuery): string {
+    const parts = [query.kind, query.category ?? '', query.rankType ?? '', query.rankDate ?? '',
+      query.startDate ?? '', query.endDate ?? '', String(query.page ?? '')]
+    return `rank:${parts.join(':')}`
+  }
+
+  private buildRankCall(query: RankQuery): { endpoint: { kind: RankEndpointKind; method: 'GET' | 'POST' }; params: Record<string, unknown> } {
+    const meta = RANK_META[query.kind]
+    const category = query.category ?? meta.defaultCategory
+    switch (query.kind) {
+      case 'gzh-tenw':
+        return { endpoint: { kind: 'tenWReading', method: 'POST' }, params: { type: category, start_date: query.startDate, end_date: query.endDate } }
+      case 'gzh-original':
+        return { endpoint: { kind: 'originalRank', method: 'POST' }, params: { type: category, start_date: query.startDate, end_date: query.endDate } }
+      case 'gzh-strength':
+        return { endpoint: { kind: 'strengthIndex', method: 'GET' }, params: { rank_type: query.rankType ?? 'day', rank_date: query.rankDate ?? '', category } }
+      case 'gzh-growth':
+        return { endpoint: { kind: 'readingGrowth', method: 'GET' }, params: { rank_date: query.rankDate ?? '' } }
+      case 'gzh-headline': {
+        const params: Record<string, unknown> = { rank_date: `${query.rankDate ?? ''} 00:00:00`, page: query.page ?? 1 }
+        if (category !== '总排名') params.author_type = category
+        return { endpoint: { kind: 'headlineGrowth', method: 'POST' }, params }
+      }
+      case 'xhs-daily':
+        return { endpoint: { kind: 'xhsDaily', method: 'GET' }, params: { rank_date: query.rankDate ?? '', category } }
+      case 'xhs-weekly': {
+        const params: Record<string, unknown> = { category }
+        if (query.rankDate) params.rank_date = query.rankDate
+        return { endpoint: { kind: 'xhsWeekly', method: 'GET' }, params }
+      }
+      case 'xhs-darkhorse':
+        return { endpoint: { kind: 'xhsDarkHorse', method: 'POST' }, params: { category, start_date: query.startDate ?? '' } }
+    }
+  }
+
+  // ---------- 账号搜索与作品（一期） ----------
+
+  /** 付费账号搜索：每次查询都是真实上游调用（不写缓存），受冷却/预算/合并约束。 */
+  async searchAccounts(raw: unknown): Promise<AccountSearchResult> {
+    const query = this.parseAccountSearchQuery(raw)
+    const key = `acct:${query.platform}:${query.keyword}:${query.offset}:${query.sortType ?? ''}`
+    const existing = this.accountSearchInflight.get(key)
+    if (existing) return existing
+    const work = Promise.resolve().then(() => this.doAccountSearch(query, key))
+    this.accountSearchInflight.set(key, work)
+    return work.finally(() => {
+      this.accountSearchInflight.delete(key)
+    })
+  }
+
+  private parseAccountSearchQuery(raw: unknown): AccountSearchQuery {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const platform = input.platform
+    if (platform !== 'gzh' && platform !== 'xhs') {
+      throw new HotSpotError('INVALID_QUERY', '平台仅支持 gzh（公众号）或 xhs（小红书）', 400)
+    }
+    const keyword = typeof input.keyword === 'string' ? input.keyword.trim().slice(0, ACCOUNT_KEYWORD_MAX) : ''
+    if (!keyword) throw new HotSpotError('INVALID_QUERY', '请输入账号搜索关键词', 400)
+    return { platform, keyword, offset: this.parseOffset(input.offset), ...this.parseSortType(input.sortType) }
+  }
+
+  private parseOffset(value: unknown): number {
+    const offset = Math.round(Number(value) || 0)
+    if (offset < 0 || offset > ACCOUNT_OFFSET_MAX || offset % ACCOUNT_PAGE_SIZE !== 0) {
+      throw new HotSpotError('INVALID_QUERY', `offset 须为 0-${ACCOUNT_OFFSET_MAX} 之间 ${ACCOUNT_PAGE_SIZE} 的倍数`, 400)
+    }
+    return offset
+  }
+
+  private parseSortType(value: unknown): { sortType?: '_0' | '_2' | '_4' } {
+    if (value === '_0' || value === '_2' || value === '_4') return { sortType: value }
+    return {}
+  }
+
+  private async doAccountSearch(query: AccountSearchQuery, key: string): Promise<AccountSearchResult> {
+    const config = this.assertEnabled()
+    const nowMs = this.nowMs()
+    const cooldownAt = this.cooldownUntil.get(key) ?? 0
+    if (nowMs < cooldownAt) {
+      throw new HotSpotError('COOLDOWN', `搜索过于频繁，请 ${Math.ceil((cooldownAt - nowMs) / 1000)} 秒后再试`, 429)
+    }
+    const generation = this.generation
+    const usageDay = shanghaiDayKey(this.now())
+    if (!this.deps.repo.reserveAttempt(usageDay, config.dailyLimit)) {
+      throw new HotSpotError('DAILY_LIMIT', REDFOX_ERROR_MESSAGES.DAILY_LIMIT, 429)
+    }
+    this.cooldownUntil.set(key, nowMs + COOLDOWN_MS)
+    try {
+      const data = await this.callAccountUpstream((client, apiKey) => {
+        const params: Record<string, unknown> = { keyword: query.keyword, offset: query.offset }
+        if (query.sortType) params.sort_type = query.sortType
+        return query.platform === 'gzh'
+          ? client.postJson('gzhSearchUsers', apiKey, params)
+          : client.postJson('xhsSearchUsers', apiKey, params)
+      }, config.apiKey)
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      const rows = extractRowList(data)
+      const items = (query.platform === 'gzh' ? normalizeGzhAccounts(rows) : normalizeXhsAccounts(rows)).slice(0, ACCOUNT_ITEMS_MAX)
+      return {
+        platform: query.platform,
+        keyword: query.keyword,
+        items,
+        total: toNullableNumber(data.total),
+        hasMore: hasMoreOf(data, rows),
+        usage: this.usageOf(),
+      }
+    } catch (cause) {
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      throw this.toServiceError(cause)
+    }
+  }
+
+  /** 付费作品列表：与账号搜索同保护矩阵（不写缓存）。 */
+  async getAccountWorks(raw: unknown): Promise<AccountWorksResult> {
+    const query = this.parseAccountWorksQuery(raw)
+    const key = `works:${query.platform}:${query.accountId}:${query.offset}:${query.sortType ?? ''}`
+    const existing = this.accountWorksInflight.get(key)
+    if (existing) return existing
+    const work = Promise.resolve().then(() => this.doAccountWorks(query, key))
+    this.accountWorksInflight.set(key, work)
+    return work.finally(() => {
+      this.accountWorksInflight.delete(key)
+    })
+  }
+
+  private parseAccountWorksQuery(raw: unknown): AccountWorkQuery {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const platform = input.platform
+    if (platform !== 'gzh' && platform !== 'xhs') {
+      throw new HotSpotError('INVALID_QUERY', '平台仅支持 gzh（公众号）或 xhs（小红书）', 400)
+    }
+    const accountId = typeof input.accountId === 'string' ? input.accountId.trim().slice(0, 128) : ''
+    if (!accountId) throw new HotSpotError('INVALID_QUERY', '缺少账号标识', 400)
+    const accountName = typeof input.accountName === 'string' ? input.accountName.trim().slice(0, ACCOUNT_KEYWORD_MAX) : undefined
+    return {
+      platform,
+      accountId,
+      ...(accountName ? { accountName } : {}),
+      offset: this.parseOffset(input.offset),
+      ...this.parseSortType(input.sortType),
+    }
+  }
+
+  private async doAccountWorks(query: AccountWorkQuery, key: string): Promise<AccountWorksResult> {
+    const config = this.assertEnabled()
+    const nowMs = this.nowMs()
+    const cooldownAt = this.cooldownUntil.get(key) ?? 0
+    if (nowMs < cooldownAt) {
+      throw new HotSpotError('COOLDOWN', `查询过于频繁，请 ${Math.ceil((cooldownAt - nowMs) / 1000)} 秒后再试`, 429)
+    }
+    const generation = this.generation
+    const usageDay = shanghaiDayKey(this.now())
+    if (!this.deps.repo.reserveAttempt(usageDay, config.dailyLimit)) {
+      throw new HotSpotError('DAILY_LIMIT', REDFOX_ERROR_MESSAGES.DAILY_LIMIT, 429)
+    }
+    this.cooldownUntil.set(key, nowMs + COOLDOWN_MS)
+    try {
+      const data = await this.callAccountUpstream((client, apiKey) => {
+        const params: Record<string, unknown> = { offset: query.offset }
+        if (query.sortType) params.sort_type = query.sortType
+        if (query.platform === 'gzh') {
+          params.account = query.accountId
+          if (query.accountName) params.account_name = query.accountName
+        } else {
+          params.userid = query.accountId
+        }
+        return query.platform === 'gzh'
+          ? client.postJson('gzhUserWorks', apiKey, params)
+          : client.postJson('xhsUserWorks', apiKey, params)
+      }, config.apiKey)
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      const rows = extractRowList(data)
+      const items = query.platform === 'gzh' ? normalizeGzhWorks(rows) : normalizeXhsWorks(rows)
+      return {
+        platform: query.platform,
+        account: { id: query.accountId, name: query.accountName ?? query.accountId },
+        items,
+        hasMore: hasMoreOf(data, rows),
+        usage: this.usageOf(),
+      }
+    } catch (cause) {
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      throw this.toServiceError(cause)
+    }
+  }
+
+  /** 账号/作品上游调用走全局串行链，保证任何时刻至多一个请求在途。 */
+  private callAccountUpstream<T>(
+    invoke: (client: RedFoxApiClient, apiKey: string) => Promise<T>,
+    apiKey: string,
+  ): Promise<T> {
+    const run = this.upstreamChain.then(() => invoke(this.deps.redfox, apiKey))
+    this.upstreamChain = run.then(() => undefined, () => undefined)
+    return run
+  }
+
   // ---------- 收藏 ----------
 
   listFavorites(input: { status?: string; q?: string; limit?: number; offset?: number }): HotFavoriteListResult {
@@ -531,6 +980,55 @@ export function uniqueSafeUrls(topic: RadarTopic): string[] {
 export function topicPlatformLabel(topic: RadarTopic): string {
   const labels = topic.platforms.map((name) => HOT_PLATFORM_LABELS[name as keyof typeof HOT_PLATFORM_LABELS] ?? name)
   return labels.join(' · ')
+}
+
+/** 榜单缓存条目（复用 hotspot_cache 表，items 为 RankItem[]）。 */
+export interface RankCacheEntry {
+  key: string
+  query: RankQuery
+  items: RankItem[]
+  fetchedAt: number
+  expiresAt: number
+}
+
+/** 两日期键之间的天数（含首尾）。 */
+function daySpan(startDate: string, endDate: string): number {
+  const [sy, sm, sd] = startDate.split('-').map(Number)
+  const [ey, em, ed] = endDate.split('-').map(Number)
+  return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / DAY_MS) + 1
+}
+
+/** 日期键所在周的周一（周日归属下一周，对齐上游口径）。 */
+function toMonday(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return shiftShanghaiDay(dateKey, weekday === 0 ? -6 : 1 - weekday)
+}
+
+function toMonthStart(dateKey: string): string {
+  const [y, m] = dateKey.split('-').map(Number)
+  return `${y}-${String(m).padStart(2, '0')}-01`
+}
+
+/** 账号/作品响应对象中提取行数组。 */
+function extractRowList(data: Record<string, unknown>): unknown[] {
+  for (const key of ['list', 'records', 'articles', 'data']) {
+    const value = data[key]
+    if (Array.isArray(value)) return value
+  }
+  return []
+}
+
+function hasMoreOf(data: Record<string, unknown>, rows: unknown[]): boolean {
+  const flag = data.hasMore
+  if (flag === true || flag === 1 || flag === '1') return true
+  if (flag === false || flag === 0 || flag === '0') return false
+  return rows.length >= ACCOUNT_PAGE_SIZE
+}
+
+function toNullableNumber(value: unknown): number | null {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
 }
 
 export type { AggregateTimeRange, PlatformTimeRange }

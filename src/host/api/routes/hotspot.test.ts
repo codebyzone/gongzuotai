@@ -13,6 +13,10 @@ function routeFixture() {
     list: vi.fn(() => ({ items: [], cacheState: 'miss', fetchedAt: null, expiresAt: null, usage: { attemptedToday: 0, dailyLimit: 20 } })),
     refresh: vi.fn(() => Promise.resolve({ items: [], cacheState: 'fresh' })),
     searchArticles: vi.fn(() => Promise.resolve({ platform: 'gzh', items: [], total: 0, fallbackItems: [], relatedSearches: [], hasMore: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    listRank: vi.fn(() => ({ kind: 'gzh-headline', label: '头条增长', items: [], total: null, cacheState: 'miss', fetchedAt: null, expiresAt: null, needsFetch: true, usage: { attemptedToday: 0, dailyLimit: 20 } })),
+    refreshRank: vi.fn(() => Promise.resolve({ kind: 'gzh-headline', label: '头条增长', items: [], total: null, cacheState: 'fresh', fetchedAt: '2026-12-14T00:00:00.000Z', expiresAt: null, needsFetch: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    searchAccounts: vi.fn(() => Promise.resolve({ platform: 'gzh', keyword: 'AI', items: [], total: 0, hasMore: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    getAccountWorks: vi.fn(() => Promise.resolve({ platform: 'gzh', account: { id: 'a1', name: 'x' }, items: [], hasMore: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
     listFavorites: vi.fn(() => ({ items: [], total: 0 })),
     favorite: vi.fn(() => ({ topicId: 't1' })),
     updateFavorite: vi.fn(() => ({ topicId: 't1' })),
@@ -50,6 +54,10 @@ describe('热点雷达路由', () => {
       '/api/paipiange.hotspot.list': ['GET'],
       '/api/paipiange.hotspot.refresh': ['POST'],
       '/api/paipiange.hotspot.searchArticles': ['POST'],
+      '/api/paipiange.hotspot.rank': ['GET'],
+      '/api/paipiange.hotspot.rank.refresh': ['POST'],
+      '/api/paipiange.hotspot.searchAccounts': ['POST'],
+      '/api/paipiange.hotspot.accountWorks': ['POST'],
       '/api/paipiange.hotspot.favorites': ['GET'],
       '/api/paipiange.hotspot.favorite': ['POST'],
       '/api/paipiange.hotspot.favorite.update': ['POST'],
@@ -132,6 +140,44 @@ describe('热点雷达路由', () => {
     const response = await call('favorites', 'GET', undefined, { status: 'saved', q: '热点', limit: '10', offset: '2' })
     expect(response.status).toBe(200)
     expect(hotspot.listFavorites).toHaveBeenCalledWith({ status: 'saved', q: '热点', limit: 10, offset: 2 })
+  })
+
+  it('GET rank 只读透传榜单查询参数', async () => {
+    const { call, hotspot } = routeFixture()
+    const response = await call('rank', 'GET', undefined, {
+      kind: 'gzh-tenw', category: '人文资讯', rankDate: '2026-12-13', rankType: 'day', page: '2', startDate: '2026-12-01', endDate: '2026-12-13',
+    })
+    expect(response.status).toBe(200)
+    expect(hotspot.listRank).toHaveBeenCalledWith({
+      kind: 'gzh-tenw', category: '人文资讯', rankDate: '2026-12-13', rankType: 'day', page: '2', startDate: '2026-12-01', endDate: '2026-12-13',
+    })
+  })
+
+  it('POST rank.refresh 必须 confirmPaid 且透传 query/force', async () => {
+    const { call, hotspot } = routeFixture()
+    const refused = await call('rank.refresh', 'POST', { query: { kind: 'xhs-daily' } })
+    expect(refused.status).toBe(400)
+    expect(hotspot.refreshRank).not.toHaveBeenCalled()
+    const ok = await call('rank.refresh', 'POST', { confirmPaid: true, query: { kind: 'xhs-daily' }, force: true })
+    expect(ok.status).toBe(200)
+    expect(hotspot.refreshRank).toHaveBeenCalledWith({ kind: 'xhs-daily' }, true)
+  })
+
+  it('POST searchAccounts / accountWorks 必须 confirmPaid 且透传字段', async () => {
+    const { call, hotspot } = routeFixture()
+    const refused = await call('searchAccounts', 'POST', { platform: 'gzh', keyword: 'AI' })
+    expect(refused.status).toBe(400)
+    expect(hotspot.searchAccounts).not.toHaveBeenCalled()
+    const search = await call('searchAccounts', 'POST', { confirmPaid: true, platform: 'xhs', keyword: '穿搭', offset: 20, sortType: '_2' })
+    expect(search.status).toBe(200)
+    expect(hotspot.searchAccounts).toHaveBeenCalledWith({ platform: 'xhs', keyword: '穿搭', offset: 20, sortType: '_2' })
+
+    const refusedWorks = await call('accountWorks', 'POST', { platform: 'gzh', accountId: 'a1' })
+    expect(refusedWorks.status).toBe(400)
+    expect(hotspot.getAccountWorks).not.toHaveBeenCalled()
+    const works = await call('accountWorks', 'POST', { confirmPaid: true, platform: 'gzh', accountId: 'a1', accountName: 'x', offset: 0 })
+    expect(works.status).toBe(200)
+    expect(hotspot.getAccountWorks).toHaveBeenCalledWith({ platform: 'gzh', accountId: 'a1', accountName: 'x', offset: 0 })
   })
 
   it('POST favorite 校验 topicId 与 query', async () => {
