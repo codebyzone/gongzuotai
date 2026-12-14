@@ -106,6 +106,63 @@ export interface RedFoxConfig {
   dailyLimit: number
 }
 
+/** 爆款文章搜索平台。 */
+export type ArticleSearchPlatform = 'gzh' | 'xhs'
+
+export const ARTICLE_PLATFORM_LABELS: Record<ArticleSearchPlatform, string> = {
+  gzh: '公众号',
+  xhs: '小红书',
+}
+
+/** 爆款文章搜索时间范围。 */
+export type ArticleSearchRange = '1d' | '7d' | '30d' | 'custom'
+
+export interface ArticleSearchQuery {
+  platform: ArticleSearchPlatform
+  /** 关键词，可为空（空表示查平台当前爆款）。 */
+  keyword: string
+  range: ArticleSearchRange
+  /** range='custom' 时必填，YYYY-MM-DD（上海时间，不晚于今天）。 */
+  customStartDate?: string
+  /** 仅小红书分页使用，从 1 开始。 */
+  pageNum?: number
+}
+
+export interface ArticleSearchItem {
+  id: string
+  title: string
+  author: string
+  url?: string
+  summary: string
+  imageUrl?: string
+  publicTime?: string
+  /** 浏览/阅读量。 */
+  views?: number
+  /** 在看/点赞量。 */
+  likes?: number
+  /** 收藏量（仅小红书）。 */
+  collects?: number
+  comments?: number
+  /** 分享量（仅小红书）。 */
+  shares?: number
+  relevanceScore?: number
+  popularityScore?: number
+  recencyScore?: number
+  totalScore?: number
+}
+
+export interface ArticleSearchResult {
+  platform: ArticleSearchPlatform
+  items: ArticleSearchItem[]
+  total: number
+  /** 上游兜底推荐（关键词相关爆款），items 为空或数量不足时展示。 */
+  fallbackItems: ArticleSearchItem[]
+  relatedSearches: string[]
+  /** 小红书分页：是否还有下一页（公众号一次返回全部）。 */
+  hasMore: boolean
+  usage: { attemptedToday: number; dailyLimit: number }
+}
+
 export const REDFOX_ERROR_MESSAGES: Record<string, string> = {
   AUTH: '请检查 RedFox API Key',
   FORBIDDEN: 'RedFox 拒绝了本次访问',

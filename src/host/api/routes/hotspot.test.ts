@@ -12,6 +12,7 @@ function routeFixture() {
     testConnection: vi.fn(() => Promise.resolve({ items: [], cacheState: 'fresh' })),
     list: vi.fn(() => ({ items: [], cacheState: 'miss', fetchedAt: null, expiresAt: null, usage: { attemptedToday: 0, dailyLimit: 20 } })),
     refresh: vi.fn(() => Promise.resolve({ items: [], cacheState: 'fresh' })),
+    searchArticles: vi.fn(() => Promise.resolve({ platform: 'gzh', items: [], total: 0, fallbackItems: [], relatedSearches: [], hasMore: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
     listFavorites: vi.fn(() => ({ items: [], total: 0 })),
     favorite: vi.fn(() => ({ topicId: 't1' })),
     updateFavorite: vi.fn(() => ({ topicId: 't1' })),
@@ -48,6 +49,7 @@ describe('热点雷达路由', () => {
       '/api/paipiange.hotspot.test': ['POST'],
       '/api/paipiange.hotspot.list': ['GET'],
       '/api/paipiange.hotspot.refresh': ['POST'],
+      '/api/paipiange.hotspot.searchArticles': ['POST'],
       '/api/paipiange.hotspot.favorites': ['GET'],
       '/api/paipiange.hotspot.favorite': ['POST'],
       '/api/paipiange.hotspot.favorite.update': ['POST'],
@@ -109,6 +111,20 @@ describe('热点雷达路由', () => {
     const ok = await call('refresh', 'POST', { confirmPaid: true, query: VALID_QUERY, force: true })
     expect(ok.status).toBe(200)
     expect(hotspot.refresh).toHaveBeenCalledWith(VALID_QUERY, true)
+  })
+
+  it('POST searchArticles 必须 confirmPaid 且透传查询字段', async () => {
+    const { call, hotspot } = routeFixture()
+    const refused = await call('searchArticles', 'POST', { platform: 'gzh', keyword: 'AI', range: '7d' })
+    expect(refused.status).toBe(400)
+    expect(hotspot.searchArticles).not.toHaveBeenCalled()
+    const ok = await call('searchArticles', 'POST', {
+      confirmPaid: true, platform: 'xhs', keyword: '穿搭', range: 'custom', customStartDate: '2026-12-01', pageNum: 3,
+    })
+    expect(ok.status).toBe(200)
+    expect(hotspot.searchArticles).toHaveBeenCalledWith({
+      platform: 'xhs', keyword: '穿搭', range: 'custom', customStartDate: '2026-12-01', pageNum: 3,
+    })
   })
 
   it('GET favorites 透传过滤与分页', async () => {

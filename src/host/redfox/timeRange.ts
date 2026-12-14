@@ -6,7 +6,7 @@
  * 在 UTC/东京等时区的机器上结果一致。
  */
 
-import type { HotPlatform, HotQuery, HotRange } from '../../shared/hotspot/types'
+import type { ArticleSearchRange, HotPlatform, HotQuery, HotRange } from '../../shared/hotspot/types'
 import { HOT_PLATFORM_QUERY_PARAM } from '../../shared/hotspot/types'
 
 export interface ShanghaiParts {
@@ -146,6 +146,37 @@ export function buildPlatformParams(query: Extract<HotQuery, { kind: 'platform' 
 export function queryDayKey(query: HotQuery, now: Date): string {
   if (query.kind === 'aggregate') return buildAggregateTimeRange(query.range, now).startDayKey
   return buildPlatformTimeRange(query.range, now).endDate
+}
+
+export interface ArticleSearchDateRange {
+  startDate: string
+  endDate: string
+}
+
+/** 爆款搜索支持的最大回溯天数（对齐 RedFox 工具页「近 30 天」口径）。 */
+export const ARTICLE_SEARCH_MAX_BACK_DAYS = 30
+
+/**
+ * 爆款搜索日期区间：近 1/7/30 天 = 今天-N → 今天；指定起始日 = 自定义日 → 今天。
+ * 自定义起始日须为合法日期键且不早于今天 30 天前、不晚于今天。
+ */
+export function buildArticleSearchDateRange(
+  range: ArticleSearchRange,
+  customStartDate: string | undefined,
+  now: Date,
+): ArticleSearchDateRange {
+  const today = shanghaiDayKey(now)
+  if (range === 'custom') {
+    if (!customStartDate || !isValidDateKey(customStartDate)) {
+      throw new Error('自定义起始日期无效，请使用 YYYY-MM-DD 格式')
+    }
+    if (customStartDate > today) throw new Error('自定义起始日期不能晚于今天')
+    const minStart = shiftShanghaiDay(today, -ARTICLE_SEARCH_MAX_BACK_DAYS)
+    if (customStartDate < minStart) throw new Error('自定义起始日期最多回溯 30 天')
+    return { startDate: customStartDate, endDate: today }
+  }
+  const backDays = range === '1d' ? 1 : range === '7d' ? 7 : 30
+  return { startDate: shiftShanghaiDay(today, -backDays), endDate: today }
 }
 
 export const HOUR_MS = 3600 * 1000

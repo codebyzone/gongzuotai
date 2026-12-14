@@ -63,10 +63,14 @@ interface Harness {
   settings: SettingsRepository
   request: ReturnType<typeof vi.fn>
   requests: Array<{ kind: string; params: Record<string, string> }>
+  postJson: ReturnType<typeof vi.fn>
+  postCalls: Array<{ kind: string; params: Record<string, unknown> }>
   gzhCreate: ReturnType<typeof vi.fn>
   gzhDetail: ReturnType<typeof vi.fn>
   /** 使下（几）次上游请求使用自定义实现（记录仍照常）。 */
   deferNext: (impl: (kind: string, params: Record<string, string>) => Promise<unknown[]>) => void
+  /** 使下（几）次搜索上游调用使用自定义实现（记录仍照常）。 */
+  deferPostNext: (impl: (kind: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>) => void
   /** 时钟前进 N 毫秒。 */
   advance: (ms: number) => void
   close: () => void
@@ -115,16 +119,28 @@ async function openHarness(options: { enabled?: boolean; apiKey?: string; dailyL
     } as unknown as GzhProjectRecord
   })
   const gzhDetail = vi.fn(() => null)
+  const postCalls: Harness['postCalls'] = []
+  const postOverrides: Array<(kind: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>> = []
+  const postJson = vi.fn((kind: string, _apiKey: string, params: Record<string, unknown>) => {
+    postCalls.push({ kind, params })
+    const override = postOverrides.shift()
+    if (override) return override(kind, params)
+    return Promise.resolve({
+      articles: [{ id: 'a1', title: '爆款标题', author: '作者甲', url: 'https://example.com/a1' }],
+      total: 1,
+    })
+  })
   const service = new HotSpotService({
     repo,
     settings,
-    redfox: { request } as never,
+    redfox: { request, postJson } as never,
     gzh: { createProject: gzhCreate, getDetail: gzhDetail } as never,
     now: () => new Date(current),
   })
   return {
-    service, repo, settings, request, requests, gzhCreate, gzhDetail,
+    service, repo, settings, request, requests, postJson, postCalls, gzhCreate, gzhDetail,
     deferNext: (impl) => overrides.push(impl),
+    deferPostNext: (impl) => postOverrides.push(impl),
     advance: (ms) => { current += ms },
     close: () => storage.close(),
   }
@@ -501,6 +517,109 @@ describe('HotSpotService 公众号草稿联动', () => {
     })
     expect(h.service.listCachedAggregate().map((item) => item.id)).toEqual(['topic-1'])
     expect(h.request).not.toHaveBeenCalled()
+    h.close()
+  })
+})
+
+describe('HotSpotService 爆款搜索', () => {
+  it('公众号搜索：按上海时间构造日期、携带 source、归一化返回且不写缓存', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const result = await h.service.searchArticles({ platform: 'gzh', keyword: ' AI ', range: '7d' })
+    expect(result.platform).toBe('gzh')
+    expect(result.items[0]).toMatchObject({ id: 'a1', title: '爆款标题', author: '作者甲', url: 'https://example.com/a1' })
+    expect(result.total).toBe(1)
+    expect(result.usage.attemptedToday).toBe(1)
+    expect(h.postCalls).toHaveLength(1)
+    expect(h.postCalls[0]).toEqual({
+      kind: 'gzhSearch',
+      params: { keyword: 'AI', startDate: '2026-12-03', endDate: '2026-12-10', source: 'redfox_web' },
+    })
+    // 结果不写缓存：榜单缓存仍为 miss
+    expect(h.service.list(AGGREGATE_QUERY).cacheState).toBe('miss')
+    h.close()
+  })
+
+  it('小红书搜索：透传 pageNum/pageSize 与 hasMore，结果追加分页由客户端处理', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    h.deferPostNext(() => Promise.resolve({
+      articles: [{ id: 'x1', title: '笔记标题', likedCount: 100, collectedCount: 10, hasMore: false }],
+      total: 30,
+      hasMore: true,
+      relatedSearches: ['穿搭'],
+    }))
+    const result = await h.service.searchArticles({ platform: 'xhs', keyword: '', range: '30d', pageNum: 2 })
+    expect(h.postCalls[0]).toEqual({
+      kind: 'xhsSearch',
+      params: { keyword: '', startDate: '2026-11-10', endDate: '2026-12-10', pageNum: 2, pageSize: 10 },
+    })
+    expect(result.items[0]).toMatchObject({ id: 'x1', likes: 100, collects: 10 })
+    expect(result.hasMore).toBe(true)
+    expect(result.relatedSearches).toEqual(['穿搭'])
+    h.close()
+  })
+
+  it('指定起始日：自定义日起至今天；非法日期被拒绝且不计费', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.searchArticles({ platform: 'gzh', keyword: '', range: 'custom', customStartDate: '2026-12-01' })
+    expect(h.postCalls[0].params).toMatchObject({ startDate: '2026-12-01', endDate: '2026-12-10' })
+    await expect(h.service.searchArticles({ platform: 'gzh', keyword: '', range: 'custom', customStartDate: '2026-12-11' }))
+      .rejects.toMatchObject({ code: 'INVALID_QUERY', status: 400 })
+    await expect(h.service.searchArticles({ platform: 'gzh', keyword: '', range: 'custom' }))
+      .rejects.toMatchObject({ code: 'INVALID_QUERY', status: 400 })
+    expect(h.postCalls).toHaveLength(1)
+    h.close()
+  })
+
+  it('非法平台 / 范围被拒绝且不计费', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await expect(h.service.searchArticles({ platform: 'weibo' as never, keyword: '', range: '7d' })).rejects.toMatchObject({ code: 'INVALID_QUERY', status: 400 })
+    await expect(h.service.searchArticles({ platform: 'gzh', keyword: '', range: 'year' as never })).rejects.toMatchObject({ code: 'INVALID_QUERY', status: 400 })
+    expect(h.postJson).not.toHaveBeenCalled()
+    h.close()
+  })
+
+  it('60 秒冷却只约束同 key；不同关键词立即放行', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.searchArticles({ platform: 'gzh', keyword: '甲', range: '1d' })
+    await expect(h.service.searchArticles({ platform: 'gzh', keyword: '甲', range: '1d' }))
+      .rejects.toMatchObject({ code: 'COOLDOWN', status: 429 })
+    const other = await h.service.searchArticles({ platform: 'gzh', keyword: '乙', range: '1d' })
+    expect(other.items).toHaveLength(1)
+    expect(h.postCalls).toHaveLength(2)
+    h.close()
+  })
+
+  it('同 key 并发合并为一次上游调用', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const [a, b] = await Promise.all([
+      h.service.searchArticles({ platform: 'xhs', keyword: '同', range: '7d' }),
+      h.service.searchArticles({ platform: 'xhs', keyword: '同', range: '7d' }),
+    ])
+    expect(a.items[0].id).toBe('a1')
+    expect(b.items[0].id).toBe('a1')
+    expect(h.postJson).toHaveBeenCalledTimes(1)
+    h.close()
+  })
+
+  it('日预算与未配置保护同刷新一致', async () => {
+    const h1 = await openHarness({ enabled: true, apiKey: 'key-1', dailyLimit: 1 })
+    await h1.service.searchArticles({ platform: 'gzh', keyword: '', range: '1d' })
+    await expect(h1.service.searchArticles({ platform: 'gzh', keyword: '', range: '7d' }))
+      .rejects.toMatchObject({ code: 'DAILY_LIMIT', status: 429 })
+    h1.close()
+    const h2 = await openHarness()
+    await expect(h2.service.searchArticles({ platform: 'gzh', keyword: '', range: '1d' })).rejects.toMatchObject({ code: 'DISABLED', status: 409 })
+    h2.close()
+    const h3 = await openHarness({ enabled: true })
+    await expect(h3.service.searchArticles({ platform: 'gzh', keyword: '', range: '1d' })).rejects.toMatchObject({ code: 'NOT_CONFIGURED', status: 409 })
+    h3.close()
+  })
+
+  it('上游错误映射为服务错误（余额不足 402），换 Key 后在途结果不返回', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    h.deferPostNext(() => Promise.reject(new RedFoxError('INSUFFICIENT_BALANCE', '内部文案')))
+    await expect(h.service.searchArticles({ platform: 'gzh', keyword: '', range: '1d' }))
+      .rejects.toMatchObject({ code: 'INSUFFICIENT_BALANCE', status: 402, message: 'RedFox 账户余额不足' })
     h.close()
   })
 })

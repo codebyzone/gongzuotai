@@ -7,8 +7,11 @@ import {
   ArrowClockwise,
   ArrowSquareOut,
   BookmarkSimple,
+  CaretDown,
   CaretRight,
   Crosshair,
+  DownloadSimple,
+  FileCsv,
   FolderOpen,
   MagnifyingGlass,
   Newspaper,
@@ -18,10 +21,15 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  ARTICLE_PLATFORM_LABELS,
   HOT_PLATFORM_IDS,
   HOT_PLATFORM_LABELS,
+  type ArticleSearchItem,
+  type ArticleSearchPlatform,
+  type ArticleSearchRange,
+  type ArticleSearchResult,
   type HotFavorite,
   type HotListResult,
   type HotPlatform,
@@ -37,6 +45,7 @@ import {
   getHotSpotList,
   listHotFavorites,
   refreshHotSpot,
+  searchHotArticles,
   updateHotFavorite,
 } from '../hostClient'
 import { formatLocalTime, type ToastState } from '../primitives'
@@ -48,6 +57,20 @@ const RANGE_OPTIONS: Array<{ value: HotRange; label: string }> = [
   { value: 'yesterday', label: '昨日' },
   { value: '7d', label: '近 7 日' },
 ]
+
+const ARTICLE_RANGE_OPTIONS: Array<{ value: ArticleSearchRange; label: string }> = [
+  { value: '1d', label: '近 1 天' },
+  { value: '7d', label: '近 7 天' },
+  { value: '30d', label: '近 30 天' },
+  { value: 'custom', label: '指定起始日' },
+]
+
+const ARTICLE_PAGE_SIZE = 10
+
+function articleDayKey(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
 
 const FAV_STATUS_FILTERS: Array<{ value: '' | 'saved' | 'drafted' | 'used'; label: string }> = [
   { value: '', label: '全部' },
@@ -66,6 +89,44 @@ function safeOpen(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
+function formatArticleCount(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return ''
+  if (value >= 10000) return `${(value / 10000).toFixed(value >= 100000 ? 0 : 1)}万`
+  return String(value)
+}
+
+function downloadArticleFile(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+function articleCsvOf(items: ArticleSearchItem[]): string {
+  const header = ['标题', '作者', '链接', '摘要', '发布时间', '浏览', '点赞', '收藏', '评论', '分享', '相关分', '热度分', '时效分', '综合分']
+  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`
+  const rows = items.map((item) => [
+    item.title,
+    item.author,
+    item.url ?? '',
+    item.summary,
+    item.publicTime ?? '',
+    item.views ?? '',
+    item.likes ?? '',
+    item.collects ?? '',
+    item.comments ?? '',
+    item.shares ?? '',
+    item.relevanceScore ?? '',
+    item.popularityScore ?? '',
+    item.recencyScore ?? '',
+    item.totalScore ?? '',
+  ].map((value) => escape(String(value))).join(','))
+  return `\uFEFF${header.map(escape).join(',')}\n${rows.join('\n')}`
+}
+
 export function HotSpotPage({
   onToast,
   onOpenSettings,
@@ -75,7 +136,7 @@ export function HotSpotPage({
   onOpenSettings: () => void
   onOpenGzhProject: (projectId: string) => void
 }) {
-  const [tab, setTab] = useState<'aggregate' | 'platform' | 'favorites'>('aggregate')
+  const [tab, setTab] = useState<'aggregate' | 'platform' | 'favorites' | 'articles'>('aggregate')
   const [range, setRange] = useState<HotRange>('today')
   const [platform, setPlatform] = useState<HotPlatform>('weibo')
   const [search, setSearch] = useState('')
@@ -106,6 +167,20 @@ export function HotSpotPage({
   const [gzhStyles, setGzhStyles] = useState<Array<{ id: string; name: string }>>([])
   const [gzhStylesLoaded, setGzhStylesLoaded] = useState(false)
 
+  const [articlePlatform, setArticlePlatform] = useState<ArticleSearchPlatform>('gzh')
+  const [articleKeyword, setArticleKeyword] = useState('')
+  const [articleRange, setArticleRange] = useState<ArticleSearchRange>('7d')
+  const [articleCustomStart, setArticleCustomStart] = useState('')
+  const [articleResult, setArticleResult] = useState<ArticleSearchResult | null>(null)
+  const [articleLoading, setArticleLoading] = useState(false)
+  const [articleError, setArticleError] = useState('')
+  const [articleConfirm, setArticleConfirm] = useState<'' | 'search' | 'loadMore'>('')
+  const [articleGzhPage, setArticleGzhPage] = useState(0)
+  const [articleXhsPage, setArticleXhsPage] = useState(1)
+
+  const articleToday = articleDayKey(new Date())
+  const articleMinStart = articleDayKey(new Date(Date.now() - 29 * 86400_000))
+
   const query: HotQuery = tab === 'aggregate'
     ? { kind: 'aggregate', range }
     : { kind: 'platform', platform, range }
@@ -124,7 +199,7 @@ export function HotSpotPage({
   }, [])
 
   useEffect(() => {
-    if (tab === 'favorites') return
+    if (tab === 'favorites' || tab === 'articles') return
     void loadList(query)
     // 切 tab / 范围 / 平台只读缓存，不产生第三方请求。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -161,16 +236,17 @@ export function HotSpotPage({
 
   // Escape 关闭抽屉与弹窗。
   useEffect(() => {
-    if (!detail && !settingsOpen && !refreshConfirm) return
+    if (!detail && !settingsOpen && !refreshConfirm && !articleConfirm) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setDetail(null)
       setSettingsOpen(false)
       setRefreshConfirm(false)
+      setArticleConfirm('')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [detail, settingsOpen, refreshConfirm])
+  }, [detail, settingsOpen, refreshConfirm, articleConfirm])
 
   const doRefresh = async (force: boolean) => {
     setRefreshConfirm(false)
@@ -227,6 +303,83 @@ export function HotSpotPage({
     } finally {
       setBusyTopicId('')
     }
+  }
+
+  // ---------- 爆款搜索 ----------
+
+  const requestArticleSearch = async (pageNum: number, append: boolean) => {
+    setArticleLoading(true)
+    setArticleError('')
+    try {
+      const res = await searchHotArticles({
+        platform: articlePlatform,
+        keyword: articleKeyword.trim().slice(0, 100),
+        range: articleRange,
+        ...(articleRange === 'custom' && articleCustomStart ? { customStartDate: articleCustomStart } : {}),
+        ...(articlePlatform === 'xhs' ? { pageNum } : {}),
+      })
+      if (append && articleResult && articlePlatform === 'xhs') {
+        setArticleResult({ ...res, items: [...articleResult.items, ...res.items] })
+        setArticleXhsPage(pageNum)
+      } else {
+        setArticleResult(res)
+        setArticleGzhPage(0)
+        setArticleXhsPage(1)
+      }
+      const total = res.total > 0 ? res.total : res.items.length
+      onToast(res.items.length > 0 ? `搜到 ${total} 条相关内容` : '该条件下暂无爆款，已展示上游推荐', res.items.length > 0 ? 'success' : 'info')
+    } catch (cause) {
+      setArticleError(cause instanceof Error ? cause.message : '搜索失败')
+    } finally {
+      setArticleLoading(false)
+    }
+  }
+
+  const startArticleSearch = () => {
+    if (articleRange === 'custom' && !articleCustomStart) {
+      onToast('请先选择起始日期', 'warning')
+      return
+    }
+    setArticleConfirm('search')
+  }
+
+  const confirmArticleSearch = () => {
+    const mode = articleConfirm
+    setArticleConfirm('')
+    if (mode === 'loadMore') void requestArticleSearch(articleXhsPage + 1, true)
+    else void requestArticleSearch(1, false)
+  }
+
+  const switchArticlePlatform = (next: ArticleSearchPlatform) => {
+    if (next === articlePlatform) return
+    setArticlePlatform(next)
+    setArticleResult(null)
+    setArticleError('')
+    setArticleGzhPage(0)
+    setArticleXhsPage(1)
+  }
+
+  const articleGzhPageCount = articleResult && articlePlatform === 'gzh'
+    ? Math.max(1, Math.ceil(articleResult.items.length / ARTICLE_PAGE_SIZE))
+    : 1
+  const articlePageItems = articleResult && articlePlatform === 'gzh'
+    ? articleResult.items.slice(articleGzhPage * ARTICLE_PAGE_SIZE, (articleGzhPage + 1) * ARTICLE_PAGE_SIZE)
+    : (articleResult?.items ?? [])
+
+  const exportArticleCsv = () => {
+    if (!articleResult || articleResult.items.length === 0) return
+    downloadArticleFile(`redfox-${articlePlatform}-${articleDayKey(new Date())}.csv`, articleCsvOf(articleResult.items), 'text/csv;charset=utf-8')
+    onToast('已导出 CSV（本机生成，不经网络）', 'success')
+  }
+
+  const exportArticleJson = () => {
+    if (!articleResult || articleResult.items.length === 0) return
+    downloadArticleFile(
+      `redfox-${articlePlatform}-${articleDayKey(new Date())}.json`,
+      JSON.stringify(articleResult.items, null, 2),
+      'application/json',
+    )
+    onToast('已导出 JSON（本机生成，不经网络）', 'success')
   }
 
   const saveNote = async () => {
@@ -439,6 +592,145 @@ export function HotSpotPage({
     )
   }
 
+  const renderArticleRow = (item: ArticleSearchItem) => {
+    const metrics: Array<{ label: string; value: number | undefined }> = [
+      { label: articlePlatform === 'gzh' ? '阅读' : '浏览', value: item.views },
+      { label: '点赞', value: item.likes },
+      ...(articlePlatform === 'xhs' ? [{ label: '收藏', value: item.collects }] : []),
+      { label: '评论', value: item.comments },
+      ...(articlePlatform === 'xhs' ? [{ label: '分享', value: item.shares }] : []),
+    ].filter((metric) => metric.value !== undefined)
+    const scores: Array<{ label: string; value: number | undefined }> = [
+      { label: '相关', value: item.relevanceScore },
+      { label: '热度', value: item.popularityScore },
+      { label: '时效', value: item.recencyScore },
+      { label: '综合', value: item.totalScore },
+    ].filter((score) => score.value !== undefined)
+    return (
+      <li key={item.id} className="pa-hot__article">
+        <div className="pa-hot__article-cover">
+          {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" /> : <Newspaper aria-hidden="true" size={20} />}
+        </div>
+        <div className="pa-hot__article-body">
+          <div className="pa-hot__article-head">
+            {item.url ? (
+              <button type="button" className="pa-hot__title" onClick={() => safeOpen(item.url as string)}>
+                {item.title}<ArrowSquareOut aria-hidden="true" size={13} />
+              </button>
+            ) : (
+              <span className="pa-hot__article-title">{item.title}</span>
+            )}
+          </div>
+          <div className="pa-hot__chips">
+            {item.author && <span className="pa-hot__chip-sm">{item.author}</span>}
+            {item.publicTime && <span className="pa-hot__chip-sm">{formatLocalTime(item.publicTime)}</span>}
+            {metrics.map((metric) => (
+              <span key={metric.label} className="pa-hot__tag">{metric.label} {formatArticleCount(metric.value)}</span>
+            ))}
+            {scores.map((score) => (
+              <span key={score.label} className="pa-hot__tag" data-score="true">{score.label}分 {score.value}</span>
+            ))}
+          </div>
+          {item.summary && <p className="pa-hot__article-summary">{item.summary}</p>}
+        </div>
+      </li>
+    )
+  }
+
+  const renderArticlesTab = () => {
+    if (articleLoading) {
+      return <div className="pa-hot__spinner" role="status" aria-live="polite"><span className="pa-hot__spinner-dot" aria-hidden="true" />正在向 RedFox 搜索爆款文章…</div>
+    }
+    if (articleError) {
+      return (
+        <div className="pa-hot__banner" data-tone="danger" role="alert">
+          <WarningCircle aria-hidden="true" size={18} />
+          <span>{articleError}</span>
+          <button type="button" className="pa-hot__btn" onClick={() => void requestArticleSearch(1, false)}>重试</button>
+        </div>
+      )
+    }
+    if (!articleResult) {
+      return (
+        <div className="pa-hot__empty">
+          <div className="pa-hot__empty-icon"><MagnifyingGlass aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>搜索爆款文章</h2>
+          <p>选择平台、输入关键词（可留空）与时间范围后点击「搜索爆款」。每次查询会向 RedFox 发起一次真实请求（按调用计费），结果仅本次展示，不写入本机缓存。</p>
+        </div>
+      )
+    }
+    const items = articlePageItems
+    const shownIds = new Set(items.map((item) => item.id))
+    const fallback = articleResult.fallbackItems.filter((item) => !shownIds.has(item.id)).slice(0, ARTICLE_PAGE_SIZE)
+    return (
+      <div className="pa-hot__articles">
+        {articleResult.relatedSearches.length > 0 && (
+          <div className="pa-hot__related">
+            <span className="pa-hot__related-label">相关搜索：</span>
+            {articleResult.relatedSearches.map((keyword) => (
+              <button
+                key={keyword}
+                type="button"
+                className="pa-hot__chip"
+                onClick={() => {
+                  setArticleKeyword(keyword)
+                  onToast(`已填入关键词「${keyword}」，点击「搜索爆款」发起新查询`, 'info')
+                }}
+              >
+                {keyword}
+              </button>
+            ))}
+          </div>
+        )}
+        {items.length === 0 ? (
+          <div className="pa-hot__empty">
+            <div className="pa-hot__empty-icon"><FolderOpen aria-hidden="true" size={27} weight="duotone" /></div>
+            <h2>该条件下暂无爆款文章</h2>
+            <p>可以换个关键词、放宽时间范围或切换平台；若上游提供了推荐，会在下方展示。</p>
+          </div>
+        ) : (
+          <>
+            <ul className="pa-hot__list">{items.map(renderArticleRow)}</ul>
+            {articlePlatform === 'gzh' && articleGzhPageCount > 1 && (
+              <div className="pa-hot__pager">
+                <button
+                  type="button"
+                  className="pa-hot__btn"
+                  onClick={() => setArticleGzhPage((page) => Math.max(0, page - 1))}
+                  disabled={articleGzhPage === 0}
+                >
+                  上一页
+                </button>
+                <span>第 {articleGzhPage + 1} / {articleGzhPageCount} 页（本次结果内分页，不重复调用）</span>
+                <button
+                  type="button"
+                  className="pa-hot__btn"
+                  onClick={() => setArticleGzhPage((page) => Math.min(articleGzhPageCount - 1, page + 1))}
+                  disabled={articleGzhPage >= articleGzhPageCount - 1}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        {articlePlatform === 'xhs' && articleResult.hasMore && (
+          <div className="pa-hot__pager">
+            <button type="button" className="pa-hot__btn" onClick={() => setArticleConfirm('loadMore')}>
+              <CaretDown aria-hidden="true" size={15} />加载更多（可能收费）
+            </button>
+          </div>
+        )}
+        {fallback.length > 0 && (
+          <div className="pa-hot__fallback">
+            <p className="pa-hot__section-title">{items.length === 0 ? '上游推荐（兜底）' : '相关推荐（上游兜底）'}</p>
+            <ul className="pa-hot__list">{fallback.map(renderArticleRow)}</ul>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="pa-hot">
       <style>{hotspotStyles}</style>
@@ -450,7 +742,7 @@ export function HotSpotPage({
         </div>
         <div className="pa-hot__header-actions">
           <button type="button" className="pa-hot__btn" onClick={() => setSettingsOpen(true)}>数据源设置</button>
-          {tab !== 'favorites' && (
+          {tab !== 'favorites' && tab !== 'articles' && (
             <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setRefreshConfirm(true)} disabled={refreshing || loading}>
               <ArrowClockwise aria-hidden="true" size={16} />{refreshing ? '刷新中…' : '刷新（可能收费）'}
             </button>
@@ -460,7 +752,7 @@ export function HotSpotPage({
 
       <div className="pa-hot__toolbar">
         <div className="pa-subtabs" role="tablist" aria-label="热点雷达栏目">
-          {([['aggregate', '全网热点'], ['platform', '分平台热榜'], ['favorites', '我的选题']] as const).map(([value, label]) => (
+          {([['aggregate', '全网热点'], ['platform', '分平台热榜'], ['articles', '爆款搜索'], ['favorites', '我的选题']] as const).map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -474,7 +766,42 @@ export function HotSpotPage({
             </button>
           ))}
         </div>
-        {tab !== 'favorites' && (
+        {tab === 'articles' && (
+          <div className="pa-hot__controls">
+            <select className="pa-hot__select" aria-label="搜索时间范围" value={articleRange} onChange={(event) => setArticleRange(event.target.value as ArticleSearchRange)}>
+              {ARTICLE_RANGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+            {articleRange === 'custom' && (
+              <input
+                className="pa-hot__input"
+                type="date"
+                value={articleCustomStart}
+                min={articleMinStart}
+                max={articleToday}
+                onChange={(event) => setArticleCustomStart(event.target.value)}
+                aria-label="指定起始日期"
+              />
+            )}
+            <div className="pa-hot__search" style={{ position: 'relative' }}>
+              <MagnifyingGlass aria-hidden="true" size={15} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--pa-quiet)', pointerEvents: 'none' }} />
+              <input
+                className="pa-hot__input"
+                style={{ paddingLeft: 36 }}
+                value={articleKeyword}
+                onChange={(event) => setArticleKeyword(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') startArticleSearch()
+                }}
+                placeholder={articlePlatform === 'gzh' ? '关键词搜索爆款公众号文章（可留空）…' : '关键词搜索爆款小红书笔记（可留空）…'}
+                aria-label="爆款文章关键词"
+              />
+            </div>
+            <button type="button" className="pa-hot__btn" data-primary="true" onClick={startArticleSearch} disabled={articleLoading}>
+              <MagnifyingGlass aria-hidden="true" size={15} />{articleLoading ? '搜索中…' : '搜索爆款（可能收费）'}
+            </button>
+          </div>
+        )}
+        {tab !== 'favorites' && tab !== 'articles' && (
           <div className="pa-hot__controls">
             <select className="pa-hot__select" aria-label="时间范围" value={range} onChange={(event) => setRange(event.target.value as HotRange)}>
               {RANGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -512,7 +839,25 @@ export function HotSpotPage({
         </div>
       )}
 
-      {tab !== 'favorites' && result && !loading && !loadError && (
+      {tab === 'articles' && (
+        <div className="pa-hot__platforms" role="group" aria-label="选择搜索平台">
+          {(['gzh', 'xhs'] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className="pa-hot__chip"
+              data-active={articlePlatform === id}
+              aria-pressed={articlePlatform === id}
+              onClick={() => switchArticlePlatform(id)}
+            >
+              {ARTICLE_PLATFORM_LABELS[id]}
+            </button>
+          ))}
+          <span className="pa-hot__field-hint" style={{ alignSelf: 'center' }}>切换平台会清空本次结果；每次查询与小红书翻页按调用计费，结果不写缓存</span>
+        </div>
+      )}
+
+      {tab !== 'favorites' && tab !== 'articles' && result && !loading && !loadError && (
         <div className="pa-hot__meta" role="status" aria-live="polite">
           <span>更新于 {result.fetchedAt ? formatLocalTime(result.fetchedAt) : '—'} · RedFox</span>
           {result.cacheState !== 'miss' && (
@@ -521,6 +866,23 @@ export function HotSpotPage({
             </span>
           )}
           <span className="pa-hot__usage">今日已调用 {result.usage.attemptedToday} / {result.usage.dailyLimit} 次</span>
+        </div>
+      )}
+
+      {tab === 'articles' && articleResult && !articleLoading && !articleError && (
+        <div className="pa-hot__meta" role="status" aria-live="polite">
+          <span>本次搜索 · RedFox · 结果仅本次展示，不写入缓存</span>
+          <span className="pa-hot__usage">今日已调用 {articleResult.usage.attemptedToday} / {articleResult.usage.dailyLimit} 次</span>
+          {articleResult.items.length > 0 && (
+            <span className="pa-hot__export-actions">
+              <button type="button" className="pa-hot__btn" data-ghost="true" onClick={exportArticleCsv}>
+                <FileCsv aria-hidden="true" size={15} />导出 CSV
+              </button>
+              <button type="button" className="pa-hot__btn" data-ghost="true" onClick={exportArticleJson}>
+                <DownloadSimple aria-hidden="true" size={15} />导出 JSON
+              </button>
+            </span>
+          )}
         </div>
       )}
 
@@ -554,7 +916,7 @@ export function HotSpotPage({
         </div>
       )}
 
-      {tab === 'favorites' ? renderFavoritesTab() : renderListTab()}
+      {tab === 'favorites' ? renderFavoritesTab() : tab === 'articles' ? renderArticlesTab() : renderListTab()}
 
       {settingsOpen && (
         <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false) }}>
@@ -583,6 +945,24 @@ export function HotSpotPage({
             <div className="pa-hot__confirm-actions">
               <button type="button" className="pa-hot__btn" onClick={() => setRefreshConfirm(false)}>取消</button>
               <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => void doRefresh(false)}>确认并刷新</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {articleConfirm && (
+        <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setArticleConfirm('') }}>
+          <div className="pa-hot__confirm-panel" role="dialog" aria-modal="true" aria-labelledby="pa-hot-article-confirm-title">
+            <h3 id="pa-hot-article-confirm-title">{articleConfirm === 'loadMore' ? '确认加载下一页' : '确认搜索爆款文章'}</h3>
+            <p>
+              本次会向 RedFox 发起一次真实请求，<strong>可能产生费用</strong>（按调用计费）。
+              相同查询条件 60 秒内不会重复调用；搜索结果仅本次展示，不写入本机缓存；到达每日预算后当天不再调用。
+            </p>
+            <div className="pa-hot__confirm-actions">
+              <button type="button" className="pa-hot__btn" onClick={() => setArticleConfirm('')}>取消</button>
+              <button type="button" className="pa-hot__btn" data-primary="true" onClick={confirmArticleSearch}>
+                确认并{articleConfirm === 'loadMore' ? '加载' : '搜索'}
+              </button>
             </div>
           </div>
         </div>

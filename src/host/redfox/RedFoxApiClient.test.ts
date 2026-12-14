@@ -145,3 +145,51 @@ describe('RedFoxApiClient.request', () => {
     expect(error.message).not.toContain('secret internal detail')
   })
 })
+
+describe('RedFoxApiClient.postJson', () => {
+  it('公众号搜索 POST 到固定路径，X-API-Key 与 REDFOX_API_KEY 双头，data 为对象', async () => {
+    const harness = fetchMockFor(jsonResponse({ code: 2000, data: { articles: [{ id: 'a1', title: '爆款' }], total: 1 } }))
+    const client = new RedFoxApiClient(harness.fetch)
+    const data = await client.postJson('gzhSearch', 'key-1', { keyword: 'AI', startDate: '2026-12-01', endDate: '2026-12-10', source: 'redfox_web' })
+    expect(data).toEqual({ articles: [{ id: 'a1', title: '爆款' }], total: 1 })
+    expect(String(harness.calls[0])).toBe('https://redfox.hk/story/api/gzh/search/hotArticleNew')
+    const init = harness.initOf()
+    expect(init).toMatchObject({
+      method: 'POST',
+      headers: { 'X-API-Key': 'key-1', REDFOX_API_KEY: 'key-1', 'Content-Type': 'application/json' },
+      redirect: 'error',
+    })
+    expect(JSON.parse(String(init?.body))).toEqual({ keyword: 'AI', startDate: '2026-12-01', endDate: '2026-12-10', source: 'redfox_web' })
+  })
+
+  it('小红书搜索指向爆款笔记洞察端点', async () => {
+    const harness = fetchMockFor(jsonResponse({ code: 2000, data: { articles: [] } }))
+    const client = new RedFoxApiClient(harness.fetch)
+    await client.postJson('xhsSearch', 'key-1', { pageNum: 1, pageSize: 10 })
+    expect(String(harness.calls[0])).toBe('https://redfox.hk/story/api/xhs/search/search')
+  })
+
+  it('data 非对象（数组/缺失）视为结构错误', async () => {
+    const arrayData = fetchMockFor(jsonResponse({ code: 2000, data: [] }))
+    await expect(new RedFoxApiClient(arrayData.fetch).postJson('gzhSearch', 'key-1', {})).rejects.toMatchObject({ code: 'BAD_RESPONSE' })
+    const missing = fetchMockFor(jsonResponse({ code: 2000 }))
+    await expect(new RedFoxApiClient(missing.fetch).postJson('gzhSearch', 'key-1', {})).rejects.toMatchObject({ code: 'BAD_RESPONSE' })
+  })
+
+  it('业务错误与 HTTP 错误分类与 request 一致', async () => {
+    const business = fetchMockFor(jsonResponse({ code: 3201, msg: '余额不足', data: {} }))
+    await expect(new RedFoxApiClient(business.fetch).postJson('gzhSearch', 'key-1', {})).rejects.toMatchObject({ code: 'INSUFFICIENT_BALANCE' })
+    const http = fetchMockFor(jsonResponse({}, 429))
+    await expect(new RedFoxApiClient(http.fetch).postJson('xhsSearch', 'key-1', {})).rejects.toMatchObject({ code: 'RATE_LIMIT' })
+  })
+
+  it('日志 kind 使用搜索端点且不含密钥', async () => {
+    const logs: RedFoxRequestLog[] = []
+    const { fetch } = fetchMockFor(jsonResponse({ code: 2000, data: { articles: [] } }))
+    const client = new RedFoxApiClient(fetch, (entry) => logs.push(entry))
+    await client.postJson('gzhSearch', 'super-secret-key', {})
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ kind: 'gzhSearch', outcome: 'ok' })
+    expect(JSON.stringify(logs)).not.toContain('super-secret-key')
+  })
+})

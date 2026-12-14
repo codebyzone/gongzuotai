@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildAggregateParams,
   buildAggregateTimeRange,
+  buildArticleSearchDateRange,
   buildPlatformParams,
   buildPlatformTimeRange,
   queryDayKey,
@@ -95,5 +96,26 @@ describe('timeRange 查询区间构造', () => {
   it('跨午夜后 queryDayKey 变化（「今日」缓存失效依据）', () => {
     expect(queryDayKey({ kind: 'aggregate', range: 'today' }, EARLY_SHANGHAI)).toBe('2026-12-09')
     expect(queryDayKey({ kind: 'aggregate', range: 'today' }, MIDNIGHT_SHANGHAI)).toBe('2026-12-10')
+  })
+})
+
+describe('timeRange 爆款搜索日期区间', () => {
+  it('近 1/7/30 天：今天-N 起，今天止', () => {
+    expect(buildArticleSearchDateRange('1d', undefined, NOON_SHANGHAI)).toEqual({ startDate: '2026-12-09', endDate: '2026-12-10' })
+    expect(buildArticleSearchDateRange('7d', undefined, NOON_SHANGHAI)).toEqual({ startDate: '2026-12-03', endDate: '2026-12-10' })
+    expect(buildArticleSearchDateRange('30d', undefined, NOON_SHANGHAI)).toEqual({ startDate: '2026-11-10', endDate: '2026-12-10' })
+  })
+
+  it('指定起始日：自定义日起，今天止', () => {
+    expect(buildArticleSearchDateRange('custom', '2026-12-01', NOON_SHANGHAI)).toEqual({ startDate: '2026-12-01', endDate: '2026-12-10' })
+    expect(buildArticleSearchDateRange('custom', '2026-12-10', NOON_SHANGHAI)).toEqual({ startDate: '2026-12-10', endDate: '2026-12-10' })
+  })
+
+  it('指定起始日非法时抛错', () => {
+    expect(() => buildArticleSearchDateRange('custom', undefined, NOON_SHANGHAI)).toThrow()
+    expect(() => buildArticleSearchDateRange('custom', '', NOON_SHANGHAI)).toThrow()
+    expect(() => buildArticleSearchDateRange('custom', '2026-13-40', NOON_SHANGHAI)).toThrow()
+    expect(() => buildArticleSearchDateRange('custom', '2026-12-11', NOON_SHANGHAI)).toThrow(/晚于今天/)
+    expect(() => buildArticleSearchDateRange('custom', '2026-11-01', NOON_SHANGHAI)).toThrow(/30 天/)
   })
 })

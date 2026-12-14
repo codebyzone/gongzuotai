@@ -13,6 +13,8 @@ const BASE = 'https://redfox.hk'
 const PATHS = {
   aggregate: '/story/api/hotKeyword/list',
   platform: '/story/api/hotSpot/getListByPlatform',
+  gzhSearch: '/story/api/gzh/search/hotArticleNew',
+  xhsSearch: '/story/api/xhs/search/search',
 } as const
 
 export type RFErrorCode = 'AUTH' | 'FORBIDDEN' | 'INSUFFICIENT_BALANCE' | 'RATE_LIMIT'
@@ -45,7 +47,7 @@ interface RFEnvelope<T> {
 }
 
 export interface RedFoxRequestLog {
-  kind: 'aggregate' | 'platform'
+  kind: keyof typeof PATHS
   elapsedMs: number
   outcome: 'ok' | 'error'
   errorCode?: RFErrorCode
@@ -123,6 +125,51 @@ export class RedFoxApiClient {
       if (!Array.isArray(raw.data)) throw new RedFoxError('BAD_RESPONSE', '热点列表结构错误')
       this.log({ kind, elapsedMs: Date.now() - started, outcome: 'ok' })
       return raw.data
+    } catch (cause) {
+      const error = cause instanceof RedFoxError
+        ? cause
+        : ctrl.signal.aborted
+          ? new RedFoxError('TIMEOUT', '请求超时，可能已计费')
+          : new RedFoxError('NETWORK', 'RedFox 网络请求失败')
+      this.log({ kind, elapsedMs: Date.now() - started, outcome: 'error', errorCode: error.code })
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** 搜索类 POST 接口：请求体与响应 data 均为对象。 */
+  async postJson(kind: 'gzhSearch' | 'xhsSearch', apiKey: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const started = Date.now()
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs)
+    try {
+      const res = await this.fetcher(new URL(PATHS[kind], BASE), {
+        method: 'POST',
+        headers: {
+          'X-API-Key': apiKey,
+          REDFOX_API_KEY: apiKey,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(params),
+        signal: ctrl.signal,
+        redirect: 'error',
+      })
+      if (!res.ok) {
+        throw new RedFoxError(classify(res.status), `RedFox HTTP ${res.status}`)
+      }
+      const raw = await readJsonLimited(res, REDFOX_MAX_BODY_BYTES).catch((cause) => {
+        if (cause instanceof RedFoxError) throw cause
+        throw new RedFoxError('BAD_RESPONSE', 'RedFox 返回非 JSON 数据')
+      }) as Partial<RFEnvelope<unknown>> | null
+      if (!raw || typeof raw.code !== 'number') throw new RedFoxError('BAD_RESPONSE', '响应结构错误')
+      if (raw.code !== 2000) throw new RedFoxError(classify(raw.code), `RedFox 业务错误 ${raw.code}`)
+      if (!raw.data || typeof raw.data !== 'object' || Array.isArray(raw.data)) {
+        throw new RedFoxError('BAD_RESPONSE', '搜索结果结构错误')
+      }
+      this.log({ kind, elapsedMs: Date.now() - started, outcome: 'ok' })
+      return raw.data as Record<string, unknown>
     } catch (cause) {
       const error = cause instanceof RedFoxError
         ? cause

@@ -13,6 +13,10 @@
 import type { GzhProjectRecord, GzhStyleId } from '../../shared/gzh/types'
 import { isKnownStyleId } from '../../shared/gzh/validation'
 import type {
+  ArticleSearchPlatform,
+  ArticleSearchQuery,
+  ArticleSearchRange,
+  ArticleSearchResult,
   HotFavorite,
   HotFavoriteListResult,
   HotFavoriteStatus,
@@ -29,8 +33,10 @@ import {
 import type { GzhPipelineService } from '../gzh/GzhPipelineService'
 import { RedFoxApiClient, RedFoxError, type RFErrorCode } from '../redfox/RedFoxApiClient'
 import { normalizeAggregate, normalizePlatform } from '../redfox/normalize'
+import { normalizeArticleSearch } from '../redfox/normalizeArticles'
 import {
   buildAggregateParams,
+  buildArticleSearchDateRange,
   buildPlatformParams,
   DAY_MS,
   queryDayKey,
@@ -70,6 +76,9 @@ const RETENTION_MS = 7 * DAY_MS
 const USAGE_RETENTION_MS = 90 * DAY_MS
 const NOTE_MAX = 2000
 const QUERY_MAX = 100
+const ARTICLE_KEYWORD_MAX = 100
+const ARTICLE_PAGE_SIZE = 10
+const ARTICLE_PAGE_MAX = 50
 
 export function isHotQuery(value: unknown): value is HotQuery {
   if (!value || typeof value !== 'object') return false
@@ -89,6 +98,7 @@ export function cacheKeyOf(query: HotQuery): string {
 export class HotSpotService {
   private readonly now: () => Date
   private readonly inflight = new Map<string, Promise<HotListResult>>()
+  private readonly searchInflight = new Map<string, Promise<ArticleSearchResult>>()
   private readonly cooldownUntil = new Map<string, number>()
   private readonly favoriteLocks = new Map<string, Promise<unknown>>()
   private upstreamChain: Promise<void> = Promise.resolve()
@@ -291,6 +301,109 @@ export class HotSpotService {
       return new HotSpotError(code, REDFOX_ERROR_MESSAGES[code] ?? cause.message, status)
     }
     return new HotSpotError('UPSTREAM', REDFOX_ERROR_MESSAGES.UPSTREAM, 502)
+  }
+
+  // ---------- 爆款文章搜索 ----------
+
+  /**
+   * 付费搜索入口：每次查询（含小红书翻页）都是一次真实上游调用，受
+   * 60s 冷却、日预算、同 key 并发合并与全局串行约束；结果不写缓存
+   * （对齐工具页「只保存搜索条件，不缓存结果」）。
+   */
+  async searchArticles(raw: unknown): Promise<ArticleSearchResult> {
+    const query = this.parseArticleQuery(raw)
+    const key = this.articleKeyOf(query)
+    const existing = this.searchInflight.get(key)
+    if (existing) return existing
+    const work = Promise.resolve().then(() => this.doArticleSearch(query, key))
+    this.searchInflight.set(key, work)
+    return work.finally(() => {
+      this.searchInflight.delete(key)
+    })
+  }
+
+  private parseArticleQuery(raw: unknown): ArticleSearchQuery {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const platform = input.platform
+    if (platform !== 'gzh' && platform !== 'xhs') {
+      throw new HotSpotError('INVALID_QUERY', '平台仅支持 gzh（公众号）或 xhs（小红书）', 400)
+    }
+    const keyword = typeof input.keyword === 'string' ? input.keyword.trim().slice(0, ARTICLE_KEYWORD_MAX) : ''
+    const range = input.range
+    if (range !== '1d' && range !== '7d' && range !== '30d' && range !== 'custom') {
+      throw new HotSpotError('INVALID_QUERY', '时间范围仅支持 1d / 7d / 30d / custom', 400)
+    }
+    const customStartDate = typeof input.customStartDate === 'string' ? input.customStartDate.trim() : undefined
+    try {
+      buildArticleSearchDateRange(range, customStartDate, this.now())
+    } catch (cause) {
+      throw new HotSpotError('INVALID_QUERY', cause instanceof Error ? cause.message : '日期范围无效', 400)
+    }
+    const pageNum = Math.min(ARTICLE_PAGE_MAX, Math.max(1, Math.round(Number(input.pageNum) || 1)))
+    return { platform, keyword, range, ...(customStartDate ? { customStartDate } : {}), ...(platform === 'xhs' ? { pageNum } : {}) }
+  }
+
+  private articleKeyOf(query: ArticleSearchQuery): string {
+    const range = buildArticleSearchDateRange(query.range, query.customStartDate, this.now())
+    const page = query.platform === 'xhs' ? `:p${query.pageNum}` : ''
+    return `article:${query.platform}:${query.keyword}:${range.startDate}:${range.endDate}${page}`
+  }
+
+  private async doArticleSearch(query: ArticleSearchQuery, key: string): Promise<ArticleSearchResult> {
+    const config = this.assertEnabled()
+    const nowMs = this.nowMs()
+    const cooldownAt = this.cooldownUntil.get(key) ?? 0
+    if (nowMs < cooldownAt) {
+      throw new HotSpotError('COOLDOWN', `搜索过于频繁，请 ${Math.ceil((cooldownAt - nowMs) / 1000)} 秒后再试`, 429)
+    }
+    const generation = this.generation
+    const usageDay = shanghaiDayKey(this.now())
+    if (!this.deps.repo.reserveAttempt(usageDay, config.dailyLimit)) {
+      throw new HotSpotError('DAILY_LIMIT', REDFOX_ERROR_MESSAGES.DAILY_LIMIT, 429)
+    }
+    this.cooldownUntil.set(key, nowMs + COOLDOWN_MS)
+    try {
+      const data = await this.callArticleUpstream(query, config.apiKey)
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      const normalized = normalizeArticleSearch(data, query.platform)
+      return {
+        platform: query.platform,
+        items: normalized.items,
+        total: normalized.total,
+        fallbackItems: normalized.fallbackItems,
+        relatedSearches: normalized.relatedSearches,
+        hasMore: normalized.hasMore,
+        usage: this.usageOf(),
+      }
+    } catch (cause) {
+      if (generation !== this.generation) {
+        throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+      }
+      throw this.toServiceError(cause)
+    }
+  }
+
+  /** 与榜单刷新共用全局串行链，保证任何时刻至多一个上游请求在途。 */
+  private callArticleUpstream(query: ArticleSearchQuery, apiKey: string): Promise<Record<string, unknown>> {
+    const range = buildArticleSearchDateRange(query.range, query.customStartDate, this.now())
+    const params: Record<string, unknown> = {
+      keyword: query.keyword,
+      startDate: range.startDate,
+      endDate: range.endDate,
+    }
+    const kind = query.platform === 'gzh' ? 'gzhSearch' : 'xhsSearch'
+    if (kind === 'gzhSearch') {
+      // 工具站网关按来源字段区分客户端，固定使用与工具页一致的标识。
+      params.source = 'redfox_web'
+    } else {
+      params.pageNum = query.pageNum ?? 1
+      params.pageSize = ARTICLE_PAGE_SIZE
+    }
+    const run = this.upstreamChain.then(() => this.deps.redfox.postJson(kind, apiKey, params))
+    this.upstreamChain = run.then(() => undefined, () => undefined)
+    return run
   }
 
   // ---------- 收藏 ----------

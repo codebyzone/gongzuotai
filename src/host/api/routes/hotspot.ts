@@ -88,6 +88,19 @@ export function registerHotSpotRoutes(deps: ApiDeps, register: RegisterRoute) {
     return json(await hotspot.refresh(query, body.force === true))
   }))
 
+  register('/api/paipiange.hotspot.searchArticles', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.searchArticles({
+      platform: body.platform,
+      keyword: body.keyword,
+      range: body.range,
+      customStartDate: body.customStartDate,
+      pageNum: body.pageNum,
+    }))
+  }))
+
   register('/api/paipiange.hotspot.favorites', ['GET'], async (request) => wrap(() => {
     const url = new URL(request.url)
     return json(hotspot.listFavorites({

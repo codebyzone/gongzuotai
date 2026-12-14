@@ -3,6 +3,8 @@
  */
 
 import type {
+  ArticleSearchQuery,
+  ArticleSearchResult,
   HotFavorite,
   HotFavoriteListResult,
   HotListResult,
@@ -12,6 +14,11 @@ import type {
 import { apiFetch } from './client'
 
 export type {
+  ArticleSearchItem,
+  ArticleSearchPlatform,
+  ArticleSearchQuery,
+  ArticleSearchRange,
+  ArticleSearchResult,
   HotFavorite,
   HotFavoriteListResult,
   HotListResult,
@@ -61,6 +68,14 @@ export async function refreshHotSpot(query: HotQuery, force = false): Promise<Ho
   return apiFetch<HotListResult>('.hotspot.refresh', {
     method: 'POST',
     body: JSON.stringify({ confirmPaid: true, query, force }),
+  })
+}
+
+/** 爆款文章搜索（每次查询/翻页均为真实上游调用，可能收费）。 */
+export async function searchHotArticles(query: ArticleSearchQuery): Promise<ArticleSearchResult> {
+  return apiFetch<ArticleSearchResult>('.hotspot.searchArticles', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, ...query }),
   })
 }
 
