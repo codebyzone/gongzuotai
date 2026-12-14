@@ -16,6 +16,7 @@ import type { StorybookService } from '../../storybook/StorybookService'
 import type { ComicGenService } from '../../comicgen/ComicGenService'
 import type { ComicRepository } from '../../storage/comicRepository'
 import type { GzhPipelineService } from '../../gzh/GzhPipelineService'
+import type { HotSpotService } from '../../hotspot/HotSpotService'
 
 /**
  * Shared types and helpers for the Host HTTP API route modules. Kept separate
@@ -37,6 +38,7 @@ export type ApiDeps = {
   comics: ComicGenService
   comicRepo: ComicRepository
   gzh: GzhPipelineService
+  hotspot: HotSpotService
   analytics: AnalyticsRepository
   wechat: WechatPublishService
   /** Builds a fresh image-gen service so a newly saved backend takes effect without a restart. */

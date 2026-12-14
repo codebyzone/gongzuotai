@@ -1,0 +1,170 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HotSpotError } from '../../hotspot/HotSpotService'
+import { registerHotSpotRoutes } from './hotspot'
+import type { ApiDeps, RegisterRoute } from './shared'
+
+afterEach(() => vi.restoreAllMocks())
+
+function routeFixture() {
+  const hotspot = {
+    getSettings: vi.fn(() => ({ enabled: true, hasApiKey: true, cacheTtlMinutes: 60, dailyLimit: 20 })),
+    setSettings: vi.fn((patch: Record<string, unknown>) => ({ enabled: true, hasApiKey: true, cacheTtlMinutes: 60, dailyLimit: 20, patch })),
+    testConnection: vi.fn(() => Promise.resolve({ items: [], cacheState: 'fresh' })),
+    list: vi.fn(() => ({ items: [], cacheState: 'miss', fetchedAt: null, expiresAt: null, usage: { attemptedToday: 0, dailyLimit: 20 } })),
+    refresh: vi.fn(() => Promise.resolve({ items: [], cacheState: 'fresh' })),
+    listFavorites: vi.fn(() => ({ items: [], total: 0 })),
+    favorite: vi.fn(() => ({ topicId: 't1' })),
+    updateFavorite: vi.fn(() => ({ topicId: 't1' })),
+    deleteFavorite: vi.fn(() => true),
+    createGzhDraft: vi.fn(() => Promise.resolve({ project: { id: 'p1' }, favorite: { topicId: 't1' }, reused: false })),
+  }
+  const routes = new Map<string, Array<{ methods: string[]; handler: Parameters<RegisterRoute>[2] }>>()
+  const register: RegisterRoute = (path, methods, handler) => {
+    const list = routes.get(path) ?? []
+    list.push({ methods, handler })
+    routes.set(path, list)
+  }
+  const deps = { hotspot } as unknown as ApiDeps
+  registerHotSpotRoutes(deps, register)
+  const call = (name: string, method: string, body?: unknown, query?: Record<string, string>) => {
+    const qs = query ? `?${new URLSearchParams(query).toString()}` : ''
+    const request = new Request(`https://host.example/api/paipiange.hotspot.${name}${qs}`, {
+      method,
+      ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    })
+    const entry = (routes.get(`/api/paipiange.hotspot.${name}`) ?? []).find((item) => item.methods.includes(method))!
+    return entry.handler(request)
+  }
+  return { call, hotspot, routes }
+}
+
+const VALID_QUERY = { kind: 'aggregate', range: 'today' }
+
+describe('热点雷达路由', () => {
+  it('注册全部契约路径且方法正确', () => {
+    const { routes } = routeFixture()
+    const expected: Record<string, string[]> = {
+      '/api/paipiange.hotspot.settings': ['GET', 'POST'],
+      '/api/paipiange.hotspot.test': ['POST'],
+      '/api/paipiange.hotspot.list': ['GET'],
+      '/api/paipiange.hotspot.refresh': ['POST'],
+      '/api/paipiange.hotspot.favorites': ['GET'],
+      '/api/paipiange.hotspot.favorite': ['POST'],
+      '/api/paipiange.hotspot.favorite.update': ['POST'],
+      '/api/paipiange.hotspot.favorite.delete': ['POST'],
+      '/api/paipiange.hotspot.createGzhDraft': ['POST'],
+    }
+    for (const [path, methods] of Object.entries(expected)) {
+      expect((routes.get(path) ?? []).flatMap((item) => item.methods)).toEqual(methods)
+    }
+  })
+
+  it('GET settings 返回脱敏摘要', async () => {
+    const { call, hotspot } = routeFixture()
+    const response = await call('settings', 'GET')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      settings: { enabled: true, hasApiKey: true, cacheTtlMinutes: 60, dailyLimit: 20 },
+    })
+    expect(hotspot.getSettings).toHaveBeenCalled()
+  })
+
+  it('POST settings 只透传合法字段', async () => {
+    const { call, hotspot } = routeFixture()
+    const response = await call('settings', 'POST', {
+      enabled: true, apiKey: 'key-x', clearApiKey: true, cacheTtlMinutes: 120, dailyLimit: 42, junk: 'x',
+    })
+    expect(response.status).toBe(200)
+    expect(hotspot.setSettings).toHaveBeenCalledWith({ enabled: true, apiKey: 'key-x', clearApiKey: true, cacheTtlMinutes: 120, dailyLimit: 42 })
+    expect(JSON.stringify(hotspot.setSettings.mock.calls[0][0])).not.toContain('junk')
+  })
+
+  it('POST test 必须 confirmPaid 确认', async () => {
+    const { call, hotspot } = routeFixture()
+    const refused = await call('test', 'POST', {})
+    expect(refused.status).toBe(400)
+    expect(hotspot.testConnection).not.toHaveBeenCalled()
+    const ok = await call('test', 'POST', { confirmPaid: true })
+    expect(ok.status).toBe(200)
+    expect(hotspot.testConnection).toHaveBeenCalledTimes(1)
+  })
+
+  it('GET list 校验查询参数且只读', async () => {
+    const { call, hotspot } = routeFixture()
+    const ok = await call('list', 'GET', undefined, { kind: 'aggregate', range: 'today' })
+    expect(ok.status).toBe(200)
+    expect(hotspot.list).toHaveBeenCalledWith(VALID_QUERY)
+    const bad = await call('list', 'GET', undefined, { kind: 'aggregate', range: 'month' })
+    expect(bad.status).toBe(400)
+    expect(hotspot.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('POST refresh 必须 confirmPaid 且校验 query/force', async () => {
+    const { call, hotspot } = routeFixture()
+    const refused = await call('refresh', 'POST', { query: VALID_QUERY })
+    expect(refused.status).toBe(400)
+    expect(hotspot.refresh).not.toHaveBeenCalled()
+    const bad = await call('refresh', 'POST', { confirmPaid: true, query: { kind: 'platform', platform: 'x', range: 'today' } })
+    expect(bad.status).toBe(400)
+    const ok = await call('refresh', 'POST', { confirmPaid: true, query: VALID_QUERY, force: true })
+    expect(ok.status).toBe(200)
+    expect(hotspot.refresh).toHaveBeenCalledWith(VALID_QUERY, true)
+  })
+
+  it('GET favorites 透传过滤与分页', async () => {
+    const { call, hotspot } = routeFixture()
+    const response = await call('favorites', 'GET', undefined, { status: 'saved', q: '热点', limit: '10', offset: '2' })
+    expect(response.status).toBe(200)
+    expect(hotspot.listFavorites).toHaveBeenCalledWith({ status: 'saved', q: '热点', limit: 10, offset: 2 })
+  })
+
+  it('POST favorite 校验 topicId 与 query', async () => {
+    const { call, hotspot } = routeFixture()
+    const missing = await call('favorite', 'POST', { query: VALID_QUERY })
+    expect(missing.status).toBe(400)
+    const ok = await call('favorite', 'POST', { topicId: 't1', query: VALID_QUERY })
+    expect(ok.status).toBe(200)
+    expect(hotspot.favorite).toHaveBeenCalledWith('t1', VALID_QUERY)
+  })
+
+  it('POST favorite.update / favorite.delete 行为正确', async () => {
+    const { call, hotspot } = routeFixture()
+    const updated = await call('favorite.update', 'POST', { topicId: 't1', note: '备注', status: 'used' })
+    expect(updated.status).toBe(200)
+    expect(hotspot.updateFavorite).toHaveBeenCalledWith('t1', { note: '备注', status: 'used' })
+    const deleted = await call('favorite.delete', 'POST', { topicId: 't1' })
+    expect(deleted.status).toBe(200)
+    expect(hotspot.deleteFavorite).toHaveBeenCalledWith('t1')
+  })
+
+  it('POST createGzhDraft 透传风格与补充要求', async () => {
+    const { call, hotspot } = routeFixture()
+    const response = await call('createGzhDraft', 'POST', { topicId: 't1', styleId: 'paipiange', extraRequirement: 'x' })
+    expect(response.status).toBe(200)
+    expect(hotspot.createGzhDraft).toHaveBeenCalledWith('t1', { styleId: 'paipiange', extraRequirement: 'x' })
+  })
+
+  it('HotSpotError 映射为 REDFOX_ 错误码与对应状态', async () => {
+    const { call, hotspot } = routeFixture()
+    hotspot.refresh.mockRejectedValueOnce(new HotSpotError('INSUFFICIENT_BALANCE', 'RedFox 账户余额不足', 402))
+    const response = await call('refresh', 'POST', { confirmPaid: true, query: VALID_QUERY })
+    expect(response.status).toBe(402)
+    expect(await response.json()).toEqual({ error: 'RedFox 账户余额不足', errorCode: 'REDFOX_INSUFFICIENT_BALANCE' })
+  })
+
+  it('供应商认证失败归类 502，不与 Harness 自身 401 混淆', async () => {
+    const { call, hotspot } = routeFixture()
+    hotspot.testConnection.mockRejectedValueOnce(new HotSpotError('AUTH', '请检查 RedFox API Key', 502))
+    const response = await call('test', 'POST', { confirmPaid: true })
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: '请检查 RedFox API Key', errorCode: 'REDFOX_AUTH' })
+  })
+
+  it('未知异常返回 500 并标注 REDFOX_INTERNAL', async () => {
+    const { call, hotspot } = routeFixture()
+    hotspot.list.mockImplementationOnce(() => { throw new Error('boom') })
+    const response = await call('list', 'GET', undefined, { kind: 'aggregate', range: 'today' })
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({ error: 'boom', errorCode: 'REDFOX_INTERNAL' })
+  })
+})

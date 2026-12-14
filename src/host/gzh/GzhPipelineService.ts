@@ -52,11 +52,13 @@ import type { ImageGenService } from '../imagegen/ImageGenService'
 import type { LlmService } from '../textgen/types'
 import type { WechatPublishService } from '../publish/WechatPublishService'
 import { GzhRepository, VersionConflictError, outlineFromOutput, stepOutputOf, titlesFromOutput } from '../storage/gzhRepository'
+import { HOT_PLATFORM_LABELS, type HotPlatform, type RadarTopic } from '../../shared/hotspot/types'
+import type { HotSpotService } from '../hotspot/HotSpotService'
 import { GzhError, isGzhTaskPayload, type GzhTaskPayload } from './types'
 import { GzhVisualService } from './VisualService'
 import { runGzhTextPrompt, resolveGzhTextBackend } from './textBackend'
 import { fetchSourcePage } from './ResearchService'
-import { fetchHotTopics, type HotTopicResult, type HotTopicWindow } from './HotTopicProvider'
+import { fetchHotTopics, assembleHotTopics, type HotTopicItem, type HotTopicResult, type HotTopicWindow } from './HotTopicProvider'
 import { extractStyleProfile, validateStyleArticle } from './StyleProfiler'
 import { extractThemeTokensFromHtml, fetchPublicHtml, themeNameFromPage, THEME_HTML_PASTE_MAX_BYTES } from './ThemeLearner'
 import {
@@ -128,6 +130,8 @@ export interface GzhPipelineDeps {
   wechat: WechatPublishService
   exports: ExportService
   paths: StoragePaths
+  /** 热点雷达只读缓存适配（惰性注入避免与 HotSpotService 构造环；未注入时 redfox 来源返回空缓存提示）。 */
+  hotspot?: () => HotSpotService | undefined
 }
 
 interface TopicStepOutput {
@@ -1157,9 +1161,8 @@ export class GzhPipelineService {
     return this.deps.repo.deleteProject(projectId)
   }
 
-  /** 客户端能力探测（文字/生图后端就绪状态、风格/主题清单、最近一次偏好）。 */
-  /** P1：热点选题候选（aihot + tophub 统一来源，降级与近期同类提示）。 */
-  async hotTopics(input: { category?: string; window?: string; limit?: number }): Promise<HotTopicResult> {
+  /** P1：热点选题候选（aihot + tophub 统一来源，降级与近期同类提示；source='redfox' 走热点雷达只读缓存）。 */
+  async hotTopics(input: { category?: string; window?: string; limit?: number; source?: string }): Promise<HotTopicResult> {
     const recent = this.deps.repo
       .listProjects('', undefined, 50, 0)
       .filter((project) => {
@@ -1167,12 +1170,61 @@ export class GzhPipelineService {
         return Number.isFinite(at) && at >= Date.now() - 30 * 24 * 3600 * 1000
       })
       .map((project) => `${project.title} ${project.config.topic}`.trim())
+    if (input.source === 'redfox') return this.redfoxHotTopics(input, recent)
     return fetchHotTopics({
       category: input.category || undefined,
       window: (['2h', '24h', '7d'] as const).includes(input.window as never) ? (input.window as HotTopicWindow) : undefined,
       limit: input.limit,
       recentTitles: recent,
     })
+  }
+
+  /** 热点雷达来源：仅读今日聚合缓存，绝不发起付费请求；不上榜时间、不伪造热度。 */
+  private redfoxHotTopics(input: { window?: string; limit?: number }, recent: string[]): HotTopicResult {
+    if (input.window === '2h') {
+      return {
+        items: [],
+        sourcesUsed: [],
+        sourceErrors: [{ source: 'redfox', message: '热点雷达仅提供今日 / 昨日 / 近 7 日窗口，不支持 2 小时' }],
+        degraded: true,
+      }
+    }
+    const topics = this.deps.hotspot?.()?.listCachedAggregate() ?? []
+    if (topics.length === 0) {
+      return {
+        items: [],
+        sourcesUsed: [],
+        sourceErrors: [{ source: 'redfox', message: '热点雷达暂无本地缓存，请先在「热点雷达」页面刷新今日全网热点' }],
+        degraded: true,
+      }
+    }
+    const limit = Math.min(8, Math.max(6, Math.round(Number(input.limit) || 8)))
+    const total = topics.length
+    const items: HotTopicItem[] = topics.map((topic: RadarTopic) => {
+      const order = Math.max(1, Math.round(Number(topic.order) || 1))
+      const score = Math.min(100, Math.max(1, Math.round(100 - ((order - 1) * 95) / total)))
+      const url = topic.sources.find((source) => source.url)?.url ?? ''
+      const platforms = topic.platforms.map((name) => HOT_PLATFORM_LABELS[name as HotPlatform] ?? name)
+      const heat = topic.sources.find((source) => source.heat)?.heat
+      return {
+        id: `redfox:${topic.id}`,
+        title: topic.title,
+        url,
+        source: 'redfox',
+        platform: platforms.join(' · ') || '热点雷达',
+        score,
+        window: '24h',
+        rank: order,
+        heat,
+        explanation: `热点雷达聚合榜第 ${order} 名${heat ? ` · 最高热度 ${heat}` : ''}`,
+      }
+    })
+    return {
+      items: assembleHotTopics(items, { limit, recentTitles: recent }),
+      sourcesUsed: ['redfox'],
+      sourceErrors: [],
+      degraded: false,
+    }
   }
 
   // ---------- P1.2 自定义风格 ----------

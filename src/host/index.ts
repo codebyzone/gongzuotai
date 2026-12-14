@@ -34,6 +34,9 @@ import { ComicStyleRepository } from './storage/comicStyleRepository'
 import { ComicGenService } from './comicgen/ComicGenService'
 import { GzhRepository } from './storage/gzhRepository'
 import { GzhPipelineService } from './gzh/GzhPipelineService'
+import { HotTopicRepository } from './storage/HotTopicRepository'
+import { RedFoxApiClient } from './redfox/RedFoxApiClient'
+import { HotSpotService } from './hotspot/HotSpotService'
 import { MuseTaskService } from './muse/MuseTaskService'
 
 export const name = 'paipiange'
@@ -159,6 +162,9 @@ export async function apply(ctx: Context, config: Config = {}) {
     llm: host.llm,
   })
   const gzhRepo = new GzhRepository(storage.db)
+  const hotTopicRepo = new HotTopicRepository(storage.db)
+  const redfox = new RedFoxApiClient()
+  let hotspotRef: HotSpotService | undefined
   const gzh = new GzhPipelineService({
     repo: gzhRepo,
     creations,
@@ -171,7 +177,15 @@ export async function apply(ctx: Context, config: Config = {}) {
     exports,
     paths: storage.paths,
     llm: host.llm,
+    hotspot: () => hotspotRef,
   })
+  const hotspot = new HotSpotService({
+    repo: hotTopicRepo,
+    settings,
+    redfox,
+    gzh,
+  })
+  hotspotRef = hotspot
   const museTasks = new MuseTaskService(storage.db, settings, assets)
   registerGenerationHandlers(generationQueue, { assets, settings, buildImageGen, llm: host.llm, storybooks, comics, gzh, muse: museTasks })
   generationQueue.onTaskChange(() => {
@@ -916,7 +930,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, analytics, wechat, buildImageGen, llm: host.llm },
+      { creations, settings, assets, templates, inspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({

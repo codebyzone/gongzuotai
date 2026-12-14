@@ -77,10 +77,12 @@ export function registerGzhRoutes(deps: ApiDeps, register: RegisterRoute) {
     const url = new URL(request.url)
     const window = url.searchParams.get('window') ?? ''
     const category = url.searchParams.get('category') ?? ''
+    const source = url.searchParams.get('source') ?? ''
     const limitRaw = Number(url.searchParams.get('limit'))
     const result = await gzh.hotTopics({
       window: ['2h', '24h', '7d'].includes(window) ? window : undefined,
       category: category || undefined,
+      source: source || undefined,
       limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
     })
     return json(result)

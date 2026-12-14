@@ -1,0 +1,506 @@
+import { rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { GzhProjectRecord } from '../../shared/gzh/types'
+import type { HotQuery, RadarTopic } from '../../shared/hotspot/types'
+import { RedFoxError } from '../redfox/RedFoxApiClient'
+import { PaipiangeDatabase } from '../storage/database'
+import { HotTopicRepository, type HotCacheEntry } from '../storage/HotTopicRepository'
+import { SettingsRepository } from '../storage/SettingsRepository'
+import { HotSpotError, HotSpotService, cacheKeyOf, isHotQuery } from './HotSpotService'
+
+const temporaryRoots: string[] = []
+
+afterEach(() => {
+  for (const root of temporaryRoots.splice(0)) {
+    if (root.startsWith(tmpdir())) rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// 固定时钟：2026-12-10 04:07:30 UTC = 北京时间 2026-12-10 12:07:30（避开整点边界）
+const FIXED_MS = Date.UTC(2026, 11, 10, 4, 7, 30)
+
+const AGGREGATE_QUERY: HotQuery = { kind: 'aggregate', range: 'today' }
+const PLATFORM_QUERY: HotQuery = { kind: 'platform', platform: 'douyin', range: 'today' }
+
+const AGGREGATE_ROWS = [
+  {
+    keyword: '热点甲',
+    plats: ['抖音'],
+    hotSpotList: [
+      { hotId: 's1', title: '报道一', platName: '抖音', url: 'https://example.com/a', maxPosition: 1, maxHotScore: 999 },
+    ],
+  },
+  { keyword: '热点乙', plats: ['微博'], hotSpotList: [] },
+]
+
+const PLATFORM_ROWS = [
+  { index: 1, title: '平台热一', url: 'https://example.com/p1', hotCount: '88万', gmtCreate: '2026-12-10 09:00:00' },
+]
+
+function makeTopic(id: string, title: string, url?: string): RadarTopic {
+  return {
+    id,
+    kind: 'aggregate',
+    title,
+    platforms: ['抖音'],
+    sources: [{ id: `s-${id}`, provider: 'redfox', platform: '抖音', title, url, rankKind: 'reported', heatKind: 'reported' }],
+    order: 1,
+    fetchedAt: new Date(FIXED_MS).toISOString(),
+  }
+}
+
+function deferredRows(): { promise: Promise<unknown[]>; resolve: (rows: unknown[]) => void } {
+  let resolve!: (rows: unknown[]) => void
+  const promise = new Promise<unknown[]>((r) => { resolve = r })
+  return { promise, resolve }
+}
+
+interface Harness {
+  service: HotSpotService
+  repo: HotTopicRepository
+  settings: SettingsRepository
+  request: ReturnType<typeof vi.fn>
+  requests: Array<{ kind: string; params: Record<string, string> }>
+  gzhCreate: ReturnType<typeof vi.fn>
+  gzhDetail: ReturnType<typeof vi.fn>
+  /** 使下（几）次上游请求使用自定义实现（记录仍照常）。 */
+  deferNext: (impl: (kind: string, params: Record<string, string>) => Promise<unknown[]>) => void
+  /** 时钟前进 N 毫秒。 */
+  advance: (ms: number) => void
+  close: () => void
+}
+
+async function openHarness(options: { enabled?: boolean; apiKey?: string; dailyLimit?: number } = {}): Promise<Harness> {
+  const root = join(tmpdir(), `paipiange-hotspot-test-${crypto.randomUUID()}`)
+  temporaryRoots.push(root)
+  const storage = await PaipiangeDatabase.open({ dataRoot: root })
+  const repo = new HotTopicRepository(storage.db)
+  const settings = new SettingsRepository(storage.db)
+  if (options.enabled !== undefined || options.apiKey !== undefined) {
+    settings.setRedFoxConfig({
+      enabled: options.enabled ?? false,
+      apiKey: options.apiKey ?? '',
+      dailyLimit: options.dailyLimit,
+    })
+  }
+  let current = FIXED_MS
+  const requests: Harness['requests'] = []
+  const overrides: Array<(kind: string, params: Record<string, string>) => Promise<unknown[]>> = []
+  const request = vi.fn((kind: string, _apiKey: string, params: Record<string, string>) => {
+    requests.push({ kind, params })
+    const override = overrides.shift()
+    if (override) return override(kind, params)
+    if (kind === 'platform') return Promise.resolve(PLATFORM_ROWS)
+    return Promise.resolve(AGGREGATE_ROWS)
+  })
+  const gzhCreate = vi.fn((input: Record<string, unknown>) => {
+    return {
+      id: 'project-1',
+      title: String(input.topic),
+      mode: input.mode,
+      status: 'draft',
+      currentRevision: 1,
+      config: input,
+      currentStep: null,
+      currentDetail: '',
+      errorCode: null,
+      errorMessage: null,
+      coverAssetId: null,
+      wordCount: null,
+      archivedAt: null,
+      createdAt: new Date(current).toISOString(),
+      updatedAt: new Date(current).toISOString(),
+    } as unknown as GzhProjectRecord
+  })
+  const gzhDetail = vi.fn(() => null)
+  const service = new HotSpotService({
+    repo,
+    settings,
+    redfox: { request } as never,
+    gzh: { createProject: gzhCreate, getDetail: gzhDetail } as never,
+    now: () => new Date(current),
+  })
+  return {
+    service, repo, settings, request, requests, gzhCreate, gzhDetail,
+    deferNext: (impl) => overrides.push(impl),
+    advance: (ms) => { current += ms },
+    close: () => storage.close(),
+  }
+}
+
+function seed(repo: HotTopicRepository, entry: HotCacheEntry): void {
+  repo.upsertCache(entry)
+}
+
+describe('isHotQuery / cacheKeyOf', () => {
+  it('validates query shapes', () => {
+    expect(isHotQuery({ kind: 'aggregate', range: 'today' })).toBe(true)
+    expect(isHotQuery({ kind: 'platform', platform: 'douyin', range: '7d' })).toBe(true)
+    expect(isHotQuery({ kind: 'aggregate', range: 'month' })).toBe(false)
+    expect(isHotQuery({ kind: 'platform', platform: 'unknown', range: 'today' })).toBe(false)
+    expect(isHotQuery(null)).toBe(false)
+    expect(isHotQuery('x')).toBe(false)
+  })
+
+  it('builds stable cache keys', () => {
+    expect(cacheKeyOf({ kind: 'aggregate', range: 'today' })).toBe('redfox:v1:aggregate:today')
+    expect(cacheKeyOf({ kind: 'platform', platform: 'weibo', range: '7d' })).toBe('redfox:v1:platform:weibo:7d')
+  })
+})
+
+describe('HotSpotService 只读与刷新', () => {
+  it('缓存 miss 时 list 返回空与 usage，不付费', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const result = h.service.list(AGGREGATE_QUERY)
+    expect(result).toMatchObject({ cacheState: 'miss', items: [], fetchedAt: null, expiresAt: null })
+    expect(result.usage).toEqual({ attemptedToday: 0, dailyLimit: 20 })
+    expect(h.request).not.toHaveBeenCalled()
+    h.close()
+  })
+
+  it('刷新成功写入缓存，重复刷新直接复用新鲜缓存', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const first = await h.service.refresh(AGGREGATE_QUERY)
+    expect(first.cacheState).toBe('fresh')
+    expect(first.items.map((item) => item.title)).toEqual(['热点甲', '热点乙'])
+    expect(first.usage.attemptedToday).toBe(1)
+
+    const second = await h.service.refresh(AGGREGATE_QUERY)
+    expect(second.cacheState).toBe('fresh')
+    expect(h.request).toHaveBeenCalledTimes(1)
+    expect(h.service.list(AGGREGATE_QUERY).cacheState).toBe('fresh')
+    h.close()
+  })
+
+  it('force 刷新绕过新鲜缓存并再次付费（冷却期过后）', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.refresh(AGGREGATE_QUERY)
+    h.advance(61_000)
+    h.deferNext(() => Promise.resolve([{ keyword: '新热点', plats: [], hotSpotList: [] }]))
+    const forced = await h.service.refresh(AGGREGATE_QUERY, true)
+    expect(forced.items.map((item) => item.title)).toEqual(['新热点'])
+    expect(h.request).toHaveBeenCalledTimes(2)
+    expect(forced.usage.attemptedToday).toBe(2)
+    h.close()
+  })
+
+  it('60 秒冷却：冷却期内强制刷新被拒绝，冷却过后放行', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.refresh(AGGREGATE_QUERY)
+    await expect(h.service.refresh(AGGREGATE_QUERY, true)).rejects.toMatchObject({ code: 'COOLDOWN', status: 429 })
+    expect(h.request).toHaveBeenCalledTimes(1)
+    h.advance(61_000)
+    const after = await h.service.refresh(AGGREGATE_QUERY, true)
+    expect(after.cacheState).toBe('fresh')
+    expect(h.request).toHaveBeenCalledTimes(2)
+    h.close()
+  })
+
+  it('日预算：超过 dailyLimit 后拒绝且不发起请求', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1', dailyLimit: 1 })
+    await h.service.refresh(AGGREGATE_QUERY)
+    await expect(h.service.refresh({ kind: 'platform', platform: 'weibo', range: 'today' })).rejects.toMatchObject({
+      code: 'DAILY_LIMIT', status: 429,
+    })
+    expect(h.request).toHaveBeenCalledTimes(1)
+    h.close()
+  })
+
+  it('同 key 并发合并为一次上游调用', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const [a, b] = await Promise.all([
+      h.service.refresh(AGGREGATE_QUERY),
+      h.service.refresh(AGGREGATE_QUERY),
+    ])
+    expect(a.cacheState).toBe('fresh')
+    expect(b.cacheState).toBe('fresh')
+    expect(h.request).toHaveBeenCalledTimes(1)
+    h.close()
+  })
+
+  it('全局并发上限 1：不同 key 也串行', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const firstRows = deferredRows()
+    h.deferNext(() => firstRows.promise)
+    const first = h.service.refresh(AGGREGATE_QUERY, true)
+    const second = h.service.refresh(PLATFORM_QUERY, true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(h.requests.length).toBe(1)
+    firstRows.resolve(AGGREGATE_ROWS)
+    await first
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(h.requests.length).toBe(2)
+    const result = await second
+    expect(result.items.map((item) => item.title)).toEqual(['平台热一'])
+    h.close()
+  })
+
+  it('失败且保留期内有缓存：返回 stale + error；无缓存则抛错', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '旧热点')],
+      fetchedAt: FIXED_MS - 1000,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    h.deferNext(() => Promise.reject(new RedFoxError('UPSTREAM', '上游故障')))
+    const stale = await h.service.refresh(AGGREGATE_QUERY, true)
+    expect(stale.cacheState).toBe('stale')
+    expect(stale.error).toEqual({ code: 'UPSTREAM', message: 'RedFox 服务暂时不可用' })
+    expect(stale.items.map((item) => item.id)).toEqual(['topic-1'])
+
+    const h2 = await openHarness({ enabled: true, apiKey: 'key-1' })
+    h2.deferNext(() => Promise.reject(new RedFoxError('UPSTREAM', '上游故障')))
+    await expect(h2.service.refresh(AGGREGATE_QUERY)).rejects.toMatchObject({ code: 'UPSTREAM', status: 502 })
+    h.close()
+    h2.close()
+  })
+
+  it('未启用 / 未配置 Key 时刷新被拒绝', async () => {
+    const h1 = await openHarness()
+    await expect(h1.service.refresh(AGGREGATE_QUERY)).rejects.toMatchObject({ code: 'DISABLED', status: 409 })
+    const h2 = await openHarness({ enabled: true })
+    await expect(h2.service.refresh(AGGREGATE_QUERY)).rejects.toMatchObject({ code: 'NOT_CONFIGURED', status: 409 })
+    h1.close()
+    h2.close()
+  })
+
+  it('非法查询被拒绝且不计费', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await expect(h.service.refresh({ kind: 'aggregate', range: 'bad' } as never)).rejects.toMatchObject({ code: 'INVALID_QUERY', status: 400 })
+    expect(h.request).not.toHaveBeenCalled()
+    h.close()
+  })
+
+  it('换 Key 递增 generation：在途请求不写回、不返回', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const rows = deferredRows()
+    h.deferNext(() => rows.promise)
+    const inflight = h.service.refresh(AGGREGATE_QUERY)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    h.service.setSettings({ apiKey: 'key-2' })
+    rows.resolve(AGGREGATE_ROWS)
+    await expect(inflight).rejects.toMatchObject({ code: 'NOT_CONFIGURED', status: 409 })
+    expect(h.repo.getCache(cacheKeyOf(AGGREGATE_QUERY))).toBeNull()
+    h.close()
+  })
+
+  it('聚合请求参数按上海时间构造', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.refresh(AGGREGATE_QUERY)
+    expect(h.requests[0]).toMatchObject({ kind: 'aggregate' })
+    expect(h.requests[0].params.startDate).toBe('2026-12-10 00:00:00')
+    expect(h.requests[0].params.endDate).toBe('2026-12-10 12:00:00')
+    expect(h.requests[0].params.startDayKey).toBeUndefined()
+    h.close()
+  })
+
+  it('分平台请求参数使用平台编号', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.refresh(PLATFORM_QUERY)
+    expect(h.requests[0]).toMatchObject({
+      kind: 'platform',
+      params: { platform: '2', startDate: '2026-12-10', endDate: '2026-12-10' },
+    })
+    h.close()
+  })
+
+  it('「今日」缓存跨午夜失效（TTL 内也视为 stale）', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    // 缓存拉取于上海 2026-12-13 23:50，当前为上海 2026-12-14 00:10
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '旧热点')],
+      fetchedAt: Date.UTC(2026, 11, 13, 15, 50, 0),
+      expiresAt: Date.UTC(2026, 11, 13, 17, 50, 0),
+    })
+    const midnightService = new HotSpotService({
+      repo: h.repo,
+      settings: h.settings,
+      redfox: h.request as never,
+      gzh: h.gzhCreate as never,
+      now: () => new Date(Date.UTC(2026, 11, 13, 16, 10, 0)),
+    })
+    expect(midnightService.list(AGGREGATE_QUERY).cacheState).toBe('stale')
+    h.close()
+  })
+})
+
+describe('HotSpotService 配置', () => {
+  it('summary 不泄露 apiKey；换 Key 清除缓存并保留收藏', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'secret-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    h.service.favorite('topic-1', AGGREGATE_QUERY)
+
+    const summary = h.service.setSettings({ apiKey: 'secret-2' })
+    expect(summary).toMatchObject({ enabled: true, hasApiKey: true, cacheTtlMinutes: 60, dailyLimit: 20 })
+    expect(JSON.stringify(summary)).not.toContain('secret-2')
+    expect(h.repo.getCache(cacheKeyOf(AGGREGATE_QUERY))).toBeNull()
+    expect(h.repo.getFavorite('topic-1')).not.toBeNull()
+    h.close()
+  })
+
+  it('停用数据源同样清除缓存', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    h.service.setSettings({ enabled: false })
+    expect(h.repo.getCache(cacheKeyOf(AGGREGATE_QUERY))).toBeNull()
+    await expect(h.service.refresh(AGGREGATE_QUERY)).rejects.toMatchObject({ code: 'DISABLED' })
+    h.close()
+  })
+
+  it('clearApiKey 清除密钥并停用', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const summary = h.service.setSettings({ clearApiKey: true })
+    expect(summary).toMatchObject({ enabled: false, hasApiKey: false })
+    h.close()
+  })
+})
+
+describe('HotSpotService 收藏', () => {
+  it('收藏按缓存快照创建且幂等', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点甲', 'https://example.com/a')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    const favorite = h.service.favorite('topic-1', AGGREGATE_QUERY)
+    expect(favorite).toMatchObject({ topicId: 'topic-1', status: 'saved', note: '', gzhProjectId: null })
+    const again = h.service.favorite('topic-1', AGGREGATE_QUERY)
+    expect(again.createdAt).toBe(favorite.createdAt)
+    expect(h.service.listFavorites({}).total).toBe(1)
+    h.close()
+  })
+
+  it('收藏不在缓存中的热点返回 404', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    expect(() => h.service.favorite('missing', AGGREGATE_QUERY)).toThrowError(HotSpotError)
+    h.close()
+  })
+
+  it('更新备注与状态并校验非法状态', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点甲')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    h.service.favorite('topic-1', AGGREGATE_QUERY)
+    const updated = h.service.updateFavorite('topic-1', { note: '备用选题', status: 'used' })
+    expect(updated).toMatchObject({ status: 'used', note: '备用选题' })
+    expect(() => h.service.updateFavorite('topic-1', { status: 'bogus' as never })).toThrowError(HotSpotError)
+    expect(h.service.deleteFavorite('topic-1')).toBe(true)
+    expect(h.service.deleteFavorite('topic-1')).toBe(false)
+    expect(() => h.service.updateFavorite('topic-1', { note: 'x' })).toThrowError(HotSpotError)
+    h.close()
+  })
+})
+
+describe('HotSpotService 公众号草稿联动', () => {
+  it('未收藏时创建草稿返回 404', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await expect(h.service.createGzhDraft('topic-1', {})).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    h.close()
+  })
+
+  it('创建草稿使用安全默认参数并回写状态', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点甲', 'https://example.com/a')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    h.service.favorite('topic-1', AGGREGATE_QUERY)
+    const result = await h.service.createGzhDraft('topic-1', { extraRequirement: '多写评论' })
+    expect(result.reused).toBe(false)
+    expect(result.project.id).toBe('project-1')
+    expect(h.gzhCreate).toHaveBeenCalledTimes(1)
+    const input = h.gzhCreate.mock.calls[0][0]
+    expect(input).toMatchObject({
+      topic: '热点甲',
+      sourceUrls: ['https://example.com/a'],
+      mode: 'simple',
+      styleId: 'paipiange',
+      generateImages: false,
+      coverMode: 'none',
+      autoSyncWechatDraft: false,
+      reviewMode: 'manual',
+    })
+    expect(String(input.extraRequirement)).toContain('核验')
+    expect(String(input.extraRequirement)).toContain('多写评论')
+    const favorite = h.repo.getFavorite('topic-1')
+    expect(favorite).toMatchObject({ status: 'drafted', gzhProjectId: 'project-1' })
+    h.close()
+  })
+
+  it('重复创建幂等复用已关联项目', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点甲')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    h.service.favorite('topic-1', AGGREGATE_QUERY)
+    await h.service.createGzhDraft('topic-1', {})
+    h.gzhDetail.mockReturnValue({ id: 'project-1' })
+    const again = await h.service.createGzhDraft('topic-1', {})
+    expect(again.reused).toBe(true)
+    expect(h.gzhCreate).toHaveBeenCalledTimes(1)
+    h.close()
+  })
+
+  it('非法 styleId 回退默认风格', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点甲')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    h.service.favorite('topic-1', AGGREGATE_QUERY)
+    await h.service.createGzhDraft('topic-1', { styleId: 'evil-style' })
+    expect(h.gzhCreate.mock.calls[0][0].styleId).toBe('paipiange')
+    h.close()
+  })
+
+  it('listCachedAggregate 只读今日聚合缓存', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    expect(h.service.listCachedAggregate()).toEqual([])
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点甲')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    expect(h.service.listCachedAggregate().map((item) => item.id)).toEqual(['topic-1'])
+    expect(h.request).not.toHaveBeenCalled()
+    h.close()
+  })
+})
