@@ -136,11 +136,12 @@ export async function compareGzhStyles(id: string, input: GzhCompareStylesInput)
   })
 }
 
-/** 拉取热点选题候选（aihot + tophub 统一来源）。 */
-export async function getGzhHotTopics(params?: { window?: '2h' | '24h' | '7d'; category?: string; limit?: number }): Promise<GzhHotTopicResult> {
+/** 拉取热点选题候选（aihot + tophub 统一来源；source='redfox' 走热点雷达只读缓存）。 */
+export async function getGzhHotTopics(params?: { window?: '2h' | '24h' | '7d'; category?: string; limit?: number; source?: string }): Promise<GzhHotTopicResult> {
   const qs = new URLSearchParams()
   if (params?.window) qs.set('window', params.window)
   if (params?.category) qs.set('category', params.category)
+  if (params?.source) qs.set('source', params.source)
   if (params?.limit) qs.set('limit', String(params.limit))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   return apiFetch<GzhHotTopicResult>(`.gzh.hottopics${suffix}`)

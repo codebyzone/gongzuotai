@@ -187,7 +187,13 @@ export function GzhStudioPage({
     setHotLoading(true)
     setHotError('')
     try {
-      setHotResult(await getGzhHotTopics({ window: hotWindow, category: hotCategory || undefined, limit: 8 }))
+      const fromRedfox = hotCategory === 'redfox'
+      setHotResult(await getGzhHotTopics({
+        window: fromRedfox ? '24h' : hotWindow,
+        category: fromRedfox ? undefined : (hotCategory || undefined),
+        source: fromRedfox ? 'redfox' : undefined,
+        limit: 8,
+      }))
     } catch (cause) {
       setHotError(cause instanceof Error ? cause.message : '拉取热点失败')
       setHotResult(null)
@@ -200,7 +206,7 @@ export function GzhStudioPage({
     setForm((f) => ({
       ...f,
       topic: item.title,
-      sourceUrls: item.source === 'aihot' && item.url ? item.url : f.sourceUrls,
+      sourceUrls: (item.source === 'aihot' || item.source === 'redfox') && item.url ? item.url : f.sourceUrls,
     }))
     onToast('已填入热点选题，可在主题框内继续修改', 'success')
   }
@@ -819,14 +825,18 @@ export function GzhStudioPage({
                 {hotOpen && (
                   <div className="pa-gzh__hot-panel">
                     <div className="pa-gzh__hot-controls">
-                      <div className="pa-gzh__segmented" aria-label="热点时间范围">
-                        {([['2h', '2小时'], ['24h', '24小时'], ['7d', '7天']] as const).map(([value, label]) => (
-                          <button key={value} type="button" data-active={hotWindow === value} onClick={() => setHotWindow(value)}>{label}</button>
-                        ))}
-                      </div>
+                      {hotCategory === 'redfox' ? (
+                        <p className="pa-gzh__hot-note">热点雷达：只读本机「今日全网热点」缓存，不会产生付费调用。</p>
+                      ) : (
+                        <div className="pa-gzh__segmented" aria-label="热点时间范围">
+                          {([['2h', '2小时'], ['24h', '24小时'], ['7d', '7天']] as const).map(([value, label]) => (
+                            <button key={value} type="button" data-active={hotWindow === value} onClick={() => setHotWindow(value)}>{label}</button>
+                          ))}
+                        </div>
+                      )}
                       <select
                         className="pa-gzh__select"
-                        aria-label="热点范围"
+                        aria-label="热点来源"
                         value={hotCategory}
                         onChange={(event) => setHotCategory(event.target.value)}
                       >
@@ -834,6 +844,7 @@ export function GzhStudioPage({
                         {hotNodes.map((node) => (
                           <option key={node.id} value={node.name}>{`${node.name}${node.board ? ` · ${node.board}` : ''}（tophub）`}</option>
                         ))}
+                        <option value="redfox">热点雷达（RedFox，今日缓存）</option>
                       </select>
                       <button type="button" className="pa-gzh__btn pa-gzh__btn--sm pa-gzh__btn--primary" onClick={() => void queryHotTopics()} disabled={hotLoading}>
                         {hotLoading ? '查询中…' : '查热点'}

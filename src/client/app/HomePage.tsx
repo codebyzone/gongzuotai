@@ -9,6 +9,7 @@ import type { TemplateRecord } from './hostClient'
 import { EmptyState, ScenicArt, SectionHeading, formatLocalTime, statusLabels, studioLabels, type ToastState } from './primitives'
 import { Hero } from './chrome'
 import { HomeUpdateButton } from './UpdateCheck'
+import { HomeHotSpotWidget } from './hotspot/HomeHotSpotWidget'
 
 export function InspirationCard({ index, onShuffle, onCreate, onOpenInspiration }: { index: number; onShuffle: () => void; onCreate: () => void; onOpenInspiration: () => void }) {
   const item = inspirations[index]
@@ -177,6 +178,8 @@ export function HomePage({
             : <EmptyState title="还没有创作记录" description="完成并保存内容后，会在这里显示真实的本地记录。" action="开始创作" onAction={() => onOpenStudio('article')} />}
         </section>
       </div>
+
+      <HomeHotSpotWidget onNavigate={() => onNavigate('hotspot')} />
 
       <footer className="pa-panel pa-home__repo-bar" aria-label="开源仓库地址">
         <div className="pa-home__repo-info">

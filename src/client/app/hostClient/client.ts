@@ -26,8 +26,22 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     throw new HostError(`无法连接到本地服务: ${cause instanceof Error ? cause.message : String(cause)}`, 0)
   }
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string } | null
-    throw new HostError(body?.error ?? `请求失败 (HTTP ${response.status})`, response.status)
+    const contentType = response.headers.get('content-type') ?? ''
+    const body = (contentType.includes('json') ? await response.json().catch(() => null) : null) as { error?: string } | null
+    const fallback = contentType.includes('json')
+      ? `请求失败 (HTTP ${response.status})`
+      : '本地服务响应异常（可能插件 Host 未启用）。请确认已通过 Harness 打开本插件。'
+    throw new HostError(body?.error ?? fallback, response.status)
   }
-  return response.json() as Promise<T>
+  const contentType = response.headers.get('content-type') ?? ''
+  const text = await response.text()
+  if (!contentType.includes('json')) {
+    // 开发预览（未挂载 Host）或代理返回了 HTML 页面等非 JSON 内容。
+    throw new HostError('本地服务响应异常（可能插件 Host 未启用）。请确认已通过 Harness 打开本插件。', response.status)
+  }
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new HostError('本地服务返回了无法识别的响应（可能插件 Host 未启用）。', response.status)
+  }
 }

@@ -18,6 +18,8 @@ import { UpdateCheck } from './UpdateCheck'
 import { WechatSettings } from './WechatSettings'
 import { PromptLibraryPage } from './promptLibrary/PromptLibraryPage'
 import { ToolWelfarePage } from './toolWelfare/ToolWelfarePage'
+import { HotSpotPage } from './hotspot/HotSpotPage'
+import { HotSpotSettings } from './hotspot/HotSpotSettings'
 import { AboutPage } from './AboutPage'
 import type { PromptPreset } from './promptLibrary/catalog'
 
@@ -40,7 +42,7 @@ export function CreateHub({ onOpenStudio }: { onOpenStudio: (studio: StudioId) =
   )
 }
 
-export function WorkspacePage({ page, creations, storageSource, onNavigate, onOpenStudio, onOpenCreation, onStatus, onDelete, onToast, onRefresh, theme, onThemeChange, onResumeTask, templateResumeTask, onTemplateResumeConsumed, onTemplatesChanged, onUsePrompt }: {
+export function WorkspacePage({ page, creations, storageSource, onNavigate, onOpenStudio, onOpenCreation, onStatus, onDelete, onToast, onRefresh, theme, onThemeChange, onResumeTask, templateResumeTask, onTemplateResumeConsumed, onTemplatesChanged, onUsePrompt, onOpenGzhProject }: {
   page: Exclude<PageId, 'home' | 'create' | 'storybook'>
   creations: CreationRecord[]
   storageSource: 'host' | 'local' | 'loading'
@@ -58,6 +60,7 @@ export function WorkspacePage({ page, creations, storageSource, onNavigate, onOp
   onTemplateResumeConsumed: () => void
   onTemplatesChanged?: (templates: TemplateRecord[]) => void
   onUsePrompt: (preset: PromptPreset) => void
+  onOpenGzhProject: (projectId: string) => void
 }) {
   const meta = pageMeta[page]
   const subTabs = getSubTabsForPage(page)
@@ -109,6 +112,10 @@ export function WorkspacePage({ page, creations, storageSource, onNavigate, onOp
     return <ToolWelfarePage onToast={onToast} />
   }
 
+  if (page === 'hotspot') {
+    return <HotSpotPage onToast={onToast} onOpenSettings={() => onNavigate('settings')} onOpenGzhProject={onOpenGzhProject} />
+  }
+
   if (page === 'about') {
     return <AboutPage onToast={onToast} />
   }
@@ -129,6 +136,7 @@ export function WorkspacePage({ page, creations, storageSource, onNavigate, onOp
         <div className="pa-settings-grid">
           <BackendManager onToast={onToast} />
           <WechatSettings onToast={onToast} />
+          <HotSpotSettings onToast={onToast} />
           <HomeCarouselSettings onToast={onToast} />
           <BackupSettings onToast={onToast} />
           <ThemeSettings theme={theme} onThemeChange={onThemeChange} />
