@@ -768,20 +768,27 @@
 }
 
 .pa-root .pa-inspiration-card__top > span,
-.pa-root .pa-inspiration-card__top > button {
+.pa-root .pa-inspiration-card__actions,
+.pa-root .pa-inspiration-card__actions > button {
   display: inline-flex;
   min-height: 32px;
   align-items: center;
   gap: 6px;
 }
 
-.pa-root .pa-inspiration-card__top > button {
+.pa-root .pa-inspiration-card__actions > button {
   padding: 0 10px;
   color: var(--pa-muted);
   background: color-mix(in srgb, var(--pa-surface-ink) 26.0%, transparent);
   border: 1px solid color-mix(in srgb, var(--pa-accent) 14.0%, transparent);
   border-radius: 999px;
   font-size: 11px;
+}
+
+.pa-root .pa-inspiration-card__actions > button:hover {
+  color: var(--pa-text);
+  border-color: color-mix(in srgb, var(--pa-accent) 38.0%, transparent);
+  background: color-mix(in srgb, var(--pa-surface-ink) 44.0%, transparent);
 }
 
 .pa-root .pa-inspiration-card__copy {

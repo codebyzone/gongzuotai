@@ -10,13 +10,16 @@ import { EmptyState, ScenicArt, SectionHeading, formatLocalTime, statusLabels, s
 import { Hero } from './chrome'
 import { HomeUpdateButton } from './UpdateCheck'
 
-export function InspirationCard({ index, onShuffle, onCreate }: { index: number; onShuffle: () => void; onCreate: () => void }) {
+export function InspirationCard({ index, onShuffle, onCreate, onOpenInspiration }: { index: number; onShuffle: () => void; onCreate: () => void; onOpenInspiration: () => void }) {
   const item = inspirations[index]
   return (
     <section className="pa-inspiration-card">
       <div className="pa-inspiration-card__top">
         <span><Sparkle aria-hidden="true" size={16} weight="duotone" />创作灵感</span>
-        <button type="button" onClick={onShuffle}><Shuffle aria-hidden="true" size={15} />换一换</button>
+        <div className="pa-inspiration-card__actions">
+          <button type="button" onClick={onShuffle}><Shuffle aria-hidden="true" size={15} />换一换</button>
+          <button type="button" onClick={onOpenInspiration}>灵感中心<ArrowRight aria-hidden="true" size={14} /></button>
+        </div>
       </div>
       <div className="pa-inspiration-card__copy">
         <small>{item.eyebrow}</small>
@@ -129,7 +132,7 @@ export function HomePage({
             </>
           }
         />
-        <InspirationCard index={inspirationIndex} onShuffle={onShuffle} onCreate={() => onOpenStudio('article')} />
+        <InspirationCard index={inspirationIndex} onShuffle={onShuffle} onCreate={() => onOpenStudio('article')} onOpenInspiration={() => onNavigate('inspiration')} />
       </div>
 
       <div className="pa-category-pills" aria-label="创作类型筛选">
