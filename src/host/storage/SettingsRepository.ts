@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import type { Backend, ComfyUiConfig, LlmImageConfig } from '../imagegen/types'
 import type { WechatChannelConfig } from '../publish/WechatPublishService'
+import type { RedFoxConfig, RedFoxSummary } from '../../shared/hotspot/types'
 
 const IMAGE_LLM_KEY = 'imagegen.llm'
 const IMAGE_COMFYUI_KEY = 'imagegen.comfyui'
@@ -13,6 +14,7 @@ const HOME_CAROUSEL_KEY = 'home.carousel'
 const STORYDIFFUSION_KEY = 'comic.storydiffusion'
 const COMIC_PREFS_KEY = 'comic.prefs'
 const GZH_BROWSER_AUTH_KEY = 'gzh.browser.readonly.auth'
+const REDFOX_KEY = 'redfox.config'
 
 /** 一个公众号账号（多账号管理单元）。appSecret 仅存 Host 侧，前端永远拿不到明文。 */
 export interface WechatAccount {
@@ -445,6 +447,69 @@ export class SettingsRepository {
 
   setGzhBrowserReadonlyAuthRaw(value: unknown): void {
     writeJson(this.db, GZH_BROWSER_AUTH_KEY, value)
+  }
+
+  // ---- RedFox 热点雷达配置（apiKey 仅 Host 进程内可读，绝不返回前端） ----
+
+  /** 完整配置（含 apiKey，仅限 Host 内部调用）。 */
+  getRedFoxConfig(): RedFoxConfig {
+    const value = readJson(this.db, REDFOX_KEY) as Partial<RedFoxConfig> | undefined
+    const ttl = value?.cacheTtlMinutes
+    const daily = Math.round(Number(value?.dailyLimit))
+    return {
+      enabled: value?.enabled === true,
+      apiKey: typeof value?.apiKey === 'string' ? value.apiKey : '',
+      cacheTtlMinutes: ttl === 30 || ttl === 120 ? ttl : 60,
+      dailyLimit: Number.isFinite(daily) ? Math.min(200, Math.max(1, daily)) : 20,
+    }
+  }
+
+  /**
+   * 更新配置：apiKey 传空字符串视为不修改；clearApiKey=true 才删除密钥并禁用。
+   * 任何密钥变化都会递增 generation，使旧账号的在途请求失去写回资格。
+   */
+  setRedFoxConfig(patch: {
+    enabled?: boolean
+    apiKey?: string
+    clearApiKey?: boolean
+    cacheTtlMinutes?: 30 | 60 | 120
+    dailyLimit?: number
+  }): RedFoxConfig {
+    const current = this.getRedFoxConfig()
+    const next: RedFoxConfig = {
+      enabled: patch.enabled ?? current.enabled,
+      apiKey: current.apiKey,
+      cacheTtlMinutes: current.cacheTtlMinutes,
+      dailyLimit: current.dailyLimit,
+    }
+    if (patch.apiKey !== undefined && patch.apiKey !== '') {
+      const key = String(patch.apiKey).trim()
+      if (key) next.apiKey = key
+    }
+    if (patch.clearApiKey === true) {
+      next.apiKey = ''
+      next.enabled = false
+    }
+    if (patch.cacheTtlMinutes === 30 || patch.cacheTtlMinutes === 60 || patch.cacheTtlMinutes === 120) {
+      next.cacheTtlMinutes = patch.cacheTtlMinutes
+    }
+    if (patch.dailyLimit !== undefined) {
+      const daily = Math.round(Number(patch.dailyLimit))
+      if (Number.isFinite(daily)) next.dailyLimit = Math.min(200, Math.max(1, daily))
+    }
+    writeJson(this.db, REDFOX_KEY, next)
+    return next
+  }
+
+  /** 脱敏摘要（前端设置界面与诊断可用，不含 apiKey）。 */
+  getRedFoxSummary(): RedFoxSummary {
+    const config = this.getRedFoxConfig()
+    return {
+      enabled: config.enabled,
+      hasApiKey: Boolean(config.apiKey),
+      cacheTtlMinutes: config.cacheTtlMinutes,
+      dailyLimit: config.dailyLimit,
+    }
   }
 
   /** Internal: read the full (secret-bearing) backend list. */

@@ -926,6 +926,34 @@ const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_muse_remote_jobs_backend ON muse_remote_jobs(backend_id, updated_at DESC);
     `,
   },
+  {
+    version: 20,
+    name: 'hotspot-radar-v1',
+    sql: `
+      CREATE TABLE IF NOT EXISTS hotspot_cache (
+        cache_key TEXT PRIMARY KEY,
+        query_json TEXT NOT NULL,
+        items_json TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_hotspot_cache_expiry ON hotspot_cache(expires_at);
+      CREATE TABLE IF NOT EXISTS hotspot_favorites (
+        topic_id TEXT PRIMARY KEY,
+        topic_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'saved' CHECK(status IN ('saved','drafted','used')),
+        note TEXT NOT NULL DEFAULT '',
+        gzh_project_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_hotspot_favorites_updated ON hotspot_favorites(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS hotspot_usage (
+        usage_day TEXT PRIMARY KEY,
+        attempted INTEGER NOT NULL DEFAULT 0 CHECK(attempted >= 0)
+      );
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0
