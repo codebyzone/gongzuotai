@@ -97,6 +97,9 @@ const ARTICLE_RANGE_OPTIONS: Array<{ value: ArticleSearchRange; label: string }>
 
 const ARTICLE_PAGE_SIZE = 10
 
+// 小红书分平台热榜上游返回数据有误，先隐藏该平台 Tab
+const PLATFORM_TAB_IDS = HOT_PLATFORM_IDS.filter((id) => id !== 'xiaohongshu')
+
 function articleDayKey(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
@@ -632,7 +635,7 @@ export function HotSpotPage({
       const res = await getWorkDetail({
         platform: breakdown.platform,
         ...(breakdown.url ? { url: breakdown.url } : {}),
-        ...(!breakdown.url && breakdown.workId ? { workId: breakdown.workId } : {}),
+        ...(breakdown.workId ? { workId: breakdown.workId } : {}),
       })
       setBreakdownDetail(res)
       onToast(res.content ? `已获取正文（${res.content.length} 字）` : '已获取详情', 'success')
@@ -714,6 +717,34 @@ export function HotSpotPage({
     else if (mode === 'transcriptSubmit') void runSubmitTranscript()
     else if (mode === 'transcriptResult') void runQueryTranscriptResult()
   }
+
+  // 二次确认弹窗支持 Enter 快捷确认（焦点在按钮/输入框时交给原生行为）。
+  useEffect(() => {
+    if (!refreshConfirm && !articleConfirm && !rankConfirm && !accountConfirm && !breakdownConfirm) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.isComposing || event.repeat) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('button, a, input, textarea, select, [contenteditable="true"]')) return
+      if (refreshConfirm) {
+        event.preventDefault()
+        void doRefresh(false)
+      } else if (articleConfirm) {
+        event.preventDefault()
+        confirmArticleSearch()
+      } else if (rankConfirm) {
+        event.preventDefault()
+        void doRankRefresh()
+      } else if (accountConfirm) {
+        event.preventDefault()
+        confirmAccountAction()
+      } else if (breakdownConfirm) {
+        event.preventDefault()
+        confirmBreakdownAction()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [refreshConfirm, articleConfirm, rankConfirm, accountConfirm, breakdownConfirm])
 
   const draftWorkToGzh = async () => {
     if (!breakdownDetail?.content) return
@@ -1478,8 +1509,8 @@ export function HotSpotPage({
     if (!breakdown) return null
     const tabs = ([
       ['content', '正文', Article],
-      ['comments', '评论', ChatCircle],
-      ['transcript', '转写', Microphone],
+      // ['comments', '评论', ChatCircle],
+      // ['transcript', '转写', Microphone],
     ] as const)
     return (
       <div className="pa-hot__drawer" onClick={(event) => { if (event.target === event.currentTarget) setBreakdown(null) }}>
@@ -1522,7 +1553,8 @@ export function HotSpotPage({
                 <span>{breakdownError}</span>
               </div>
             )}
-            {breakdownTab === 'content' ? renderBreakdownContent() : breakdownTab === 'comments' ? renderBreakdownComments() : renderBreakdownTranscript()}
+            {breakdownTab === 'content' && renderBreakdownContent()}
+            {/* {breakdownTab === 'content' ? renderBreakdownContent() : breakdownTab === 'comments' ? renderBreakdownComments() : renderBreakdownTranscript()} */}
           </div>
           <div className="pa-hot__drawer-foot">
             <button type="button" className="pa-hot__btn" onClick={() => setBreakdown(null)}>关闭</button>
@@ -1736,7 +1768,7 @@ export function HotSpotPage({
 
       <header className="pa-hot__header">
         <div className="pa-hot__title">
-          <h1><Crosshair aria-hidden="true" size={24} weight="duotone" />热点雷达</h1>
+          <h1><Crosshair aria-hidden="true" size={24} weight="duotone" />爆款文章</h1>
           <p>全网热点与分平台热榜，数据只保存在本机缓存；刷新与测试按调用计费，请确认后再操作。</p>
         </div>
         <div className="pa-hot__header-actions">
@@ -1750,7 +1782,7 @@ export function HotSpotPage({
       </header>
 
       <div className="pa-hot__toolbar">
-        <div className="pa-subtabs" role="tablist" aria-label="热点雷达栏目">
+        <div className="pa-subtabs" role="tablist" aria-label="爆款文章栏目">
           {([['aggregate', '全网热点'], ['platform', '分平台热榜'], ['ranks', '爆款榜单'], ['articles', '爆款搜索'], ['favorites', '我的选题']] as const).map(([value, label]) => (
             <button
               key={value}
@@ -1858,7 +1890,7 @@ export function HotSpotPage({
 
       {tab === 'platform' && (
         <div className="pa-hot__platforms" role="group" aria-label="选择平台">
-          {HOT_PLATFORM_IDS.map((id) => (
+          {PLATFORM_TAB_IDS.map((id) => (
             <button
               key={id}
               type="button"
@@ -1967,7 +1999,7 @@ export function HotSpotPage({
 
       {settingsOpen && (
         <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false) }}>
-          <div className="pa-hot__confirm-panel" role="dialog" aria-modal="true" aria-labelledby="pa-hot-settings-title">
+          <div className="pa-hot__confirm-panel pa-hot__confirm-panel--settings" role="dialog" aria-modal="true" aria-labelledby="pa-hot-settings-title">
             <div className="pa-hot__drawer-head" style={{ padding: '0 0 12px', borderBottom: 0 }}>
               <h2 id="pa-hot-settings-title">热点数据源设置</h2>
               <button type="button" className="pa-hot__btn" data-ghost="true" aria-label="关闭设置" onClick={() => setSettingsOpen(false)}><X aria-hidden="true" size={16} /></button>

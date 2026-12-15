@@ -691,6 +691,41 @@ describe('HotSpotService 爆款榜单', () => {
     h.close()
   })
 
+  it('10W+/原创榜按 18:30 更新时间回退：更新点前查前天，到点后可查昨日', async () => {
+    // FIXED_MS 为上海时间 2026-12-10 12:07。
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.refreshRank({ kind: 'gzh-tenw' })
+    expect(h.rankPosts[0].params).toMatchObject({ type: '总排名', start_date: '2026-12-08', end_date: '2026-12-08' })
+    h.advance(6 * 3600 * 1000 + 23 * 60 * 1000) // → 18:30
+    await h.service.refreshRank({ kind: 'gzh-original' })
+    expect(h.rankPosts[1].params).toMatchObject({ type: '总排名', start_date: '2026-12-09', end_date: '2026-12-09' })
+    h.close()
+  })
+
+  it('综合实力榜：日榜 14:00 回退；周榜取上周一；月榜取上月一号', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.refreshRank({ kind: 'gzh-strength' })
+    expect(h.rankGets[0].params).toMatchObject({ rank_type: 'day', rank_date: '2026-12-08' })
+    h.advance(2 * 3600 * 1000) // → 14:07
+    await h.service.refreshRank({ kind: 'gzh-strength', rankType: 'week' })
+    expect(h.rankGets[1].params).toMatchObject({ rank_type: 'week', rank_date: '2026-11-30' })
+    await h.service.refreshRank({ kind: 'gzh-strength', rankType: 'month' })
+    expect(h.rankGets[2].params).toMatchObject({ rank_type: 'month', rank_date: '2026-11-01' })
+    h.close()
+  })
+
+  it('小红书日榜/黑马榜按 18:00 更新时间回退日期', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    await h.service.refreshRank({ kind: 'xhs-daily' })
+    expect(h.rankGets[0].params.rank_date).toBe('2026-12-08')
+    await h.service.refreshRank({ kind: 'xhs-darkhorse' })
+    expect(h.rankPosts[0].params.start_date).toBe('2026-12-08')
+    h.advance(6 * 3600 * 1000) // → 18:07
+    await h.service.refreshRank({ kind: 'xhs-daily' })
+    expect(h.rankGets[1].params.rank_date).toBe('2026-12-09')
+    h.close()
+  })
+
   it('非法榜单 kind / 超出范围的日期被拒绝', async () => {
     const h = await openHarness({ enabled: true, apiKey: 'key-1' })
     expect(() => h.service.listRank({ kind: 'gzh-nope' })).toThrowError(expect.objectContaining({ code: 'INVALID_QUERY' }))

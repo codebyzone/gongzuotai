@@ -709,6 +709,29 @@
   gap: 10px;
 }
 
+/* 设置弹窗限高：标题与底部操作固定，表单区独立上下滚动。 */
+.pa-root .pa-hot__confirm-panel--settings {
+  width: min(480px, 100%);
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pa-root .pa-hot__confirm-panel--settings .pa-hot__drawer-head {
+  flex: none;
+}
+
+.pa-root .pa-hot__confirm-panel--settings .pa-hot__config {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pa-root .pa-hot__confirm-panel--settings .pa-hot__confirm-actions {
+  flex: none;
+}
+
 /* ---------- 首页只读小组件 ---------- */
 
 .pa-root .pa-home-hotspot {

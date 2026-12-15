@@ -826,7 +826,7 @@ export function GzhStudioPage({
                   <div className="pa-gzh__hot-panel">
                     <div className="pa-gzh__hot-controls">
                       {hotCategory === 'redfox' ? (
-                        <p className="pa-gzh__hot-note">热点雷达：只读本机「今日全网热点」缓存，不会产生付费调用。</p>
+                        <p className="pa-gzh__hot-note">爆款文章：只读本机「今日全网热点」缓存，不会产生付费调用。</p>
                       ) : (
                         <div className="pa-gzh__segmented" aria-label="热点时间范围">
                           {([['2h', '2小时'], ['24h', '24小时'], ['7d', '7天']] as const).map(([value, label]) => (
@@ -844,7 +844,7 @@ export function GzhStudioPage({
                         {hotNodes.map((node) => (
                           <option key={node.id} value={node.name}>{`${node.name}${node.board ? ` · ${node.board}` : ''}（tophub）`}</option>
                         ))}
-                        <option value="redfox">热点雷达（RedFox，今日缓存）</option>
+                        <option value="redfox">爆款文章（RedFox，今日缓存）</option>
                       </select>
                       <button type="button" className="pa-gzh__btn pa-gzh__btn--sm pa-gzh__btn--primary" onClick={() => void queryHotTopics()} disabled={hotLoading}>
                         {hotLoading ? '查询中…' : '查热点'}

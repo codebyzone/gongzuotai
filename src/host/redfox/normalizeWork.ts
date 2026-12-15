@@ -86,10 +86,10 @@ function pushExtra(extra: Record<string, string>, key: string, value: unknown): 
 }
 
 function detailOf(platform: 'gzh' | 'xhs', row: Record<string, unknown>): WorkDetail {
-  const title = cleanText(firstOf(row, ['articleTitle', 'title', 'noteTitle', 'name'])) || '无标题'
-  const content = cleanContent(firstOf(row, ['articleContent', 'content', 'fullText', 'text']))
-    || descText(row.desc)
-  const author = cleanText(firstOf(row, ['author', 'accountName', 'userName', 'nickname', 'account']), MAX_NAME) || '未知作者'
+  const title = cleanText(firstOf(row, ['articleTitle', 'title', 'noteTitle', 'workTitle', 'name'])) || '无标题'
+  const content = cleanContent(firstOf(row, ['articleContent', 'content', 'fullText', 'text', 'workDesc']))
+    || descText(firstOf(row, ['desc', 'noteDesc']))
+  const author = cleanText(firstOf(row, ['author', 'accountName', 'accountNickname', 'userName', 'nickname', 'account']), MAX_NAME) || '未知作者'
   if (!content) throw new RedFoxError('BAD_RESPONSE', '未取到正文内容')
   const extra: Record<string, string> = {}
   pushExtra(extra, 'digest', firstOf(row, ['digest', 'summary', 'abstract']))
@@ -98,15 +98,15 @@ function detailOf(platform: 'gzh' | 'xhs', row: Record<string, unknown>): WorkDe
     platform,
     title,
     author,
-    url: sanitizeUrl(firstOf(row, ['articleUrl', 'oriUrl', 'url', 'workLink', 'photoJumpUrl', 'shareLink'])),
+    url: sanitizeUrl(firstOf(row, ['articleUrl', 'oriUrl', 'url', 'workUrl', 'workLink', 'photoJumpUrl', 'shareLink'])),
     content,
     coverUrl: sanitizeUrl(firstOf(row, ['picUrl', 'coverUrl', 'cover', 'thumbnail', 'imageUrl'])),
-    publicTime: cleanTime(firstOf(row, ['publicTime', 'publishTime', 'createTime', 'updateTime'])),
+    publicTime: cleanTime(firstOf(row, ['publicTime', 'publishTime', 'createTime', 'updateTime', 'workPublishTime'])),
     views: toNumber(firstOf(row, ['readCount', 'clicksCount', 'viewCount', 'interactiveCount'])),
-    likes: toNumber(firstOf(row, ['likeCount', 'useLikeCount', 'likedCount', 'likes'])),
-    collects: toNumber(firstOf(row, ['collectCount', 'collectedCount', 'collects'])),
-    comments: toNumber(firstOf(row, ['commentCount', 'useCommentCount', 'comments'])),
-    shares: toNumber(firstOf(row, ['shareCount', 'useShareCount', 'shares'])),
+    likes: toNumber(firstOf(row, ['likeCount', 'useLikeCount', 'likedCount', 'likes', 'workLikedCount'])),
+    collects: toNumber(firstOf(row, ['collectCount', 'collectedCount', 'collects', 'workCollectedCount'])),
+    comments: toNumber(firstOf(row, ['commentCount', 'useCommentCount', 'comments', 'workCommentsCount'])),
+    shares: toNumber(firstOf(row, ['shareCount', 'useShareCount', 'shares', 'workSharedCount'])),
     extra,
     usage: { attemptedToday: 0, dailyLimit: 0 },
   }

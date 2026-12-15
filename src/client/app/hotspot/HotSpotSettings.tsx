@@ -105,7 +105,7 @@ export function HotSpotConfigForm({ onToast }: { onToast: (message: string, tone
       <div className="pa-hot__config-row">
         <div className="pa-hot__config-copy">
           <strong>启用热点数据源</strong>
-          <p>关闭后热点雷达与公众号「热点雷达」来源只读本地缓存，不再产生调用。</p>
+          <p>关闭后爆款文章与公众号「爆款文章」来源只读本地缓存，不再产生调用。</p>
         </div>
         <label className="pa-hot__toggle">
           <input

@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowSquareOut, CaretRight, CopySimple, FileText, GithubLogo, Shuffle, Sparkle } from '@phosphor-icons/react'
+import { ArrowRight, ArrowSquareOut, CaretRight, CopySimple, Crosshair, FileText, GithubLogo, Shuffle, Sparkle } from '@phosphor-icons/react'
 import { useMemo } from 'react'
 
 const HOME_GITHUB_REPO_URL = 'https://github.com/paipiange/gongzuotai'
@@ -11,7 +11,7 @@ import { Hero } from './chrome'
 import { HomeUpdateButton } from './UpdateCheck'
 import { HomeHotSpotWidget } from './hotspot/HomeHotSpotWidget'
 
-export function InspirationCard({ index, onShuffle, onCreate, onOpenInspiration }: { index: number; onShuffle: () => void; onCreate: () => void; onOpenInspiration: () => void }) {
+export function InspirationCard({ index, onShuffle, onCreate, onOpenInspiration, onOpenHotspot }: { index: number; onShuffle: () => void; onCreate: () => void; onOpenInspiration: () => void; onOpenHotspot: () => void }) {
   const item = inspirations[index]
   return (
     <section className="pa-inspiration-card">
@@ -20,6 +20,7 @@ export function InspirationCard({ index, onShuffle, onCreate, onOpenInspiration 
         <div className="pa-inspiration-card__actions">
           <button type="button" onClick={onShuffle}><Shuffle aria-hidden="true" size={15} />换一换</button>
           <button type="button" onClick={onOpenInspiration}>灵感中心<ArrowRight aria-hidden="true" size={14} /></button>
+          <button type="button" onClick={onOpenHotspot}><Crosshair aria-hidden="true" size={14} />爆款文章</button>
         </div>
       </div>
       <div className="pa-inspiration-card__copy">
@@ -133,7 +134,7 @@ export function HomePage({
             </>
           }
         />
-        <InspirationCard index={inspirationIndex} onShuffle={onShuffle} onCreate={() => onOpenStudio('article')} onOpenInspiration={() => onNavigate('inspiration')} />
+        <InspirationCard index={inspirationIndex} onShuffle={onShuffle} onCreate={() => onOpenStudio('article')} onOpenInspiration={() => onNavigate('inspiration')} onOpenHotspot={() => onNavigate('hotspot')} />
       </div>
 
       <div className="pa-category-pills" aria-label="创作类型筛选">

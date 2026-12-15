@@ -47,7 +47,37 @@ describe('normalizeWork', () => {
     expect(() => normalizeGzhWorkDetail({ title: '只有标题' })).toThrowError(expect.objectContaining({ name: 'RedFoxError' }))
   })
 
-  it('小红书笔记详情：desc 数组拼接与计数字段别名', () => {
+  it('小红书笔记详情：上游实测字段 workTitle/workDesc/workLikedCount 等映射', () => {
+    const detail = normalizeXhsWorkDetail({
+      accountNickname: '福气小师妹',
+      accountUserid: '60c2ee8500000000010076a0',
+      coverUrl: 'https://sns-img/cover.jpg',
+      workCollectedCount: '38810',
+      workCommentsCount: '3042',
+      workDesc: '第一段\n第二段',
+      workId: '6b1ce07b000000002901050b',
+      workLikedCount: '367869',
+      workPublishTime: '2026-12-12 13:49:47',
+      workSharedCount: '48670',
+      workTitle: '笔记标题',
+      workType: 'video',
+      workUrl: 'https://www.xiaohongshu.com/explore/6b1ce07b000000002901050b',
+    })
+    expect(detail.platform).toBe('xhs')
+    expect(detail.title).toBe('笔记标题')
+    expect(detail.author).toBe('福气小师妹')
+    expect(detail.content).toBe('第一段\n第二段')
+    expect(detail.url).toBe('https://www.xiaohongshu.com/explore/6b1ce07b000000002901050b')
+    expect(detail.coverUrl).toBe('https://sns-img/cover.jpg')
+    expect(detail.publicTime).toBe('2026-12-12 13:49:47')
+    expect(detail.views).toBeUndefined()
+    expect(detail.likes).toBe(367869)
+    expect(detail.collects).toBe(38810)
+    expect(detail.comments).toBe(3042)
+    expect(detail.shares).toBe(48670)
+  })
+
+  it('小红书笔记详情兼容别名：desc 数组拼接与计数字段', () => {
     const detail = normalizeXhsWorkDetail({
       noteTitle: '笔记标题',
       userName: '博主',

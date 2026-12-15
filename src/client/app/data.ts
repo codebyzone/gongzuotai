@@ -107,7 +107,7 @@ export const navigation: NavItem[] = [
   { id: 'gzh', label: '公众号工坊', icon: Newspaper, group: 'create' },
   { id: 'templates', label: '模板与提示词', icon: TextAa, group: 'assets', matchPages: ['templates', 'prompts', 'inspiration'] },
   { id: 'history', label: '作品与素材', icon: FolderOpen, group: 'assets', matchPages: ['history', 'assets'] },
-  { id: 'hotspot', label: '热点雷达', icon: Crosshair, group: 'discover' },
+  { id: 'hotspot', label: '爆款文章', icon: Crosshair, group: 'discover' },
   { id: 'publish', label: '发布与数据', icon: PaperPlaneTilt, group: 'discover', matchPages: ['publish', 'analytics'] },
   { id: 'tools', label: '工具羊毛', icon: Gift, group: 'discover' },
 ]
@@ -240,7 +240,7 @@ export const pageMeta: Record<PageId, { title: string; description: string }> = 
   inspiration: { title: '灵感中心', description: '从主题池快速进入创作' },
   prompts: { title: '提示词库', description: '浏览精选图片提示词，复制或带入图像工作台' },
   tools: { title: '工具羊毛', description: '免费工具、有趣网站与福利羊毛精选' },
-  hotspot: { title: '热点雷达', description: '今日全网热点与分平台热榜，一键转公众号选题' },
+  hotspot: { title: '爆款文章', description: '全网热点与爆款文章搜索，一键转公众号选题' },
   history: { title: '创作记录', description: '搜索、恢复与继续编辑本地内容' },
   about: { title: '关于', description: '关于拍片哥AI：站点定位、内容来源与责任声明' },
   settings: { title: '设置中心', description: '配置模型、存储、主题与模板' },

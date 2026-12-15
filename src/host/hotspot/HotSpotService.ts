@@ -80,6 +80,7 @@ import {
   isValidDateKey,
   queryDayKey,
   shanghaiDayKey,
+  shanghaiMinutesOfDay,
   shiftShanghaiDay,
   type AggregateTimeRange,
   type PlatformTimeRange,
@@ -619,15 +620,16 @@ export class HotSpotService {
       category = input.category
     }
     const today = shanghaiDayKey(this.now())
-    const yesterday = shiftShanghaiDay(today, -1)
     const rankKind = kind as RankKind
     const base: RankQuery = { kind: rankKind, category }
 
     switch (rankKind) {
       case 'gzh-tenw':
       case 'gzh-original': {
-        const startDate = this.parseDateKey(input.startDate, yesterday, 30)
-        const endDate = this.parseDateKey(input.endDate, yesterday, 30)
+        // 每日 18:30 更新昨日数据：更新点前昨日未出，只能查前天。
+        const latest = latestDailyRankDay(this.now(), 18, 30)
+        const startDate = this.parseDateKey(input.startDate, latest, 30)
+        const endDate = this.parseDateKey(input.endDate, latest, 30)
         if (startDate > endDate) throw new HotSpotError('INVALID_QUERY', '起始日期不能晚于结束日期', 400)
         const span = daySpan(startDate, endDate)
         if (span > TENW_SPAN_MAX_DAYS) throw new HotSpotError('INVALID_QUERY', `查询区间跨度不能超过 ${TENW_SPAN_MAX_DAYS} 天`, 400)
@@ -635,12 +637,23 @@ export class HotSpotService {
       }
       case 'gzh-strength': {
         const rankType = input.rankType === 'week' || input.rankType === 'month' ? input.rankType : 'day'
-        const rawDate = this.parseDateKey(input.rankDate, yesterday, 30)
-        const rankDate = rankType === 'week' ? toMonday(rawDate) : rankType === 'month' ? toMonthStart(rawDate) : rawDate
-        return { ...base, rankType, rankDate }
+        if (rankType === 'day') {
+          // 每天 14:00 更新昨日数据；日榜仅支持近 7 天。
+          return { ...base, rankType, rankDate: this.parseDateKey(input.rankDate, latestDailyRankDay(this.now(), 14), 7) }
+        }
+        if (rankType === 'week') {
+          // 每周一更新上周数据：最新可查为上周一；周一当天更新前回落到上上周一。
+          const monday = toMonday(today)
+          const fallback = shiftShanghaiDay(monday, monday === today ? -14 : -7)
+          return { ...base, rankType, rankDate: toMonday(this.parseDateKey(input.rankDate, fallback, 21)) }
+        }
+        // 每月一号更新上月数据：最新可查为上月一号；一号当天更新前回落到上上月一号。
+        const monthStart = toMonthStart(today)
+        const fallback = shiftMonthStart(monthStart, monthStart === today ? -2 : -1)
+        return { ...base, rankType, rankDate: toMonthStart(this.parseDateKey(input.rankDate, fallback, 90)) }
       }
       case 'gzh-growth': {
-        return { ...base, rankDate: this.parseDateKey(input.rankDate, yesterday, 30) }
+        return { ...base, rankDate: this.parseDateKey(input.rankDate, shiftShanghaiDay(today, -1), 30) }
       }
       case 'gzh-headline': {
         const page = Math.min(HEADLINE_PAGE_MAX, Math.max(1, Math.round(Number(input.page) || 1)))
@@ -649,15 +662,17 @@ export class HotSpotService {
         return { ...base, rankDate, page }
       }
       case 'xhs-daily': {
-        return { ...base, rankDate: this.parseDateKey(input.rankDate, yesterday, 30) }
+        // 每日 18:00 更新昨日数据；更新点前只能查前天。
+        return { ...base, rankDate: this.parseDateKey(input.rankDate, latestDailyRankDay(this.now(), 18), 30) }
       }
       case 'xhs-weekly': {
         return input.rankDate === undefined || input.rankDate === null || input.rankDate === ''
           ? base
-          : { ...base, rankDate: this.parseDateKey(input.rankDate, yesterday, 30) }
+          : { ...base, rankDate: this.parseDateKey(input.rankDate, shiftShanghaiDay(today, -1), 30) }
       }
       case 'xhs-darkhorse': {
-        return { ...base, startDate: this.parseDateKey(input.startDate, yesterday, 30) }
+        // 当日下午 18:00 更新昨日榜单数据；更新点前只能查前天。
+        return { ...base, startDate: this.parseDateKey(input.startDate, latestDailyRankDay(this.now(), 18), 30) }
       }
     }
   }
@@ -1158,7 +1173,7 @@ export class HotSpotService {
       topic = (this.deps.repo.getCache(cacheKeyOf(query))?.items ?? []).find((item) => item.id === id) ?? null
     }
     topic = topic ?? this.deps.repo.findTopicById(id)
-    if (!topic) throw new HotSpotError('NOT_FOUND', '热点已不在本地缓存中，请先刷新热点雷达', 404)
+    if (!topic) throw new HotSpotError('NOT_FOUND', '热点已不在本地缓存中，请先刷新爆款文章', 404)
     return this.deps.repo.insertFavoriteIfAbsent(id, topic, this.nowMs())
   }
 
@@ -1289,6 +1304,22 @@ function toMonday(dateKey: string): string {
 function toMonthStart(dateKey: string): string {
   const [y, m] = dateKey.split('-').map(Number)
   return `${y}-${String(m).padStart(2, '0')}-01`
+}
+
+/** 月键向前/后偏移 N 个月（保持一号）。 */
+function shiftMonthStart(dateKey: string, offsetMonths: number): string {
+  const [y, m] = dateKey.split('-').map(Number)
+  const total = y * 12 + (m - 1) + offsetMonths
+  const ny = Math.floor(total / 12)
+  const nm = (total % 12) + 1
+  return `${ny}-${String(nm).padStart(2, '0')}-01`
+}
+
+/** 上游每日 HH:mm 更新昨日榜单时的最新可查日期：更新点前昨日未出，回落到前天。 */
+function latestDailyRankDay(now: Date, hour: number, minute = 0): string {
+  return shanghaiMinutesOfDay(now) >= hour * 60 + minute
+    ? shiftShanghaiDay(shanghaiDayKey(now), -1)
+    : shiftShanghaiDay(shanghaiDayKey(now), -2)
 }
 
 /** 账号/作品响应对象中提取行数组。 */

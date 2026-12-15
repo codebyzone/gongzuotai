@@ -1486,7 +1486,7 @@ export function InspirationPage({ onOpenStudio, onToast, creations }: {
 const HOT_SAVE_PLATFORM_LABELS: Record<string, string> = {
   gzh: '公众号',
   xhs: '小红书',
-  hotspot: '热点雷达',
+  hotspot: '爆款文章',
 }
 
 function HotSavesPanel({ items, loading, error, deletingId, onDelete, onOpenStudio }: {
@@ -1500,7 +1500,7 @@ function HotSavesPanel({ items, loading, error, deletingId, onDelete, onOpenStud
   return (
     <section className="pa-panel pa-aihot">
       <div className="pa-aihot__head">
-        <p className="pa-aihot__desc">在热点雷达的「爆款榜单 / 账号作品」里点击「存为灵感」，内容会沉淀到这里，可直接作为创作选题。</p>
+        <p className="pa-aihot__desc">在爆款文章的「爆款榜单 / 账号作品」里点击「存为灵感」，内容会沉淀到这里，可直接作为创作选题。</p>
       </div>
 
       {loading ? (
@@ -1514,7 +1514,7 @@ function HotSavesPanel({ items, loading, error, deletingId, onDelete, onOpenStud
         <div className="pa-large-empty">
           <div className="pa-large-empty__icon"><BookmarkSimple aria-hidden="true" size={27} weight="duotone" /></div>
           <h2>暂无热点收藏</h2>
-          <p>去热点雷达的「爆款榜单」或「账号搜索与作品」里，把感兴趣的内容「存为灵感」。</p>
+          <p>去爆款文章的「爆款榜单」或「账号搜索与作品」里，把感兴趣的内容「存为灵感」。</p>
         </div>
       ) : (
         <ul className="pa-aihot__list">

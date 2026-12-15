@@ -72,6 +72,12 @@ export function shanghaiLastFullHour(now: Date): string {
   return `${date} ${pad(parts.hour)}:00:00`
 }
 
+/** 上海当日已流逝分钟数（0-1439），用于榜单更新时间点判断。 */
+export function shanghaiMinutesOfDay(now: Date): number {
+  const parts = partsOf(now)
+  return parts.hour * 60 + parts.minute
+}
+
 /** 由上海日期键偏移 N 天得到新日期键（UTC 日期算术，不受 DST 影响）。 */
 export function shiftShanghaiDay(dateKey: string, offsetDays: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey)

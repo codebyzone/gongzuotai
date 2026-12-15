@@ -1185,7 +1185,7 @@ export class GzhPipelineService {
       return {
         items: [],
         sourcesUsed: [],
-        sourceErrors: [{ source: 'redfox', message: '热点雷达仅提供今日 / 昨日 / 近 7 日窗口，不支持 2 小时' }],
+        sourceErrors: [{ source: 'redfox', message: '爆款文章仅提供今日 / 昨日 / 近 7 日窗口，不支持 2 小时' }],
         degraded: true,
       }
     }
@@ -1194,7 +1194,7 @@ export class GzhPipelineService {
       return {
         items: [],
         sourcesUsed: [],
-        sourceErrors: [{ source: 'redfox', message: '热点雷达暂无本地缓存，请先在「热点雷达」页面刷新今日全网热点' }],
+        sourceErrors: [{ source: 'redfox', message: '爆款文章暂无本地缓存，请先在「爆款文章」页面刷新今日全网热点' }],
         degraded: true,
       }
     }
@@ -1211,12 +1211,12 @@ export class GzhPipelineService {
         title: topic.title,
         url,
         source: 'redfox',
-        platform: platforms.join(' · ') || '热点雷达',
+        platform: platforms.join(' · ') || '爆款文章',
         score,
         window: '24h',
         rank: order,
         heat,
-        explanation: `热点雷达聚合榜第 ${order} 名${heat ? ` · 最高热度 ${heat}` : ''}`,
+        explanation: `爆款文章聚合榜第 ${order} 名${heat ? ` · 最高热度 ${heat}` : ''}`,
       }
     })
     return {

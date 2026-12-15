@@ -27,11 +27,11 @@ export function HomeHotSpotWidget({ onNavigate }: { onNavigate: () => void }) {
     <>
       <style>{hotspotStyles}</style>
       <section className="pa-panel pa-home-hotspot">
-        <SectionHeading title="今日热点雷达" action="查看全部" onAction={onNavigate} />
+        <SectionHeading title="今日爆款文章" action="查看全部" onAction={onNavigate} />
         {!loaded ? (
           <p className="pa-home-hotspot__hint" role="status" aria-live="polite">正在读取本机热点缓存…</p>
         ) : items.length === 0 ? (
-          <p className="pa-home-hotspot__hint">今日全网热点暂无本地缓存。进入热点雷达可查看分平台热榜，或确认后刷新（按调用计费）。</p>
+          <p className="pa-home-hotspot__hint">今日全网热点暂无本地缓存。进入爆款文章可查看分平台热榜，或确认后刷新（按调用计费）。</p>
         ) : (
           <ul className="pa-home-hotspot__list">
             {items.slice(0, 5).map((topic) => (
