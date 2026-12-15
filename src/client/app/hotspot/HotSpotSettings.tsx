@@ -3,7 +3,7 @@
  * 设置卡片与热点雷达页的「数据源设置」弹窗共用本组件。
  */
 
-import { FloppyDisk, Gauge, Key, Lightning, Trash, WarningCircle } from '@phosphor-icons/react'
+import { ArrowSquareOut, FloppyDisk, Gauge, Key, Lightning, Trash, WarningCircle } from '@phosphor-icons/react'
 import { useCallback, useEffect, useState } from 'react'
 import type { RedFoxSummary } from '../../../shared/hotspot/types'
 import {
@@ -139,6 +139,14 @@ export function HotSpotConfigForm({ onToast }: { onToast: (message: string, tone
           />
           <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => void saveKey()} disabled={busy === 'key' || !keyInput.trim()}>
             <FloppyDisk aria-hidden="true" size={15} />{busy === 'key' ? '保存中…' : '保存密钥'}
+          </button>
+          <button
+            type="button"
+            className="pa-hot__source-link"
+            onClick={() => window.open('https://redfox.hk/dashboard/keys', '_blank', 'noopener,noreferrer')}
+            title="前往 RedFox 官网获取 API Key（注册登录后在控制台密钥管理中创建）"
+          >
+            获取密钥<ArrowSquareOut aria-hidden="true" size={15} />
           </button>
           {summary.hasApiKey && (
             <button type="button" className="pa-hot__btn" data-danger="true" onClick={() => void clearKey()} disabled={busy === 'clear'}>
