@@ -6,6 +6,7 @@
 
 import {
   ArrowDown,
+  ArrowSquareOut,
   ArrowUp,
   ArrowsClockwise,
   CaretRight,
@@ -19,6 +20,7 @@ import {
   ImageSquare,
   Info,
   PaperPlaneTilt,
+  Sparkle,
   SpinnerGap,
   UploadSimple,
   VideoCamera,
@@ -42,6 +44,8 @@ import {
 } from '../hostClient'
 import type { AssetRecord, Backend, MuseCapabilityView, TaskRecord } from '../hostClient'
 import { storedTaskOrigin } from '../taskResume'
+import { MUSE_PROMPT_MAX_LENGTH, resolveMusePromptApply, type MusePromptEntry } from './promptCatalog/catalog'
+import { MusePromptPicker } from './promptCatalog/MusePromptPicker'
 
 type MuseMode = 'text2img' | 'img2img' | 'text2video' | 'img2video'
 type Aspect = '16:9' | '9:16' | '1:1'
@@ -120,12 +124,15 @@ export interface MuseStudioPageProps {
   /** 从任务列表恢复时带入的任务（可继续轮询并回填表单）。 */
   resumeTask?: TaskRecord | null
   onResumeConsumed?: () => void
+  /** 从提示词库带入的 Muse 视频提示词（一次性消费）。 */
+  initialPrompt?: MusePromptEntry | null
+  onInitialPromptConsumed?: () => void
   onOpenSettings: () => void
   onOpenAssets: () => void
   onToast: (message: string, tone?: Tone) => void
 }
 
-export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, onOpenAssets, onToast }: MuseStudioPageProps) {
+export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, onInitialPromptConsumed, onOpenSettings, onOpenAssets, onToast }: MuseStudioPageProps) {
   const [backends, setBackends] = useState<Backend[]>([])
   const [backendId, setBackendId] = useState('')
   const [capability, setCapability] = useState<MuseCapabilityView | null>(null)
@@ -151,6 +158,9 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
   const [chatBusy, setChatBusy] = useState(false)
   const [chatError, setChatError] = useState<string | null>(null)
   const [copiedLink, setCopiedLink] = useState('')
+  const [promptPickerOpen, setPromptPickerOpen] = useState(false)
+  const [promptSource, setPromptSource] = useState<MusePromptEntry | null>(null)
+  const [promptNotes, setPromptNotes] = useState<string[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pollAbortRef = useRef<AbortController | null>(null)
 
@@ -197,6 +207,8 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
           if (cancelled) return
           if (stored.status === 'queued' || stored.status === 'running') {
             applyFormFromOrigin(stored, { setMode, setPrompt, setAspect, setDurationSec, setCount, setModelOverride, setRefs, setBackendId })
+            setPromptSource(null)
+            setPromptNotes([])
             void attachTask(stored)
           } else {
             window.localStorage.removeItem(ACTIVE_TASK_KEY)
@@ -215,6 +227,8 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
   useEffect(() => {
     if (!resumeTask) return
     applyFormFromOrigin(resumeTask, { setMode, setPrompt, setAspect, setDurationSec, setCount, setModelOverride, setRefs, setBackendId })
+    setPromptSource(null)
+    setPromptNotes([])
     if (resumeTask.status === 'queued' || resumeTask.status === 'running') {
       void attachTask(resumeTask)
     } else {
@@ -318,8 +332,8 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
       setSubmitError('请先填写提示词')
       return
     }
-    if (prompt.length > 2000) {
-      setSubmitError('提示词不能超过 2000 字')
+    if (prompt.length > MUSE_PROMPT_MAX_LENGTH) {
+      setSubmitError(`提示词不能超过 ${MUSE_PROMPT_MAX_LENGTH} 字`)
       return
     }
     if (!imageMode && backend.muse?.capabilities.video === false) {
@@ -457,10 +471,55 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
 
   const reuseFromHistory = (item: TaskRecord) => {
     applyFormFromOrigin(item, { setMode, setPrompt, setAspect, setDurationSec, setCount, setModelOverride, setRefs, setBackendId })
+    setPromptSource(null)
+    setPromptNotes([])
     setTask(null)
     setSubmitError(null)
     onToast('已回填提示词与参数，可修改后重新生成', 'info')
   }
+
+  const applyMusePreset = (entry: MusePromptEntry, options: { confirmReplace?: boolean; silent?: boolean } = {}) => {
+    if (options.confirmReplace && prompt.trim() && prompt.trim() !== entry.prompt.trim()) {
+      if (!window.confirm('将替换当前已填写的提示词，继续吗？')) return false
+    }
+    const applied = resolveMusePromptApply(entry)
+    const notes = [...applied.notices]
+    setPrompt(applied.prompt)
+    if (applied.aspect) setAspect(applied.aspect)
+    if (applied.durationSec !== null) setDurationSec(applied.durationSec)
+    if (!modeMeta.video) {
+      setMode(entry.referenceRequired ? 'img2video' : 'text2video')
+      notes.unshift('已切换到视频创作模式')
+      if (entry.referenceRequired) {
+        notes.push(refs.length > 0
+          ? '该案例为参考图模板，将使用当前参考图'
+          : '该案例为参考图模板，请上传或从素材库选取参考图')
+      }
+    } else if (entry.referenceRequired && mode !== 'img2video') {
+      setMode('img2video')
+      notes.push(refs.length > 0
+        ? '该案例为参考图模板，已切换到图生视频，将使用当前参考图'
+        : '该案例为参考图模板，已切换到图生视频，请上传或从素材库选取参考图')
+    } else if (entry.referenceRequired && refs.length === 0) {
+      notes.push('该案例为参考图模板，请上传或从素材库选取参考图')
+    } else if (entry.referenceRequired) {
+      notes.push(`将使用当前 ${refs.length} 张参考图`)
+    }
+    setPromptSource(entry)
+    setPromptNotes(notes)
+    setSubmitError(null)
+    if (!options.silent) onToast(`已填入提示词「${entry.title}」`, 'success')
+    return true
+  }
+
+  // 从提示词库页带入的 Muse 提示词：应用后通知父组件清除，避免重复消费。
+  useEffect(() => {
+    if (!initialPrompt) return
+    applyMusePreset(initialPrompt, { silent: true })
+    onToast(`已填入提示词「${initialPrompt.title}」`, 'success')
+    onInitialPromptConsumed?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPrompt])
 
   const sendChat = async () => {
     const content = chatInput.trim()
@@ -696,16 +755,46 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
 
         <section className="pa-muse__panel" aria-label="提示词与参数">
           <h2 className="pa-muse__panel-title">{modeMeta.label}</h2>
-          <label className="pa-muse__label" htmlFor="pa-muse-prompt">提示词</label>
+          <div className="pa-muse__prompt-head">
+            <label className="pa-muse__label" htmlFor="pa-muse-prompt">提示词</label>
+            {!imageMode && (
+              <button type="button" className="pa-muse__library-btn" onClick={() => setPromptPickerOpen(true)}>
+                <Sparkle aria-hidden="true" size={14} weight="fill" /> 从提示词库选择
+              </button>
+            )}
+          </div>
           <textarea
             id="pa-muse-prompt"
             className="pa-muse__prompt"
             rows={5}
-            maxLength={2000}
+            maxLength={MUSE_PROMPT_MAX_LENGTH}
             placeholder={modeMeta.video ? '描述镜头、主体与运动，例如：一只橘猫在窗台上打盹，阳光缓缓移动' : '描述画面内容与风格，例如：一只橘猫在窗台上打盹，暖色插画风'}
             value={prompt}
-            onChange={(event) => setPrompt(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              setPrompt(value)
+              if (promptSource && value !== promptSource.prompt) {
+                setPromptSource(null)
+                setPromptNotes([])
+              }
+            }}
           />
+          {promptSource && (
+            <p className="pa-muse__source">
+              <span>来源：{promptSource.title}{promptSource.author ? ` · ${promptSource.author}` : ''}</span>
+              <a href={promptSource.siteUrl} target="_blank" rel="noopener noreferrer">
+                查看原页 <ArrowSquareOut aria-hidden="true" size={13} />
+              </a>
+              {promptSource.originalUrl && (
+                <a href={promptSource.originalUrl} target="_blank" rel="noopener noreferrer">
+                  原帖 <ArrowSquareOut aria-hidden="true" size={13} />
+                </a>
+              )}
+            </p>
+          )}
+          {promptNotes.map((note) => (
+            <p key={note} className="pa-muse__hint pa-muse__hint--warn" role="status">{note}</p>
+          ))}
           <div className="pa-muse__params">
             <div className="pa-muse__field">
               <label className="pa-muse__label" htmlFor="pa-muse-aspect">画面比例</label>
@@ -916,6 +1005,13 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, onOpenSettings, o
           })}
         </ul>
       </section>
+
+      <MusePromptPicker
+        open={promptPickerOpen}
+        onClose={() => setPromptPickerOpen(false)}
+        onApply={(entry) => applyMusePreset(entry, { confirmReplace: true })}
+        onToast={onToast}
+      />
     </div>
   )
 }

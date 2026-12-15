@@ -22,6 +22,7 @@ import { HotSpotPage } from './hotspot/HotSpotPage'
 import { HotSpotSettings } from './hotspot/HotSpotSettings'
 import { AboutPage } from './AboutPage'
 import type { PromptPreset } from './promptLibrary/catalog'
+import type { MusePromptEntry } from './museStudio/promptCatalog/catalog'
 
 export function CreateHub({ onOpenStudio }: { onOpenStudio: (studio: StudioId) => void }) {
   return (
@@ -42,7 +43,7 @@ export function CreateHub({ onOpenStudio }: { onOpenStudio: (studio: StudioId) =
   )
 }
 
-export function WorkspacePage({ page, creations, storageSource, onNavigate, onOpenStudio, onOpenCreation, onStatus, onDelete, onToast, onRefresh, theme, onThemeChange, onResumeTask, templateResumeTask, onTemplateResumeConsumed, onTemplatesChanged, onUsePrompt, onOpenGzhProject }: {
+export function WorkspacePage({ page, creations, storageSource, onNavigate, onOpenStudio, onOpenCreation, onStatus, onDelete, onToast, onRefresh, theme, onThemeChange, onResumeTask, templateResumeTask, onTemplateResumeConsumed, onTemplatesChanged, onUsePrompt, onUseMusePrompt, onOpenGzhProject }: {
   page: Exclude<PageId, 'home' | 'create' | 'storybook'>
   creations: CreationRecord[]
   storageSource: 'host' | 'local' | 'loading'
@@ -60,6 +61,7 @@ export function WorkspacePage({ page, creations, storageSource, onNavigate, onOp
   onTemplateResumeConsumed: () => void
   onTemplatesChanged?: (templates: TemplateRecord[]) => void
   onUsePrompt: (preset: PromptPreset) => void
+  onUseMusePrompt: (entry: MusePromptEntry) => void
   onOpenGzhProject: (projectId: string) => void
 }) {
   const meta = pageMeta[page]
@@ -105,7 +107,7 @@ export function WorkspacePage({ page, creations, storageSource, onNavigate, onOp
   }
 
   if (page === 'prompts') {
-    return wrapWithSubTabs(<PromptLibraryPage onToast={onToast} onUsePrompt={onUsePrompt} />)
+    return wrapWithSubTabs(<PromptLibraryPage onToast={onToast} onUsePrompt={onUsePrompt} onUseMusePrompt={onUseMusePrompt} />)
   }
 
   if (page === 'tools') {

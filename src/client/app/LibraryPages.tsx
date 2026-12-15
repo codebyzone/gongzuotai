@@ -82,6 +82,8 @@ import {
 } from './hostClient'
 import { buildWechatArticleHtml, buildWechatArticlePlainText } from './wechatHtml'
 import { processImage } from './imageProcessing'
+import { MUSE_PROMPT_MAX_LENGTH, resolveMusePromptApply, type MusePromptEntry } from './museStudio/promptCatalog/catalog'
+import { MusePromptPicker } from './museStudio/promptCatalog/MusePromptPicker'
 
 type ToastTone = 'info' | 'success' | 'warning'
 
@@ -169,7 +171,11 @@ export function AssetsPage({ onToast }: { onToast: (message: string, tone?: Toas
   const [museBackends, setMuseBackends] = useState<Backend[] | null>(null)
   const [museBackendId, setMuseBackendId] = useState('')
   const [musePrompt, setMusePrompt] = useState('')
+  const [museAspect, setMuseAspect] = useState<'16:9' | '9:16' | '1:1'>('16:9')
   const [museDurationSec, setMuseDurationSec] = useState(5)
+  const [musePromptSource, setMusePromptSource] = useState<MusePromptEntry | null>(null)
+  const [musePromptNotes, setMusePromptNotes] = useState<string[]>([])
+  const [musePickerOpen, setMusePickerOpen] = useState(false)
   const [museSubmitting, setMuseSubmitting] = useState(false)
   const [museError, setMuseError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -315,7 +321,11 @@ export function AssetsPage({ onToast }: { onToast: (message: string, tone?: Toas
   const openMuseVideo = (asset: AssetRecord) => {
     setMuseTarget(asset)
     setMusePrompt('')
+    setMuseAspect('16:9')
     setMuseDurationSec(5)
+    setMusePromptSource(null)
+    setMusePromptNotes([])
+    setMusePickerOpen(false)
     setMuseError('')
     setMuseSubmitting(false)
     if (museBackends) return
@@ -331,12 +341,32 @@ export function AssetsPage({ onToast }: { onToast: (message: string, tone?: Toas
     })
   }
 
+  const closeMuseModal = () => {
+    setMuseTarget(null)
+    setMusePickerOpen(false)
+  }
+
+  const applyMusePromptToModal = (entry: MusePromptEntry) => {
+    if (musePrompt.trim() && musePrompt.trim() !== entry.prompt.trim()) {
+      if (!window.confirm('将替换当前已填写的提示词，继续吗？')) return false
+    }
+    const applied = resolveMusePromptApply(entry)
+    setMusePrompt(applied.prompt)
+    if (applied.aspect) setMuseAspect(applied.aspect)
+    if (applied.durationSec !== null) setMuseDurationSec(applied.durationSec)
+    setMusePromptSource(entry)
+    setMusePromptNotes(applied.notices)
+    setMuseError('')
+    return true
+  }
+
   const submitMuseVideo = async () => {
     const asset = museTarget
     if (!asset || !museBackends) return
     const backend = museBackends.find((item) => item.id === museBackendId) ?? museBackends[0]
     if (!backend) { setMuseError('请先在设置中心配置一个启用视频能力的 Muse 后端'); return }
     if (!musePrompt.trim()) { setMuseError('请填写视频提示词，描述参考图如何动起来'); return }
+    if (musePrompt.length > MUSE_PROMPT_MAX_LENGTH) { setMuseError(`视频提示词不能超过 ${MUSE_PROMPT_MAX_LENGTH} 字`); return }
     setMuseError('')
     setMuseSubmitting(true)
     try {
@@ -345,12 +375,12 @@ export function AssetsPage({ onToast }: { onToast: (message: string, tone?: Toas
         backendId: backend.id,
         topic: musePrompt.trim(),
         durationSec: Math.max(1, Math.min(120, Math.round(museDurationSec) || 5)),
-        aspectRatio: '16:9',
+        aspectRatio: museAspect,
         referenceAssetIds: [asset.id],
-        origin: { kind: 'muse', id: backend.id, label: '素材库图生视频', state: { mode: 'img2video', sourceAssetId: asset.id, sourceName: asset.name } },
+        origin: { kind: 'muse', id: backend.id, label: '素材库图生视频', state: { mode: 'img2video', aspect: museAspect, sourceAssetId: asset.id, sourceName: asset.name } },
         clientRequestId: `muse:${crypto.randomUUID()}`,
       })
-      setMuseTarget(null)
+      closeMuseModal()
       onToast('已提交 Muse 图生视频任务，可到「Muse 创作」页查看进度', 'success')
     } catch (cause) {
       setMuseError(cause instanceof Error ? cause.message : '提交失败')
@@ -643,46 +673,94 @@ export function AssetsPage({ onToast }: { onToast: (message: string, tone?: Toas
       )}
 
       {museTarget && (
-        <div className="pa-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setMuseTarget(null) }}>
-          <div className="pa-modal pa-process-modal">
-            <div className="pa-modal__head">
-              <h3>发送到 Muse 图生视频</h3>
-              <button type="button" className="pa-icon-button" aria-label="关闭" onClick={() => setMuseTarget(null)}><X aria-hidden="true" size={17} /></button>
-            </div>
-            <div className="pa-modal__body">
-              <p className="pa-muted" style={{ marginTop: 12 }}>以「{museTarget.name}」为参考图生成视频；该图会发送到你配置的 Muse 服务，请勿使用私密或未授权素材。生成结果会回到 Muse 创作中心。</p>
-              {museBackends === null ? (
-                <p className="pa-muted">正在读取 Muse 后端配置…</p>
-              ) : museBackends.length === 0 ? (
-                <p className="pa-muted">尚未配置启用视频能力的 Muse 后端，请先到「设置中心」添加 Muse2API 后端并开启视频能力。</p>
-              ) : (
-                <>
-                  <label className="pa-field" style={{ marginTop: 12 }}>
-                    <span>Muse 服务</span>
-                    <select value={museBackendId || museBackends[0]?.id} onChange={(e) => setMuseBackendId(e.target.value)}>
-                      {museBackends.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </select>
-                  </label>
-                  <label className="pa-field" style={{ marginTop: 12 }}>
-                    <span>视频提示词（描述参考图如何动起来）</span>
-                    <textarea rows={3} value={musePrompt} maxLength={2000} onChange={(e) => setMusePrompt(e.target.value)} placeholder="例如：镜头缓慢推进，人物眨眼微笑，光影流动" />
-                  </label>
-                  <label className="pa-field" style={{ marginTop: 12 }}>
-                    <span>时长（秒，1–120，以实际成片为准）</span>
-                    <input type="number" min={1} max={120} value={museDurationSec} onChange={(e) => setMuseDurationSec(Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 5))))} />
-                  </label>
-                  {museError && <p className="pa-muse__error" role="alert">{museError}</p>}
-                </>
-              )}
-            </div>
-            <div className="pa-modal__footer">
-              <button type="button" className="pa-secondary-button" onClick={() => setMuseTarget(null)} disabled={museSubmitting}>取消</button>
-              <button type="button" className="pa-primary-button" disabled={museSubmitting || !museBackends?.length} onClick={() => void submitMuseVideo()}>
-                <VideoCamera aria-hidden="true" size={16} />{museSubmitting ? '提交中…' : '提交生成'}
-              </button>
+        <>
+          <div className="pa-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) closeMuseModal() }}>
+            <div className="pa-modal pa-process-modal">
+              <div className="pa-modal__head">
+                <h3>发送到 Muse 图生视频</h3>
+                <button type="button" className="pa-icon-button" aria-label="关闭" onClick={closeMuseModal}><X aria-hidden="true" size={17} /></button>
+              </div>
+              <div className="pa-modal__body">
+                <p className="pa-muted" style={{ marginTop: 12 }}>以「{museTarget.name}」为参考图生成视频；该图会发送到你配置的 Muse 服务，请勿使用私密或未授权素材。生成结果会回到 Muse 创作中心。</p>
+                {museBackends === null ? (
+                  <p className="pa-muted">正在读取 Muse 后端配置…</p>
+                ) : museBackends.length === 0 ? (
+                  <p className="pa-muted">尚未配置启用视频能力的 Muse 后端，请先到「设置中心」添加 Muse2API 后端并开启视频能力。</p>
+                ) : (
+                  <>
+                    <label className="pa-field" style={{ marginTop: 12 }}>
+                      <span>Muse 服务</span>
+                      <select value={museBackendId || museBackends[0]?.id} onChange={(e) => setMuseBackendId(e.target.value)}>
+                        {museBackends.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    </label>
+                    <div className="pa-field" style={{ marginTop: 12 }}>
+                      <div className="pa-muse__prompt-head">
+                        <span>视频提示词（描述参考图如何动起来）</span>
+                        <button type="button" className="pa-muse__library-btn" onClick={() => setMusePickerOpen(true)}>
+                          <Sparkle aria-hidden="true" size={14} weight="fill" /> 从提示词库选择
+                        </button>
+                      </div>
+                      <textarea
+                        rows={4}
+                        maxLength={MUSE_PROMPT_MAX_LENGTH}
+                        value={musePrompt}
+                        onChange={(e) => {
+                          const value = e.target.value
+                          setMusePrompt(value)
+                          if (musePromptSource && value !== musePromptSource.prompt) {
+                            setMusePromptSource(null)
+                            setMusePromptNotes([])
+                          }
+                        }}
+                        placeholder="例如：镜头缓慢推进，人物眨眼微笑，光影流动"
+                      />
+                    </div>
+                    {musePromptSource && (
+                      <p className="pa-muse__source">
+                        <span>来源：{musePromptSource.title}{musePromptSource.author ? ` · ${musePromptSource.author}` : ''}</span>
+                        <a href={musePromptSource.siteUrl} target="_blank" rel="noopener noreferrer">
+                          查看原页 <ArrowSquareOut aria-hidden="true" size={13} />
+                        </a>
+                      </p>
+                    )}
+                    {musePromptNotes.map((note) => (
+                      <p key={note} className="pa-muse__hint pa-muse__hint--warn" role="status">{note}</p>
+                    ))}
+                    <div className="pa-studio-form-row" style={{ marginTop: 12 }}>
+                      <label className="pa-field">
+                        <span>画面比例</span>
+                        <select value={museAspect} onChange={(e) => setMuseAspect(e.target.value as '16:9' | '9:16' | '1:1')}>
+                          <option value="16:9">16:9 横屏</option>
+                          <option value="9:16">9:16 竖屏</option>
+                          <option value="1:1">1:1 方形</option>
+                        </select>
+                      </label>
+                      <label className="pa-field">
+                        <span>时长（秒，1–120，以实际成片为准）</span>
+                        <input type="number" min={1} max={120} value={museDurationSec} onChange={(e) => setMuseDurationSec(Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 5))))} />
+                      </label>
+                    </div>
+                    {museError && <p className="pa-muse__error" role="alert">{museError}</p>}
+                  </>
+                )}
+              </div>
+              <div className="pa-modal__footer">
+                <button type="button" className="pa-secondary-button" onClick={closeMuseModal} disabled={museSubmitting}>取消</button>
+                <button type="button" className="pa-primary-button" disabled={museSubmitting || !museBackends?.length} onClick={() => void submitMuseVideo()}>
+                  <VideoCamera aria-hidden="true" size={16} />{museSubmitting ? '提交中…' : '提交生成'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+          <MusePromptPicker
+            open={musePickerOpen}
+            onClose={() => setMusePickerOpen(false)}
+            onApply={applyMusePromptToModal}
+            onToast={onToast}
+            applyLabel="填入此提示词"
+          />
+        </>
       )}
 
       {processAsset && (

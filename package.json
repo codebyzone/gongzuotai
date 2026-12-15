@@ -59,6 +59,7 @@
     "build": "pnpm typecheck && pnpm build:preview && pnpm build:plugin",
     "test": "vitest run",
     "sync:prompts": "node scripts/sync-prompt-library.mjs",
+    "sync:muse-prompts": "node scripts/sync-muse-prompts.mjs",
     "sync:welfare": "node scripts/sync-tool-welfare.mjs",
     "sync:about:github": "node scripts/sync-about-github.mjs",
     "sync:gzh-pipeline": "node scripts/sync-gzh-pipeline.mjs",

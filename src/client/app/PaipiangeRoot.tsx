@@ -28,6 +28,7 @@ import { assetUrl, getHomeCarousel, listTemplates, type TemplateRecord } from '.
 import { HERO_BG } from './heroBackground'
 import { DEFAULT_REMOTE_CAROUSEL } from './defaultCarousel'
 import type { PromptPreset } from './promptLibrary/catalog'
+import type { MusePromptEntry } from './museStudio/promptCatalog/catalog'
 
 export function PaipiangeRoot() {
   const [activePage, setActivePage] = useState<PageId>('home')
@@ -56,6 +57,7 @@ export function PaipiangeRoot() {
   const [comicTargetProjectId, setComicTargetProjectId] = useState<string | null>(null)
   const [gzhTargetProjectId, setGzhTargetProjectId] = useState<string | null>(null)
   const [museResumeTask, setMuseResumeTask] = useState<TaskRecord | null>(null)
+  const [museInitialPrompt, setMuseInitialPrompt] = useState<MusePromptEntry | null>(null)
   const storybookDirty = useRef(false)
   const markStorybookDirty = useCallback((dirty: boolean) => { storybookDirty.current = dirty }, [])
   const canLeaveStorybook = () => {
@@ -184,6 +186,7 @@ export function PaipiangeRoot() {
       setActivePage('muse')
       setStudio('muse')
       setMuseResumeTask(null)
+      setMuseInitialPrompt(null)
       setSelectedCreation(null)
       setMobileOpen(false)
       return
@@ -200,7 +203,10 @@ export function PaipiangeRoot() {
     if (id === 'storybook') setStorybookVisit(n => n + 1)
     if (id === 'comic') setComicTargetProjectId(null)
     if (id === 'gzh') setGzhTargetProjectId(null)
-    if (id === 'muse') setMuseResumeTask(null)
+    if (id === 'muse') {
+      setMuseResumeTask(null)
+      setMuseInitialPrompt(null)
+    }
     setActivePage(id === 'storybook' ? 'storybook' : id === 'comic' ? 'comic' : id === 'gzh' ? 'gzh' : id === 'muse' ? 'muse' : 'create')
     setStudio(id)
     setSelectedCreation(null)
@@ -321,6 +327,20 @@ export function PaipiangeRoot() {
     showToast('提示词已带入图像工作台，可继续调整后生成', 'success')
   }
 
+  /** 提示词库「去 Muse 创作中心」：带上视频提示词条目打开 Muse 页并自动回填。 */
+  const useMusePrompt = (entry: MusePromptEntry) => {
+    if (!canLeaveStorybook()) return
+    setSelectedCreation(null)
+    setTemplateResumeTask(null)
+    setStudioResumeTask(null)
+    setMuseResumeTask(null)
+    setMuseInitialPrompt(entry)
+    setActivePage('muse')
+    setStudio('muse')
+    setMobileOpen(false)
+    showToast('提示词已带入 Muse 创作中心，可继续调整后生成', 'success')
+  }
+
   const saveCreation = async (draft: CreationDraft): Promise<CreationRecord | null> => {
     try {
       const { record, source } = await persistCreation(draft)
@@ -391,6 +411,7 @@ export function PaipiangeRoot() {
       setComicTargetProjectId(null)
       setGzhTargetProjectId(null)
       setMuseResumeTask(null)
+      setMuseInitialPrompt(null)
       setActivePage('home')
       return
     }
@@ -431,9 +452,9 @@ export function PaipiangeRoot() {
             {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} />}
             {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
             {studio === 'gzh' && <GzhStudioPage targetProjectId={gzhTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
-            {studio === 'muse' && <MuseStudioPage resumeTask={museResumeTask} onResumeConsumed={() => setMuseResumeTask(null)} onOpenSettings={() => navigate('settings')} onOpenAssets={() => navigate('assets')} onToast={showToast} />}
+            {studio === 'muse' && <MuseStudioPage resumeTask={museResumeTask} onResumeConsumed={() => setMuseResumeTask(null)} initialPrompt={museInitialPrompt} onInitialPromptConsumed={() => setMuseInitialPrompt(null)} onOpenSettings={() => navigate('settings')} onOpenAssets={() => navigate('assets')} onToast={showToast} />}
             {studio && studio !== 'graphic' && studio !== 'storybook' && studio !== 'comic' && studio !== 'gzh' && studio !== 'muse' && <StudioPage studio={studio} initialCreation={selectedCreation} resumeTask={studioResumeTask} initialPrompt={studioInitialPrompt ?? undefined} onResumeConsumed={() => setStudioResumeTask(null)} onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null); setStudioInitialPrompt(null) }} onSave={saveCreation} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
-            {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && activePage !== 'gzh' && activePage !== 'muse' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} onOpenGzhProject={(projectId) => { setGzhTargetProjectId(projectId); setStudio('gzh'); setActivePage('gzh'); setMobileOpen(false) }} />}
+            {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && activePage !== 'gzh' && activePage !== 'muse' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} onUseMusePrompt={useMusePrompt} onOpenGzhProject={(projectId) => { setGzhTargetProjectId(projectId); setStudio('gzh'); setActivePage('gzh'); setMobileOpen(false) }} />}
           </ErrorBoundary>
         </main>
       </div>
