@@ -126,6 +126,16 @@ describe('normalizeXhsNotes', () => {
     const items = normalizeXhsNotes([{ title: '黑马笔记', pred_readnum: 66666 }], 'xhs-darkhorse')
     expect(items[0].metrics.find((m) => m.label === '预估阅读')?.value).toBe('6.7万')
   })
+
+  it('优先从笔记链接 /explore/<id> 提取规范 note id（即使上游返回了内部 photoId）', () => {
+    const items = normalizeXhsNotes([{ title: '笔记丙', photoId: '7acbed5d483c7299cd6050a3', photoJumpUrl: 'https://www.xiaohongshu.com/explore/6b1d402b0000000014023574?xsec_token=abc' }], 'xhs-daily')
+    expect(items[0].id).toBe('6b1d402b0000000014023574')
+    const fallback = normalizeXhsNotes([{ title: '笔记丁', photoJumpUrl: 'https://www.xiaohongshu.com/user/profile/abc' }], 'xhs-daily')
+    expect(fallback[0].id).toMatch(/^[0-9a-f]{24}$/)
+    expect(fallback[0].id).not.toBe('abc')
+    const photoOnly = normalizeXhsNotes([{ title: '笔记戊', photoId: 'photo-1' }], 'xhs-daily')
+    expect(photoOnly[0].id).toBe('photo-1')
+  })
 })
 
 describe('账号与作品归一化', () => {

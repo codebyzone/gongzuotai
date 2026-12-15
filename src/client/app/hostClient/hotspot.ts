@@ -9,6 +9,7 @@ import type {
   AccountWorkQuery,
   ArticleSearchQuery,
   ArticleSearchResult,
+  CommentTaskResult,
   HotFavorite,
   HotFavoriteListResult,
   HotListResult,
@@ -16,6 +17,10 @@ import type {
   RankQuery,
   RankResult,
   RedFoxSummary,
+  TaskSubmitResult,
+  TranscriptTaskResult,
+  WorkDetail,
+  WorkDetailQuery,
 } from '../../../shared/hotspot/types'
 import { apiFetch } from './client'
 
@@ -32,6 +37,8 @@ export type {
   ArticleSearchQuery,
   ArticleSearchRange,
   ArticleSearchResult,
+  CommentItem,
+  CommentTaskResult,
   HotFavorite,
   HotFavoriteListResult,
   HotListResult,
@@ -46,6 +53,10 @@ export type {
   RankQuery,
   RankResult,
   RedFoxSummary,
+  TaskSubmitResult,
+  TranscriptTaskResult,
+  WorkDetail,
+  WorkDetailQuery,
 } from '../../../shared/hotspot/types'
 
 export async function getHotSpotSettings(): Promise<RedFoxSummary> {
@@ -179,5 +190,57 @@ export async function createHotSpotGzhDraft(topicId: string, input?: { styleId?:
   return apiFetch<HotSpotGzhDraftResult>('.hotspot.createGzhDraft', {
     method: 'POST',
     body: JSON.stringify({ topicId, ...(input ?? {}) }),
+  })
+}
+
+/** 单篇正文/详情（每次调用均为真实上游请求，可能收费）。 */
+export async function getWorkDetail(query: WorkDetailQuery): Promise<WorkDetail> {
+  return apiFetch<WorkDetail>('.hotspot.workDetail', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, ...query }),
+  })
+}
+
+/** 提交评论抓取任务（仅小红书，可能收费）。 */
+export async function submitHotCommentTask(input: { noteId: string; dataNum?: number }): Promise<TaskSubmitResult> {
+  return apiFetch<TaskSubmitResult>('.hotspot.commentTask.submit', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, platform: 'xhs', ...input }),
+  })
+}
+
+/** 查询评论任务结果（可能收费；未完成时返回 pending）。 */
+export async function getHotCommentTaskResult(taskId: string): Promise<CommentTaskResult> {
+  return apiFetch<CommentTaskResult>('.hotspot.commentTask.result', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, platform: 'xhs', taskId }),
+  })
+}
+
+/** 提交视频转文字任务（仅小红书，可能收费）。 */
+export async function submitHotTranscriptTask(url: string): Promise<TaskSubmitResult> {
+  return apiFetch<TaskSubmitResult>('.hotspot.transcriptTask.submit', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, platform: 'xhs', url }),
+  })
+}
+
+/** 查询转写任务结果（可能收费；未完成时返回 pending）。 */
+export async function getHotTranscriptTaskResult(taskId: string): Promise<TranscriptTaskResult> {
+  return apiFetch<TranscriptTaskResult>('.hotspot.transcriptTask.result', {
+    method: 'POST',
+    body: JSON.stringify({ confirmPaid: true, platform: 'xhs', taskId }),
+  })
+}
+
+export interface WorkGzhDraftResult {
+  project: { id: string; title: string }
+}
+
+/** 一键转公众号工坊：用拆解正文创建草稿项目（仅本地操作，不收费）。 */
+export async function createWorkGzhDraft(input: { title: string; content: string; url?: string }): Promise<WorkGzhDraftResult> {
+  return apiFetch<WorkGzhDraftResult>('.hotspot.createWorkGzhDraft', {
+    method: 'POST',
+    body: JSON.stringify(input),
   })
 }

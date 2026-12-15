@@ -6,15 +6,18 @@
 import {
   ArrowClockwise,
   ArrowSquareOut,
+  Article,
   BookmarkSimple,
   CaretDown,
   CaretRight,
+  ChatCircle,
   Crosshair,
   DownloadSimple,
   FileCsv,
   FolderOpen,
   Lightbulb,
   MagnifyingGlass,
+  Microphone,
   Newspaper,
   NotePencil,
   Star,
@@ -38,6 +41,7 @@ import {
   type ArticleSearchPlatform,
   type ArticleSearchRange,
   type ArticleSearchResult,
+  type CommentTaskResult,
   type HotFavorite,
   type HotListResult,
   type HotPlatform,
@@ -49,21 +53,29 @@ import {
   type RankQuery,
   type RankResult,
   type SaveInspirationInput,
+  type TranscriptTaskResult,
+  type WorkDetail,
 } from '../../../shared/hotspot/types'
 import {
   addHotFavorite,
   addSavedInspiration,
   createHotSpotGzhDraft,
+  createWorkGzhDraft,
   deleteHotFavorite,
   getAccountWorks,
   getGzhCapabilities,
+  getHotCommentTaskResult,
   getHotRankList,
   getHotSpotList,
+  getHotTranscriptTaskResult,
+  getWorkDetail,
   listHotFavorites,
   refreshHotRank,
   refreshHotSpot,
   searchHotAccounts,
   searchHotArticles,
+  submitHotCommentTask,
+  submitHotTranscriptTask,
   updateHotFavorite,
 } from '../hostClient'
 import { formatLocalTime, type ToastState } from '../primitives'
@@ -220,6 +232,29 @@ export function HotSpotPage({
   const [worksError, setWorksError] = useState('')
   const [worksOffset, setWorksOffset] = useState(0)
 
+  const [breakdown, setBreakdown] = useState<{
+    platform: RankPlatform
+    title: string
+    author: string
+    workId?: string
+    url?: string
+    summary?: string
+    coverUrl?: string
+  } | null>(null)
+  const [breakdownTab, setBreakdownTab] = useState<'content' | 'comments' | 'transcript'>('content')
+  const [breakdownDetail, setBreakdownDetail] = useState<WorkDetail | null>(null)
+  const [breakdownLoading, setBreakdownLoading] = useState(false)
+  const [breakdownError, setBreakdownError] = useState('')
+  const [breakdownConfirm, setBreakdownConfirm] = useState<'' | 'content' | 'commentSubmit' | 'commentResult' | 'transcriptSubmit' | 'transcriptResult'>('')
+  const [commentTaskId, setCommentTaskId] = useState('')
+  const [commentResult, setCommentResult] = useState<CommentTaskResult | null>(null)
+  const [commentBusy, setCommentBusy] = useState(false)
+  const [transcriptTaskId, setTranscriptTaskId] = useState('')
+  const [transcriptUrl, setTranscriptUrl] = useState('')
+  const [transcriptResult, setTranscriptResult] = useState<TranscriptTaskResult | null>(null)
+  const [transcriptBusy, setTranscriptBusy] = useState(false)
+  const [draftingWork, setDraftingWork] = useState(false)
+
   const articleToday = articleDayKey(new Date())
   const articleMinStart = articleDayKey(new Date(Date.now() - 29 * 86400_000))
 
@@ -278,7 +313,7 @@ export function HotSpotPage({
 
   // Escape 关闭抽屉与弹窗。
   useEffect(() => {
-    if (!detail && !settingsOpen && !refreshConfirm && !articleConfirm && !rankConfirm && !accountConfirm && !accountOpen) return
+    if (!detail && !settingsOpen && !refreshConfirm && !articleConfirm && !rankConfirm && !accountConfirm && !accountOpen && !breakdown && !breakdownConfirm) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setDetail(null)
@@ -288,10 +323,12 @@ export function HotSpotPage({
       setRankConfirm(false)
       setAccountConfirm('')
       setAccountOpen(false)
+      setBreakdown(null)
+      setBreakdownConfirm('')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [detail, settingsOpen, refreshConfirm, articleConfirm, rankConfirm, accountConfirm, accountOpen])
+  }, [detail, settingsOpen, refreshConfirm, articleConfirm, rankConfirm, accountConfirm, accountOpen, breakdown, breakdownConfirm])
 
   const doRefresh = async (force: boolean) => {
     setRefreshConfirm(false)
@@ -564,6 +601,139 @@ export function HotSpotPage({
     else if (mode === 'worksMore' && worksAccount) void runWorks(worksAccount, worksOffset + 20, true)
   }
 
+  // ---------- 单篇内容拆解（二期） ----------
+
+  const openBreakdown = (item: {
+    platform: RankPlatform
+    title: string
+    author: string
+    workId?: string
+    url?: string
+    summary?: string
+    coverUrl?: string
+  }) => {
+    setBreakdown(item)
+    setBreakdownTab('content')
+    setBreakdownDetail(null)
+    setBreakdownError('')
+    setBreakdownConfirm('')
+    setCommentTaskId('')
+    setCommentResult(null)
+    setTranscriptTaskId('')
+    setTranscriptUrl(item.url ?? '')
+    setTranscriptResult(null)
+  }
+
+  const runLoadWorkDetail = async () => {
+    if (!breakdown) return
+    setBreakdownLoading(true)
+    setBreakdownError('')
+    try {
+      const res = await getWorkDetail({
+        platform: breakdown.platform,
+        ...(breakdown.url ? { url: breakdown.url } : {}),
+        ...(!breakdown.url && breakdown.workId ? { workId: breakdown.workId } : {}),
+      })
+      setBreakdownDetail(res)
+      onToast(res.content ? `已获取正文（${res.content.length} 字）` : '已获取详情', 'success')
+    } catch (cause) {
+      setBreakdownError(cause instanceof Error ? cause.message : '获取正文失败')
+    } finally {
+      setBreakdownLoading(false)
+    }
+  }
+
+  const runSubmitComments = async () => {
+    if (!breakdown?.workId) return
+    setCommentBusy(true)
+    setBreakdownError('')
+    try {
+      const res = await submitHotCommentTask({ noteId: breakdown.workId, dataNum: 20 })
+      setCommentTaskId(res.taskId)
+      setCommentResult(null)
+      onToast(res.message, 'info')
+    } catch (cause) {
+      setBreakdownError(cause instanceof Error ? cause.message : '提交评论任务失败')
+    } finally {
+      setCommentBusy(false)
+    }
+  }
+
+  const runQueryCommentResult = async () => {
+    if (!commentTaskId) return
+    setCommentBusy(true)
+    setBreakdownError('')
+    try {
+      const res = await getHotCommentTaskResult(commentTaskId)
+      setCommentResult(res)
+      onToast(res.status === 'done' ? `已获取 ${res.items.length} 条评论` : (res.message ?? '任务尚未完成'), res.status === 'done' ? 'success' : 'info')
+    } catch (cause) {
+      setBreakdownError(cause instanceof Error ? cause.message : '查询评论失败')
+    } finally {
+      setCommentBusy(false)
+    }
+  }
+
+  const runSubmitTranscript = async () => {
+    if (!transcriptUrl) return
+    setTranscriptBusy(true)
+    setBreakdownError('')
+    try {
+      const res = await submitHotTranscriptTask(transcriptUrl)
+      setTranscriptTaskId(res.taskId)
+      setTranscriptResult(null)
+      onToast(res.message, 'info')
+    } catch (cause) {
+      setBreakdownError(cause instanceof Error ? cause.message : '提交转写任务失败')
+    } finally {
+      setTranscriptBusy(false)
+    }
+  }
+
+  const runQueryTranscriptResult = async () => {
+    if (!transcriptTaskId) return
+    setTranscriptBusy(true)
+    setBreakdownError('')
+    try {
+      const res = await getHotTranscriptTaskResult(transcriptTaskId)
+      setTranscriptResult(res)
+      onToast(res.status === 'done' ? '已获取视频转写文本' : (res.message ?? '任务尚未完成'), res.status === 'done' ? 'success' : 'info')
+    } catch (cause) {
+      setBreakdownError(cause instanceof Error ? cause.message : '查询转写失败')
+    } finally {
+      setTranscriptBusy(false)
+    }
+  }
+
+  const confirmBreakdownAction = () => {
+    const mode = breakdownConfirm
+    setBreakdownConfirm('')
+    if (mode === 'content') void runLoadWorkDetail()
+    else if (mode === 'commentSubmit') void runSubmitComments()
+    else if (mode === 'commentResult') void runQueryCommentResult()
+    else if (mode === 'transcriptSubmit') void runSubmitTranscript()
+    else if (mode === 'transcriptResult') void runQueryTranscriptResult()
+  }
+
+  const draftWorkToGzh = async () => {
+    if (!breakdownDetail?.content) return
+    setDraftingWork(true)
+    try {
+      const res = await createWorkGzhDraft({
+        title: breakdownDetail.title,
+        content: breakdownDetail.content,
+        ...(breakdownDetail.url ? { url: breakdownDetail.url } : {}),
+      })
+      setBreakdown(null)
+      onToast('已创建公众号创作项目：正文作为改写参考注入，默认不自动生成、不配图、不同步微信，请在工坊内确认大纲', 'success')
+      onOpenGzhProject(res.project.id)
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '创建公众号项目失败', 'warning')
+    } finally {
+      setDraftingWork(false)
+    }
+  }
+
   // ---------- 存为灵感 ----------
 
   const saveInspiration = async (input: SaveInspirationInput, key: string) => {
@@ -763,6 +933,23 @@ export function HotSpotPage({
               <UsersThree aria-hidden="true" size={15} />查作品
             </button>
           )}
+          {(rankMeta.platform === 'gzh' ? Boolean(item.url) : Boolean(item.url || item.id)) && (
+            <button
+              type="button"
+              className="pa-hot__btn"
+              onClick={() => openBreakdown({
+                platform: rankMeta.platform,
+                title: item.title,
+                author: item.author,
+                ...(item.url ? { url: item.url } : {}),
+                ...(rankMeta.platform === 'xhs' ? { workId: item.id } : {}),
+                summary: item.summary,
+                coverUrl: item.coverUrl,
+              })}
+            >
+              <Article aria-hidden="true" size={15} />拆解
+            </button>
+          )}
           <button
             type="button"
             className="pa-hot__btn"
@@ -856,6 +1043,21 @@ export function HotSpotPage({
           {item.summary && <p className="pa-hot__article-summary">{item.summary}</p>}
         </div>
         <div className="pa-hot__actions">
+          <button
+            type="button"
+            className="pa-hot__btn"
+            onClick={() => openBreakdown({
+              platform: accountPlatform,
+              title: item.title,
+              author: worksAccount?.name ?? '',
+              workId: item.id,
+              ...(item.url ? { url: item.url } : {}),
+              summary: item.summary,
+              coverUrl: item.coverUrl,
+            })}
+          >
+            <Article aria-hidden="true" size={15} />拆解
+          </button>
           <button
             type="button"
             className="pa-hot__btn"
@@ -1019,6 +1221,311 @@ export function HotSpotPage({
           </div>
           <div className="pa-hot__drawer-foot">
             <button type="button" className="pa-hot__btn" onClick={() => setAccountOpen(false)}>关闭</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const renderBreakdownContent = () => {
+    if (breakdownLoading) {
+      return <div className="pa-hot__spinner" role="status" aria-live="polite"><span className="pa-hot__spinner-dot" aria-hidden="true" />正在获取正文…</div>
+    }
+    if (breakdownError) {
+      return (
+        <div className="pa-hot__banner" data-tone="danger" role="alert">
+          <WarningCircle aria-hidden="true" size={18} />
+          <span>{breakdownError}</span>
+          <button type="button" className="pa-hot__btn" onClick={() => setBreakdownConfirm('content')}>重试</button>
+        </div>
+      )
+    }
+    if (!breakdownDetail) {
+      return (
+        <div className="pa-hot__empty">
+          <div className="pa-hot__empty-icon"><Article aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>获取正文</h2>
+          <p>
+            {breakdown?.platform === 'gzh'
+              ? '向 RedFox 实时抓取公众号文章全文（按调用计费）。'
+              : '读取小红书笔记详情与正文（按调用计费）。'}
+            结果仅本次展示，不写入本机缓存。
+          </p>
+          <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setBreakdownConfirm('content')}>
+            <Article aria-hidden="true" size={15} />获取正文（可能收费）
+          </button>
+        </div>
+      )
+    }
+    const detail = breakdownDetail
+    const metrics: Array<{ label: string; value: number | undefined }> = [
+      { label: detail.platform === 'gzh' ? '阅读' : '浏览', value: detail.views },
+      { label: '点赞', value: detail.likes },
+      ...(detail.platform === 'xhs' ? [{ label: '收藏', value: detail.collects }] : []),
+      { label: '评论', value: detail.comments },
+      ...(detail.platform === 'xhs' ? [{ label: '分享', value: detail.shares }] : []),
+    ].filter((metric) => metric.value !== undefined)
+    return (
+      <div className="pa-hot__breakdown">
+        <div className="pa-hot__chips">
+          {detail.author && <span className="pa-hot__chip-sm">{detail.author}</span>}
+          {detail.publicTime && <span className="pa-hot__chip-sm">{formatLocalTime(detail.publicTime)}</span>}
+          {metrics.map((metric) => (
+            <span key={metric.label} className="pa-hot__tag">{metric.label} {formatArticleCount(metric.value)}</span>
+          ))}
+        </div>
+        {detail.extra.digest && <p className="pa-hot__article-summary">{detail.extra.digest}</p>}
+        <div className="pa-hot__content-text">{detail.content}</div>
+        <div className="pa-hot__actions" style={{ marginTop: 12 }}>
+          {detail.url && (
+            <button type="button" className="pa-hot__btn" onClick={() => safeOpen(detail.url as string)}>
+              查看原文<ArrowSquareOut aria-hidden="true" size={13} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="pa-hot__btn"
+            disabled={savingInspirationKey === `detail:${detail.platform}`}
+            onClick={() => void saveInspiration({
+              title: detail.title,
+              summary: detail.content.slice(0, 200),
+              author: detail.author,
+              sourceUrl: detail.url,
+              sourcePlatform: detail.platform,
+              sourceLabel: `${RANK_PLATFORM_LABELS[detail.platform]} · 内容拆解`,
+              coverUrl: detail.coverUrl,
+            }, `detail:${detail.platform}`)}
+          >
+            <Lightbulb aria-hidden="true" size={15} />{savingInspirationKey === `detail:${detail.platform}` ? '保存中…' : '存为灵感'}
+          </button>
+          <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => void draftWorkToGzh()} disabled={draftingWork}>
+            <Newspaper aria-hidden="true" size={15} />{draftingWork ? '创建中…' : '一键转公众号工坊'}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const renderBreakdownComments = () => {
+    if (breakdown?.platform !== 'xhs') {
+      return (
+        <div className="pa-hot__empty">
+          <div className="pa-hot__empty-icon"><ChatCircle aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>公众号暂不支持评论抓取</h2>
+          <p>评论抓取能力目前仅小红书提供。</p>
+        </div>
+      )
+    }
+    if (!breakdown.workId) {
+      return (
+        <div className="pa-hot__banner" data-tone="warning" role="status">
+          <WarningCircle aria-hidden="true" size={18} />
+          <span>该条目缺少笔记标识，无法提交评论抓取。</span>
+        </div>
+      )
+    }
+    if (!commentTaskId) {
+      return (
+        <div className="pa-hot__empty">
+          <div className="pa-hot__empty-icon"><ChatCircle aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>评论抓取</h2>
+          <p>提交后上游立即返回任务编号，评论数据约 24 小时后可见，可稍后回到本页面查询结果（按调用计费）。</p>
+          <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setBreakdownConfirm('commentSubmit')} disabled={commentBusy}>
+            <ChatCircle aria-hidden="true" size={15} />{commentBusy ? '提交中…' : '提交评论抓取（可能收费）'}
+          </button>
+        </div>
+      )
+    }
+    return (
+      <div className="pa-hot__breakdown">
+        <div className="pa-hot__chips">
+          <span className="pa-hot__chip-sm">任务编号 {commentTaskId}</span>
+        </div>
+        <div className="pa-hot__actions">
+          <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setBreakdownConfirm('commentResult')} disabled={commentBusy}>
+            <ChatCircle aria-hidden="true" size={15} />{commentBusy ? '查询中…' : '查询结果（可能收费）'}
+          </button>
+        </div>
+        {commentResult?.status === 'pending' && (
+          <div className="pa-hot__banner" data-tone="warning" role="status">
+            <WarningCircle aria-hidden="true" size={18} />
+            <span>{commentResult.message ?? '评论任务尚未完成'}</span>
+          </div>
+        )}
+        {commentResult?.status === 'done' && commentResult.items.length === 0 && (
+          <div className="pa-hot__empty">
+            <div className="pa-hot__empty-icon"><ChatCircle aria-hidden="true" size={27} weight="duotone" /></div>
+            <h2>该笔记暂无评论数据</h2>
+            <p>上游暂未返回评论，可稍后再查询。</p>
+          </div>
+        )}
+        {commentResult?.status === 'done' && commentResult.items.length > 0 && (
+          <ul className="pa-hot__comments">
+            {commentResult.items.map((comment) => (
+              <li key={comment.id} className="pa-hot__comment">
+                <div className="pa-hot__comment-head">
+                  <span className="pa-hot__comment-author">{comment.author}</span>
+                  <span className="pa-hot__chips">
+                    {comment.time && <span className="pa-hot__field-hint">{formatLocalTime(comment.time)}</span>}
+                    {comment.likes !== undefined && <span className="pa-hot__tag">赞 {formatArticleCount(comment.likes)}</span>}
+                  </span>
+                </div>
+                <p className="pa-hot__comment-content">{comment.content}</p>
+                {comment.replies.length > 0 && (
+                  <ul className="pa-hot__comment-replies">
+                    {comment.replies.map((reply) => (
+                      <li key={reply.id}>
+                        <span className="pa-hot__comment-author">{reply.author}</span>
+                        <span className="pa-hot__comment-content">{reply.content}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    )
+  }
+
+  const renderBreakdownTranscript = () => {
+    if (breakdown?.platform !== 'xhs') {
+      return (
+        <div className="pa-hot__empty">
+          <div className="pa-hot__empty-icon"><Microphone aria-hidden="true" size={27} weight="duotone" /></div>
+          <h2>公众号暂不支持视频转文字</h2>
+          <p>视频转文字能力目前仅小红书提供。</p>
+        </div>
+      )
+    }
+    if (!transcriptTaskId) {
+      const needsToken = !/xsec_token=/i.test(transcriptUrl)
+      return (
+        <div className="pa-hot__breakdown">
+          <div className="pa-hot__actions">
+            <label className="pa-hot__field">
+              <span className="pa-hot__field-hint">笔记/视频完整分享链接（榜单链接通常缺少分享参数，请在小红书打开笔记后复制完整链接）</span>
+              <input
+                className="pa-hot__input"
+                type="url"
+                value={transcriptUrl}
+                onChange={(event) => setTranscriptUrl(event.target.value)}
+                placeholder="https://www.xiaohongshu.com/explore/xxx?xsec_token=…"
+                aria-label="笔记分享链接"
+              />
+            </label>
+          </div>
+          {needsToken && (
+            <div className="pa-hot__banner" data-tone="warning" role="status">
+              <WarningCircle aria-hidden="true" size={18} />
+              <span>当前链接缺少分享参数（xsec_token），上游会拒绝该请求；已拦截不扣费，请粘贴完整分享链接。</span>
+            </div>
+          )}
+          <div className="pa-hot__actions" style={{ marginTop: 10 }}>
+            <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setBreakdownConfirm('transcriptSubmit')} disabled={transcriptBusy || needsToken || !transcriptUrl.trim()}>
+              <Microphone aria-hidden="true" size={15} />{transcriptBusy ? '提交中…' : '提交视频转文字（可能收费）'}
+            </button>
+            <span className="pa-hot__field-hint">提交后上游立即返回任务编号，可稍后回到本页面查询结果（按调用计费）</span>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div className="pa-hot__breakdown">
+        <div className="pa-hot__chips">
+          <span className="pa-hot__chip-sm">任务编号 {transcriptTaskId}</span>
+        </div>
+        <div className="pa-hot__actions">
+          <button type="button" className="pa-hot__btn" data-primary="true" onClick={() => setBreakdownConfirm('transcriptResult')} disabled={transcriptBusy}>
+            <Microphone aria-hidden="true" size={15} />{transcriptBusy ? '查询中…' : '查询结果（可能收费）'}
+          </button>
+        </div>
+        {transcriptResult?.status === 'pending' && (
+          <div className="pa-hot__banner" data-tone="warning" role="status">
+            <WarningCircle aria-hidden="true" size={18} />
+            <span>{transcriptResult.message ?? '转写任务尚未完成'}</span>
+          </div>
+        )}
+        {transcriptResult?.status === 'done' && (
+          <div className="pa-hot__breakdown">
+            {transcriptResult.title && <p className="pa-hot__section-title">{transcriptResult.title}</p>}
+            <div className="pa-hot__content-text">{transcriptResult.text}</div>
+            <div className="pa-hot__actions" style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className="pa-hot__btn"
+                disabled={savingInspirationKey === 'transcript'}
+                onClick={() => void saveInspiration({
+                  title: transcriptResult.title || breakdown?.title || '视频转写',
+                  summary: transcriptResult.text.slice(0, 200),
+                  author: breakdown?.author ?? '',
+                  sourceUrl: breakdown?.url,
+                  sourcePlatform: 'xhs',
+                  sourceLabel: '小红书 · 视频转写',
+                }, 'transcript')}
+              >
+                <Lightbulb aria-hidden="true" size={15} />存为灵感
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const renderBreakdownPanel = () => {
+    if (!breakdown) return null
+    const tabs = ([
+      ['content', '正文', Article],
+      ['comments', '评论', ChatCircle],
+      ['transcript', '转写', Microphone],
+    ] as const)
+    return (
+      <div className="pa-hot__drawer" onClick={(event) => { if (event.target === event.currentTarget) setBreakdown(null) }}>
+        <div className="pa-hot__drawer-panel pa-hot__account-panel" role="dialog" aria-modal="true" aria-labelledby="pa-hot-breakdown-title">
+          <div className="pa-hot__drawer-head">
+            <h2 id="pa-hot-breakdown-title">内容拆解</h2>
+            <button type="button" className="pa-hot__btn" data-ghost="true" aria-label="关闭拆解面板" onClick={() => setBreakdown(null)}><X aria-hidden="true" size={16} /></button>
+          </div>
+          <div className="pa-hot__drawer-body">
+            <div className="pa-hot__breakdown-head">
+              <div className="pa-hot__chips">
+                <span className="pa-hot__chip-sm">{RANK_PLATFORM_LABELS[breakdown.platform]}</span>
+                {breakdown.author && <span className="pa-hot__chip-sm">{breakdown.author}</span>}
+              </div>
+              <p className="pa-hot__breakdown-title">{breakdown.title}</p>
+              {breakdown.url && (
+                <button type="button" className="pa-hot__source-link" onClick={() => safeOpen(breakdown.url as string)}>
+                  查看原文<ArrowSquareOut aria-hidden="true" size={13} />
+                </button>
+              )}
+            </div>
+            <div className="pa-subtabs" role="tablist" aria-label="拆解栏目">
+              {tabs.map(([value, label, Icon]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  className="pa-subtabs__item"
+                  aria-selected={breakdownTab === value}
+                  data-active={breakdownTab === value}
+                  onClick={() => { setBreakdownError(''); setBreakdownTab(value) }}
+                >
+                  <Icon aria-hidden="true" size={15} />{label}
+                </button>
+              ))}
+            </div>
+            {breakdownTab !== 'content' && breakdownError && (
+              <div className="pa-hot__banner" data-tone="danger" role="alert">
+                <WarningCircle aria-hidden="true" size={18} />
+                <span>{breakdownError}</span>
+              </div>
+            )}
+            {breakdownTab === 'content' ? renderBreakdownContent() : breakdownTab === 'comments' ? renderBreakdownComments() : renderBreakdownTranscript()}
+          </div>
+          <div className="pa-hot__drawer-foot">
+            <button type="button" className="pa-hot__btn" onClick={() => setBreakdown(null)}>关闭</button>
           </div>
         </div>
       </div>
@@ -1456,6 +1963,7 @@ export function HotSpotPage({
 
       {tab === 'favorites' ? renderFavoritesTab() : tab === 'articles' ? renderArticlesTab() : tab === 'ranks' ? renderRanksTab() : renderListTab()}
       {renderAccountPanel()}
+      {renderBreakdownPanel()}
 
       {settingsOpen && (
         <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false) }}>
@@ -1541,6 +2049,32 @@ export function HotSpotPage({
             <div className="pa-hot__confirm-actions">
               <button type="button" className="pa-hot__btn" onClick={() => setAccountConfirm('')}>取消</button>
               <button type="button" className="pa-hot__btn" data-primary="true" onClick={confirmAccountAction}>
+                确认并继续
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {breakdownConfirm && (
+        <div className="pa-hot__confirm" onClick={(event) => { if (event.target === event.currentTarget) setBreakdownConfirm('') }}>
+          <div className="pa-hot__confirm-panel" role="dialog" aria-modal="true" aria-labelledby="pa-hot-breakdown-confirm-title">
+            <h3 id="pa-hot-breakdown-confirm-title">
+              {breakdownConfirm === 'content' && '确认获取正文'}
+              {breakdownConfirm === 'commentSubmit' && '确认提交评论抓取任务'}
+              {breakdownConfirm === 'commentResult' && '确认查询评论结果'}
+              {breakdownConfirm === 'transcriptSubmit' && '确认提交视频转文字任务'}
+              {breakdownConfirm === 'transcriptResult' && '确认查询转写结果'}
+            </h3>
+            <p>
+              {breakdownConfirm === 'commentSubmit' && '提交后上游立即返回任务编号，评论数据约 24 小时后可见。'}
+              {breakdownConfirm !== 'commentSubmit' && '本次会向 RedFox 发起一次真实请求，'}
+              <strong>可能产生费用</strong>（按调用计费）。
+              相同条件 60 秒内不会重复调用；结果仅本次展示，不写入本机缓存；到达每日预算后当天不再调用。
+            </p>
+            <div className="pa-hot__confirm-actions">
+              <button type="button" className="pa-hot__btn" onClick={() => setBreakdownConfirm('')}>取消</button>
+              <button type="button" className="pa-hot__btn" data-primary="true" onClick={confirmBreakdownAction}>
                 确认并继续
               </button>
             </div>

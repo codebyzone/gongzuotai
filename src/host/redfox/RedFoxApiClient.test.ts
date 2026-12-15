@@ -169,6 +169,16 @@ describe('RedFoxApiClient.postJson', () => {
     expect(String(harness.calls[0])).toBe('https://redfox.hk/story/api/xhs/search/search')
   })
 
+  it('评论结果端点走表单编码（上游丢弃 JSON body 报 1001）', async () => {
+    const harness = fetchMockFor(jsonResponse({ code: 2000, data: { taskId: 'task-9', status: 'waiting' } }))
+    const client = new RedFoxApiClient(harness.fetch)
+    const data = await client.postJson('xhsCommentResult', 'key-1', { taskId: 'task-9' })
+    expect(data).toMatchObject({ taskId: 'task-9', status: 'waiting' })
+    const init = harness.initOf()
+    expect(init?.headers).toMatchObject({ 'Content-Type': 'application/x-www-form-urlencoded' })
+    expect(init?.body).toBe('taskId=task-9')
+  })
+
   it('data 非对象（数组/缺失）视为结构错误', async () => {
     const arrayData = fetchMockFor(jsonResponse({ code: 2000, data: [] }))
     await expect(new RedFoxApiClient(arrayData.fetch).postJson('gzhSearch', 'key-1', {})).rejects.toMatchObject({ code: 'BAD_RESPONSE' })
@@ -181,6 +191,15 @@ describe('RedFoxApiClient.postJson', () => {
     await expect(new RedFoxApiClient(business.fetch).postJson('gzhSearch', 'key-1', {})).rejects.toMatchObject({ code: 'INSUFFICIENT_BALANCE' })
     const http = fetchMockFor(jsonResponse({}, 429))
     await expect(new RedFoxApiClient(http.fetch).postJson('xhsSearch', 'key-1', {})).rejects.toMatchObject({ code: 'RATE_LIMIT' })
+  })
+
+  it('业务错误透传上游说明与业务码，超长说明截断', async () => {
+    const business = fetchMockFor(jsonResponse({ code: 3203, msg: `优质库暂未收录${'很长的说明'.repeat(30)}`, data: {} }))
+    const cause = await new RedFoxApiClient(business.fetch).postJson('xhsWorkDetail', 'key-1', {}).catch((error: unknown) => error) as RedFoxError
+    expect(cause.code).toBe('UPSTREAM')
+    expect(cause.businessCode).toBe(3203)
+    expect(cause.message).toContain('RedFox 业务错误 3203：优质库暂未收录')
+    expect(cause.message.length).toBeLessThanOrEqual(140)
   })
 
   it('日志 kind 使用搜索端点且不含密钥', async () => {

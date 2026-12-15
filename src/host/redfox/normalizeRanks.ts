@@ -27,6 +27,12 @@ function hashKey(input: string): string {
   return createHash('sha256').update(input, 'utf8').digest('hex').slice(0, 24)
 }
 
+/** 从小红书笔记链接中提取笔记 id（/explore/<24 位十六进制>）。 */
+function extractXhsNoteId(url: string): string {
+  const match = /\/explore\/([0-9a-f]{16,32})/i.exec(url)
+  return match ? match[1] : ''
+}
+
 function cleanText(value: unknown, max = MAX_TITLE): string {
   if (typeof value !== 'string') return ''
   return value.normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -244,7 +250,9 @@ export function normalizeXhsNotes(rows: unknown, kind: 'xhs-daily' | 'xhs-weekly
     const row = raw as Record<string, unknown>
     const title = cleanText(row.title) || '无标题'
     const jumpUrl = cleanText(row.photoJumpUrl, 2048)
-    const id = cleanText(row.photoId, 128) || cleanText(row.userId, 128) || hashKey(`xhs:${kind}:${title}:${index}`)
+    // 笔记链接形如 /explore/<noteId>，noteId 是唯一符合下游 opusId 规范的标识
+    // （commentSubmit/transcript 要求 24 位零填充格式）；photoId 为上游内部编号，仅作回退。
+    const id = extractXhsNoteId(jumpUrl) || cleanText(row.photoId, 128) || cleanText(row.userId, 128) || hashKey(`xhs:${kind}:${title}:${index}`)
     const metrics: RankMetric[] = []
     pushMetric(metrics, '粉丝', row.fans, displayNumber)
     pushMetric(metrics, '互动', row.interactiveCount, displayNumber)

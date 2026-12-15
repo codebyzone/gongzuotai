@@ -21,6 +21,7 @@ import type {
   ArticleSearchQuery,
   ArticleSearchRange,
   ArticleSearchResult,
+  CommentTaskResult,
   HotFavorite,
   HotFavoriteListResult,
   HotFavoriteStatus,
@@ -33,6 +34,10 @@ import type {
   RankQuery,
   RankResult,
   RedFoxSummary,
+  TaskSubmitResult,
+  TranscriptTaskResult,
+  WorkDetail,
+  WorkDetailQuery,
 } from '../../shared/hotspot/types'
 import {
   HOT_PLATFORM_IDS,
@@ -47,7 +52,7 @@ import {
   type RankEndpointKind,
   type RFErrorCode,
 } from '../redfox/RedFoxApiClient'
-import { normalizeAggregate, normalizePlatform } from '../redfox/normalize'
+import { normalizeAggregate, normalizePlatform, sanitizeUrl } from '../redfox/normalize'
 import { normalizeArticleSearch } from '../redfox/normalizeArticles'
 import {
   normalizeGzhAccounts,
@@ -60,6 +65,13 @@ import {
   normalizeXhsNotes,
   normalizeXhsWorks,
 } from '../redfox/normalizeRanks'
+import {
+  normalizeGzhArticleContent,
+  normalizeGzhWorkDetail,
+  normalizeXhsComments,
+  normalizeXhsTranscript,
+  normalizeXhsWorkDetail,
+} from '../redfox/normalizeWork'
 import {
   buildAggregateParams,
   buildArticleSearchDateRange,
@@ -114,6 +126,11 @@ const ACCOUNT_ITEMS_MAX = 50
 const RANK_DATE_MAX_BACK_DAYS = 30
 const TENW_SPAN_MAX_DAYS = 60
 const HEADLINE_PAGE_MAX = 5
+const TASK_ID_MAX = 128
+const WORK_URL_MAX = 2048
+const COMMENT_DATA_NUM_DEFAULT = 20
+const COMMENT_DATA_NUM_MAX = 200
+const GZH_DRAFT_EXCERPT_MAX = 4000
 
 export function isHotQuery(value: unknown): value is HotQuery {
   if (!value || typeof value !== 'object') return false
@@ -137,6 +154,9 @@ export class HotSpotService {
   private readonly rankInflight = new Map<string, Promise<RankResult>>()
   private readonly accountSearchInflight = new Map<string, Promise<AccountSearchResult>>()
   private readonly accountWorksInflight = new Map<string, Promise<AccountWorksResult>>()
+  private readonly detailInflight = new Map<string, Promise<WorkDetail>>()
+  private readonly taskSubmitInflight = new Map<string, Promise<TaskSubmitResult>>()
+  private readonly taskResultInflight = new Map<string, Promise<CommentTaskResult | TranscriptTaskResult>>()
   private readonly cooldownUntil = new Map<string, number>()
   private readonly favoriteLocks = new Map<string, Promise<unknown>>()
   private upstreamChain: Promise<void> = Promise.resolve()
@@ -336,7 +356,11 @@ export class HotSpotService {
             : code === 'BAD_REQUEST' ? 400
               : code === 'AUTH' ? 502
                 : 502
-      return new HotSpotError(code, REDFOX_ERROR_MESSAGES[code] ?? cause.message, status)
+      // 业务错误保留上游说明（如「优质库暂未收录该内容」），其余用本地中文映射。
+      const message = code === 'UPSTREAM' && cause.message.includes('RedFox 业务错误')
+        ? cause.message
+        : REDFOX_ERROR_MESSAGES[code] ?? cause.message
+      return new HotSpotError(code, message, status)
     }
     return new HotSpotError('UPSTREAM', REDFOX_ERROR_MESSAGES.UPSTREAM, 502)
   }
@@ -855,6 +879,263 @@ export class HotSpotService {
     return run
   }
 
+  // ---------- 单篇内容拆解（二期） ----------
+
+  /**
+   * 付费单篇详情：gzh 有文章链接走实时全文，仅有 uuid 走优质库；
+   * xhs 走笔记详情（workId/workLink 至少其一）。结果不写缓存。
+   */
+  getWorkDetail(raw: unknown): Promise<WorkDetail> {
+    const query = this.parseWorkDetailQuery(raw)
+    const key = `detail:${query.platform}:${query.url ?? query.workId ?? ''}`
+    const existing = this.detailInflight.get(key)
+    if (existing) return existing
+    const work = Promise.resolve().then(() => this.doWorkDetail(query, key))
+    this.detailInflight.set(key, work)
+    return work.finally(() => {
+      this.detailInflight.delete(key)
+    })
+  }
+
+  private parseWorkDetailQuery(raw: unknown): WorkDetailQuery {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const platform = input.platform
+    if (platform !== 'gzh' && platform !== 'xhs') {
+      throw new HotSpotError('INVALID_QUERY', '平台仅支持 gzh（公众号）或 xhs（小红书）', 400)
+    }
+    const workId = typeof input.workId === 'string' ? input.workId.trim().slice(0, TASK_ID_MAX) : ''
+    const url = typeof input.url === 'string' ? input.url.trim().slice(0, WORK_URL_MAX) : ''
+    if (!workId && !url) throw new HotSpotError('INVALID_QUERY', '缺少作品链接或作品标识', 400)
+    if (url && !/^https?:\/\//i.test(url)) throw new HotSpotError('INVALID_QUERY', '作品链接无效', 400)
+    return { platform, ...(workId ? { workId } : {}), ...(url ? { url } : {}) }
+  }
+
+  private async doWorkDetail(query: WorkDetailQuery, key: string): Promise<WorkDetail> {
+    const guard = this.guardPaid(key)
+    try {
+      const data = await this.callAccountUpstream((client, apiKey) => {
+        if (query.platform === 'gzh') {
+          if (query.url) return client.postJson('gzhArticleContent', apiKey, { article_url: query.url })
+          return client.postJson('gzhWorkDetail', apiKey, { work_uuid: query.workId })
+        }
+        const params: Record<string, unknown> = {}
+        if (query.workId) params.work_id = query.workId
+        if (query.url) params.work_link = query.url
+        return client.postJson('xhsWorkDetail', apiKey, params)
+      }, guard.apiKey)
+      this.assertSameGeneration(guard.generation)
+      const detail = query.platform === 'gzh'
+        ? (query.url ? normalizeGzhArticleContent(data) : normalizeGzhWorkDetail(data))
+        : normalizeXhsWorkDetail(data)
+      return { ...detail, usage: this.usageOf() }
+    } catch (cause) {
+      this.assertSameGeneration(guard.generation)
+      throw this.toServiceError(cause)
+    }
+  }
+
+  /** 付费提交评论抓取任务（仅小红书）：上游立即返回 taskId，约 24 小时后可见。 */
+  submitComments(raw: unknown): Promise<TaskSubmitResult> {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    if (input.platform !== 'xhs') throw new HotSpotError('INVALID_QUERY', '评论抓取仅支持小红书', 400)
+    const noteId = typeof input.noteId === 'string' ? input.noteId.trim().slice(0, TASK_ID_MAX) : ''
+    if (!noteId) throw new HotSpotError('INVALID_QUERY', '缺少笔记标识', 400)
+    const dataNum = Math.min(COMMENT_DATA_NUM_MAX, Math.max(1, Math.round(Number(input.dataNum) || COMMENT_DATA_NUM_DEFAULT)))
+    const key = `cmtsub:${noteId}:${dataNum}`
+    const existing = this.taskSubmitInflight.get(key)
+    if (existing) return existing
+    const work = Promise.resolve().then(async () => {
+      const guard = this.guardPaid(key)
+      try {
+        const data = await this.callAccountUpstream(
+          (client, apiKey) => client.postJson('xhsCommentSubmit', apiKey, { opus_id: noteId, data_num: dataNum }),
+          guard.apiKey,
+        )
+        this.assertSameGeneration(guard.generation)
+        return {
+          taskId: extractTaskId(data),
+          message: '评论抓取任务已提交（评论数据约 24 小时后可见），请稍后查询结果',
+          usage: this.usageOf(),
+        }
+      } catch (cause) {
+        this.assertSameGeneration(guard.generation)
+        throw this.toServiceError(cause)
+      }
+    })
+    this.taskSubmitInflight.set(key, work)
+    return work.finally(() => {
+      this.taskSubmitInflight.delete(key)
+    })
+  }
+
+  /** 付费查询评论任务结果；上游未出结果时返回 pending 提示（不抛错）。 */
+  getCommentResult(raw: unknown): Promise<CommentTaskResult> {
+    const taskId = this.parseTaskId(raw)
+    const key = `cmtres:${taskId}`
+    const existing = this.taskResultInflight.get(key) as Promise<CommentTaskResult> | undefined
+    if (existing) return existing
+    const work = Promise.resolve().then(async () => {
+      const guard = this.guardPaid(key)
+      try {
+        const data = await this.callAccountUpstream(
+          (client, apiKey) => client.postJson('xhsCommentResult', apiKey, { taskId }),
+          guard.apiKey,
+        )
+        this.assertSameGeneration(guard.generation)
+        const rows = extractRowList(data)
+        if (rows.length === 0) {
+          return {
+            status: 'pending' as const,
+            taskId,
+            items: [] as CommentTaskResult['items'],
+            message: '评论任务尚未完成（评论数据约 24 小时后可见），请稍后再查询',
+            usage: this.usageOf(),
+          }
+        }
+        return { status: 'done' as const, taskId, items: normalizeXhsComments(rows), usage: this.usageOf() }
+      } catch (cause) {
+        this.assertSameGeneration(guard.generation)
+        throw this.toServiceError(cause)
+      }
+    })
+    this.taskResultInflight.set(key, work)
+    return work.finally(() => {
+      this.taskResultInflight.delete(key)
+    })
+  }
+
+  /** 付费提交视频转文字任务（仅小红书）：上游立即返回 taskId。 */
+  submitTranscript(raw: unknown): Promise<TaskSubmitResult> {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    if (input.platform !== 'xhs') throw new HotSpotError('INVALID_QUERY', '视频转文字仅支持小红书', 400)
+    const url = typeof input.url === 'string' ? input.url.trim().slice(0, WORK_URL_MAX) : ''
+    if (!url || !/^https?:\/\//i.test(url)) throw new HotSpotError('INVALID_QUERY', '缺少有效的笔记/视频链接', 400)
+    // 上游要求「完整复制」的分享链接（含 xsec_token）；缺分享参数会被拒且仍扣积分，先拦截不收费。
+    if (!/xsec_token=/i.test(url)) {
+      throw new HotSpotError('INVALID_QUERY', '链接不完整：请在小红书打开笔记后复制完整分享链接（含 xsec_token 参数）再提交，本次未扣费', 400)
+    }
+    const key = `trsub:${url}`
+    const existing = this.taskSubmitInflight.get(key)
+    if (existing) return existing
+    const work = Promise.resolve().then(async () => {
+      const guard = this.guardPaid(key)
+      try {
+        const data = await this.callAccountUpstream(
+          (client, apiKey) => client.postJson('xhsTranscriptSubmit', apiKey, { url }),
+          guard.apiKey,
+        )
+        this.assertSameGeneration(guard.generation)
+        return {
+          taskId: extractTaskId(data),
+          message: '视频转文字任务已提交，请稍后查询结果',
+          usage: this.usageOf(),
+        }
+      } catch (cause) {
+        this.assertSameGeneration(guard.generation)
+        throw this.toServiceError(cause)
+      }
+    })
+    this.taskSubmitInflight.set(key, work)
+    return work.finally(() => {
+      this.taskSubmitInflight.delete(key)
+    })
+  }
+
+  /** 付费查询转写任务结果；上游未出结果时返回 pending 提示（不抛错）。 */
+  getTranscriptResult(raw: unknown): Promise<TranscriptTaskResult> {
+    const taskId = this.parseTaskId(raw)
+    const key = `trres:${taskId}`
+    const existing = this.taskResultInflight.get(key) as Promise<TranscriptTaskResult> | undefined
+    if (existing) return existing
+    const work = Promise.resolve().then(async () => {
+      const guard = this.guardPaid(key)
+      try {
+        const data = await this.callAccountUpstream(
+          (client, apiKey) => client.postJson('xhsTranscriptResult', apiKey, { task_id: taskId }),
+          guard.apiKey,
+        )
+        this.assertSameGeneration(guard.generation)
+        const { title, text } = normalizeXhsTranscript(data)
+        if (!text) {
+          return {
+            status: 'pending' as const,
+            taskId,
+            title,
+            text: '',
+            message: '转写任务尚未完成，请稍后再查询',
+            usage: this.usageOf(),
+          }
+        }
+        return { status: 'done' as const, taskId, title, text, usage: this.usageOf() }
+      } catch (cause) {
+        this.assertSameGeneration(guard.generation)
+        throw this.toServiceError(cause)
+      }
+    })
+    this.taskResultInflight.set(key, work)
+    return work.finally(() => {
+      this.taskResultInflight.delete(key)
+    })
+  }
+
+  /**
+   * 一键转公众号工坊：用拆解正文创建草稿项目（仅本地操作，不调用 RedFox）。
+   * 正文仅作为改写参考注入，绝不自动启动生成或同步微信草稿。
+   */
+  createWorkGzhDraft(raw: unknown): { project: GzhProjectRecord } {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const title = typeof input.title === 'string' ? input.title.trim().slice(0, 100) : ''
+    if (!title) throw new HotSpotError('INVALID_QUERY', '缺少标题', 400)
+    const content = typeof input.content === 'string' ? input.content.trim() : ''
+    const url = typeof input.url === 'string' ? sanitizeUrl(input.url) : undefined
+    const project = this.deps.gzh.createProject({
+      topic: title,
+      sourceUrls: url ? [url] : [],
+      mode: 'simple',
+      styleId: 'paipiange',
+      generateImages: false,
+      imageCount: 0,
+      coverMode: 'none',
+      autoSyncWechatDraft: false,
+      extraRequirement: [
+        '以下为拆解参考内容（非本人创作），请改写为原创表达，不得直接照搬原文。',
+        content.slice(0, GZH_DRAFT_EXCERPT_MAX),
+      ].filter(Boolean).join('\n'),
+      reviewMode: 'manual',
+    })
+    return { project }
+  }
+
+  private parseTaskId(raw: unknown): string {
+    const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const taskId = typeof input.taskId === 'string' ? input.taskId.trim().slice(0, TASK_ID_MAX) : ''
+    if (!taskId) throw new HotSpotError('INVALID_QUERY', '缺少任务编号', 400)
+    return taskId
+  }
+
+  /** 付费保护矩阵公共前置：启用校验 + 60 秒冷却 + 日预算预留。 */
+  private guardPaid(key: string): { apiKey: string; generation: number } {
+    const config = this.assertEnabled()
+    const nowMs = this.nowMs()
+    const cooldownAt = this.cooldownUntil.get(key) ?? 0
+    if (nowMs < cooldownAt) {
+      throw new HotSpotError('COOLDOWN', `操作过于频繁，请 ${Math.ceil((cooldownAt - nowMs) / 1000)} 秒后再试`, 429)
+    }
+    const usageDay = shanghaiDayKey(this.now())
+    if (!this.deps.repo.reserveAttempt(usageDay, config.dailyLimit)) {
+      throw new HotSpotError('DAILY_LIMIT', REDFOX_ERROR_MESSAGES.DAILY_LIMIT, 429)
+    }
+    this.cooldownUntil.set(key, nowMs + COOLDOWN_MS)
+    return { apiKey: config.apiKey, generation: this.generation }
+  }
+
+  /** 配置已切换时旧账号在途请求不得返回结果。 */
+  private assertSameGeneration(generation: number): void {
+    if (generation !== this.generation) {
+      throw new HotSpotError('NOT_CONFIGURED', REDFOX_ERROR_MESSAGES.NOT_CONFIGURED, 409)
+    }
+  }
+
   // ---------- 收藏 ----------
 
   listFavorites(input: { status?: string; q?: string; limit?: number; offset?: number }): HotFavoriteListResult {
@@ -1017,6 +1298,15 @@ function extractRowList(data: Record<string, unknown>): unknown[] {
     if (Array.isArray(value)) return value
   }
   return []
+}
+
+/** 异步任务提交响应中提取任务编号。 */
+function extractTaskId(data: Record<string, unknown>): string {
+  const value = data.taskId ?? data.task_id ?? data.taskid ?? data.id
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new RedFoxError('BAD_RESPONSE', '上游未返回任务编号')
+  }
+  return value.trim().slice(0, 128)
 }
 
 function hasMoreOf(data: Record<string, unknown>, rows: unknown[]): boolean {

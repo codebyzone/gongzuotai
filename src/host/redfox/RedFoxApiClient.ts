@@ -32,7 +32,7 @@ export const RANK_PATHS = {
 
 export type RankEndpointKind = keyof typeof RANK_PATHS
 
-/** 搜索/账号类端点：POST JSON，data 必须是对象。 */
+/** 搜索/账号/单篇拆解类端点：POST JSON，data 必须是对象。 */
 const JSON_PATHS = {
   gzhSearch: '/story/api/gzh/search/hotArticleNew',
   xhsSearch: '/story/api/xhs/search/search',
@@ -40,15 +40,25 @@ const JSON_PATHS = {
   gzhUserWorks: '/story/api/gzhData/queryWorkList',
   xhsSearchUsers: '/story/api/xhsUser/searchUser',
   xhsUserWorks: '/story/api/xhsUser/queryWorkList',
+  gzhWorkDetail: '/story/api/gzhData/queryWork',
+  gzhArticleContent: '/story/api/gzh/ability/temp/article/content',
+  xhsWorkDetail: '/story/api/xhsUser/queryWorkDetail',
+  xhsCommentSubmit: '/story/api/xhs/commentSubmit',
+  xhsCommentResult: '/story/api/xhs/commentResult',
+  xhsTranscriptSubmit: '/story/api/parseWork/audioTextExtract/submit/xhs',
+  xhsTranscriptResult: '/story/api/parseWork/audioTextExtract/result/xhs',
 } as const
 
 export type JsonEndpointKind = keyof typeof JSON_PATHS
+
+/** 上游只解析表单编码（JSON body 会被丢弃并报 1001 缺参）的端点。 */
+const FORM_ENDPOINTS = new Set<JsonEndpointKind>(['xhsCommentResult'])
 
 export type RFErrorCode = 'AUTH' | 'FORBIDDEN' | 'INSUFFICIENT_BALANCE' | 'RATE_LIMIT'
   | 'BAD_REQUEST' | 'UPSTREAM' | 'TIMEOUT' | 'NETWORK' | 'BAD_RESPONSE'
 
 export class RedFoxError extends Error {
-  constructor(public code: RFErrorCode, message: string) {
+  constructor(public code: RFErrorCode, message: string, public businessCode?: number) {
     super(message)
     this.name = 'RedFoxError'
   }
@@ -65,6 +75,18 @@ export function classify(code: number): RFErrorCode {
 
 export const REDFOX_TIMEOUT_MS = 15_000
 export const REDFOX_MAX_BODY_BYTES = 2 * 1024 * 1024
+
+/** 部分端点上游耗时远超默认值（公众号实时全文实测 30-40s），单独放宽。 */
+const KIND_TIMEOUT_MS: Partial<Record<RedFoxRequestKind, number>> = {
+  gzhArticleContent: 75_000,
+}
+
+/** 业务错误带上上游说明（截断），便于界面给出可操作提示。 */
+function businessErrorMessage(raw: { code?: number; msg?: string; message?: string }): string {
+  const upstream = (raw.msg ?? raw.message ?? '').trim()
+  const label = raw.code === undefined ? '未知' : String(raw.code)
+  return upstream ? `RedFox 业务错误 ${label}：${upstream.slice(0, 120)}` : `RedFox 业务错误 ${label}`
+}
 
 interface RFEnvelope<T> {
   code: number
@@ -135,6 +157,10 @@ export class RedFoxApiClient {
     private readonly timeoutMs: number = REDFOX_TIMEOUT_MS,
   ) {}
 
+  private timeoutFor(kind: RedFoxRequestKind): number {
+    return KIND_TIMEOUT_MS[kind] ?? this.timeoutMs
+  }
+
   async request(kind: keyof typeof PATHS, apiKey: string, params: Record<string, string>): Promise<unknown[]> {
     const started = Date.now()
     const url = new URL(PATHS[kind], BASE)
@@ -142,7 +168,7 @@ export class RedFoxApiClient {
       for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
     }
     const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs)
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutFor(kind))
     try {
       const res = await this.fetcher(url, {
         method: kind === 'aggregate' ? 'POST' : 'GET',
@@ -163,7 +189,7 @@ export class RedFoxApiClient {
         throw new RedFoxError('BAD_RESPONSE', 'RedFox 返回非 JSON 数据')
       }) as Partial<RFEnvelope<unknown>> | null
       if (!raw || typeof raw.code !== 'number') throw new RedFoxError('BAD_RESPONSE', '响应结构错误')
-      if (raw.code !== 2000) throw new RedFoxError(classify(raw.code), `RedFox 业务错误 ${raw.code}`)
+      if (raw.code !== 2000) throw new RedFoxError(classify(raw.code), businessErrorMessage(raw), raw.code)
       if (!Array.isArray(raw.data)) throw new RedFoxError('BAD_RESPONSE', '热点列表结构错误')
       this.log({ kind, elapsedMs: Date.now() - started, outcome: 'ok' })
       return raw.data
@@ -207,11 +233,12 @@ export class RedFoxApiClient {
       }))
   }
 
-  /** 搜索/账号类 POST 接口：请求体与响应 data 均为对象。 */
+  /** 搜索/账号/任务类 POST 接口：请求体与响应 data 均为对象；少数端点走表单编码。 */
   async postJson(kind: JsonEndpointKind, apiKey: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     const started = Date.now()
     const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs)
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutFor(kind))
+    const isForm = FORM_ENDPOINTS.has(kind)
     try {
       const res = await this.fetcher(new URL(JSON_PATHS[kind], BASE), {
         method: 'POST',
@@ -219,9 +246,11 @@ export class RedFoxApiClient {
           'X-API-Key': apiKey,
           REDFOX_API_KEY: apiKey,
           Accept: 'application/json',
-          'Content-Type': 'application/json',
+          'Content-Type': isForm ? 'application/x-www-form-urlencoded' : 'application/json',
         },
-        body: JSON.stringify(params),
+        body: isForm
+          ? new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)])).toString()
+          : JSON.stringify(params),
         signal: ctrl.signal,
         redirect: 'error',
       })
@@ -233,7 +262,7 @@ export class RedFoxApiClient {
         throw new RedFoxError('BAD_RESPONSE', 'RedFox 返回非 JSON 数据')
       }) as Partial<RFEnvelope<unknown>> | null
       if (!raw || typeof raw.code !== 'number') throw new RedFoxError('BAD_RESPONSE', '响应结构错误')
-      if (raw.code !== 2000) throw new RedFoxError(classify(raw.code), `RedFox 业务错误 ${raw.code}`)
+      if (raw.code !== 2000) throw new RedFoxError(classify(raw.code), businessErrorMessage(raw), raw.code)
       if (!raw.data || typeof raw.data !== 'object' || Array.isArray(raw.data)) {
         throw new RedFoxError('BAD_RESPONSE', '搜索结果结构错误')
       }
@@ -254,7 +283,7 @@ export class RedFoxApiClient {
   ): Promise<unknown[]> {
     const started = Date.now()
     const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs)
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutFor(kind))
     try {
       const res = await invoke(new URL(RANK_PATHS[kind].path, BASE), ctrl)
       if (!res.ok) {
@@ -265,7 +294,7 @@ export class RedFoxApiClient {
         throw new RedFoxError('BAD_RESPONSE', 'RedFox 返回非 JSON 数据')
       }) as Partial<RFEnvelope<unknown>> | null
       if (!raw || typeof raw.code !== 'number') throw new RedFoxError('BAD_RESPONSE', '响应结构错误')
-      if (raw.code !== 2000) throw new RedFoxError(classify(raw.code), `RedFox 业务错误 ${raw.code}`)
+      if (raw.code !== 2000) throw new RedFoxError(classify(raw.code), businessErrorMessage(raw), raw.code)
       const rows = extractRows(raw.data)
       this.log({ kind, elapsedMs: Date.now() - started, outcome: 'ok' })
       return rows

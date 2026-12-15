@@ -424,3 +424,69 @@ export interface SaveInspirationInput {
   sourceLabel?: string
   coverUrl?: string
 }
+
+// ---------------------------------------------------------------------------
+// 单篇内容拆解（二期）
+// ---------------------------------------------------------------------------
+
+export interface WorkDetailQuery {
+  platform: RankPlatform
+  /** gzh=作品 uuid；xhs=笔记 id（与 url 至少传一个）。 */
+  workId?: string
+  /** gzh=文章链接（mp.weixin.qq.com）；xhs=笔记链接。 */
+  url?: string
+}
+
+export interface WorkDetail {
+  platform: RankPlatform
+  title: string
+  author: string
+  url?: string
+  /** 正文纯文本（公众号实时全文 / 小红书笔记正文）。 */
+  content: string
+  coverUrl?: string
+  publicTime?: string
+  views?: number
+  likes?: number
+  collects?: number
+  comments?: number
+  shares?: number
+  /** 上游返回但未单独映射的展示字段。 */
+  extra: Record<string, string>
+  usage: { attemptedToday: number; dailyLimit: number }
+}
+
+/** 异步任务提交结果（评论/视频转文字，上游只返回 taskId）。 */
+export interface TaskSubmitResult {
+  taskId: string
+  message: string
+  usage: { attemptedToday: number; dailyLimit: number }
+}
+
+export interface CommentItem {
+  id: string
+  author: string
+  avatar?: string
+  content: string
+  time?: string
+  likes?: number
+  replies: CommentItem[]
+}
+
+export interface CommentTaskResult {
+  status: 'pending' | 'done'
+  taskId: string
+  items: CommentItem[]
+  /** pending 时的提示（如「评论数据约 24 小时后可见」）。 */
+  message?: string
+  usage: { attemptedToday: number; dailyLimit: number }
+}
+
+export interface TranscriptTaskResult {
+  status: 'pending' | 'done'
+  taskId: string
+  title?: string
+  text: string
+  message?: string
+  usage: { attemptedToday: number; dailyLimit: number }
+}

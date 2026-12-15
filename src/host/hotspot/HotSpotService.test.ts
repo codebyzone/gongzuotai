@@ -752,3 +752,145 @@ describe('HotSpotService 账号搜索与作品', () => {
     h.close()
   })
 })
+
+describe('HotSpotService 单篇内容拆解', () => {
+  it('gzh 有链接走实时全文、仅 uuid 走优质库', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    h.deferPostNext(() => Promise.resolve({ articleTitle: '标题甲', articleContent: '正文甲', readCount: 123 }))
+    const byUrl = await h.service.getWorkDetail({ platform: 'gzh', url: 'https://mp.weixin.qq.com/s/abc' })
+    expect(byUrl).toMatchObject({ platform: 'gzh', title: '标题甲', content: '正文甲', views: 123 })
+    expect(h.postCalls[0]).toEqual({ kind: 'gzhArticleContent', params: { article_url: 'https://mp.weixin.qq.com/s/abc' } })
+
+    h.advance(61_000)
+    h.deferPostNext(() => Promise.resolve({ title: '标题乙', author: '公众号乙', content: '正文乙' }))
+    const byUuid = await h.service.getWorkDetail({ platform: 'gzh', workId: 'uuid-1' })
+    expect(byUuid.author).toBe('公众号乙')
+    expect(h.postCalls[1]).toEqual({ kind: 'gzhWorkDetail', params: { work_uuid: 'uuid-1' } })
+    h.close()
+  })
+
+  it('xhs 详情同时传 work_id 与 work_link', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    h.deferPostNext(() => Promise.resolve({ noteTitle: '笔记甲', desc: '正文', viewCount: 99 }))
+    const detail = await h.service.getWorkDetail({ platform: 'xhs', workId: 'n1', url: 'https://www.xiaohongshu.com/explore/n1' })
+    expect(detail.views).toBe(99)
+    expect(h.postCalls[0]).toEqual({
+      kind: 'xhsWorkDetail',
+      params: { work_id: 'n1', work_link: 'https://www.xiaohongshu.com/explore/n1' },
+    })
+    h.close()
+  })
+
+  it('详情查询参数校验且不计费', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    expect(() => h.service.getWorkDetail({ platform: 'weibo', workId: 'x' }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_QUERY', status: 400 }))
+    expect(() => h.service.getWorkDetail({ platform: 'gzh' }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_QUERY', status: 400 }))
+    expect(() => h.service.getWorkDetail({ platform: 'xhs', url: 'javascript:alert(1)' }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_QUERY', status: 400 }))
+    expect(h.postJson).not.toHaveBeenCalled()
+    h.close()
+  })
+
+  it('评论任务提交提取 taskId；结果无数据映射 pending、有数据归一化', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    h.deferPostNext(() => Promise.resolve({ task_id: 'task-9' }))
+    const submitted = await h.service.submitComments({ platform: 'xhs', noteId: 'n1', dataNum: 20 })
+    expect(submitted.taskId).toBe('task-9')
+    expect(submitted.message).toContain('24 小时')
+    expect(h.postCalls[0]).toEqual({ kind: 'xhsCommentSubmit', params: { opus_id: 'n1', data_num: 20 } })
+
+    h.advance(61_000)
+    h.deferPostNext(() => Promise.resolve({ status: 1 }))
+    const pending = await h.service.getCommentResult({ platform: 'xhs', taskId: 'task-9' })
+    expect(pending.status).toBe('pending')
+    expect(pending.items).toHaveLength(0)
+    expect(pending.message).toContain('尚未完成')
+
+    h.advance(61_000)
+    h.deferPostNext(() => Promise.resolve({ list: [{ id: 'c1', userName: '甲', content: '评论', likeCount: 3 }] }))
+    const done = await h.service.getCommentResult({ platform: 'xhs', taskId: 'task-9' })
+    expect(done.status).toBe('done')
+    expect(done.items[0]).toMatchObject({ author: '甲', content: '评论', likes: 3 })
+    expect(h.postCalls[2]).toEqual({ kind: 'xhsCommentResult', params: { taskId: 'task-9' } })
+    h.close()
+  })
+
+  it('评论仅支持 xhs 且必须带笔记标识', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    expect(() => h.service.submitComments({ platform: 'gzh', noteId: 'n1' }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_QUERY', status: 400 }))
+    expect(() => h.service.submitComments({ platform: 'xhs', noteId: '' }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_QUERY', status: 400 }))
+    expect(h.postJson).not.toHaveBeenCalled()
+    h.close()
+  })
+
+  it('视频转文字提交与结果（pending/done）', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    h.deferPostNext(() => Promise.resolve({ taskId: 'tr-1' }))
+    const submitted = await h.service.submitTranscript({ platform: 'xhs', url: 'https://www.xiaohongshu.com/explore/v1?xsec_token=token-1&xsec_source=pc_feed' })
+    expect(submitted.taskId).toBe('tr-1')
+    expect(h.postCalls[0]).toEqual({ kind: 'xhsTranscriptSubmit', params: { url: 'https://www.xiaohongshu.com/explore/v1?xsec_token=token-1&xsec_source=pc_feed' } })
+
+    h.advance(61_000)
+    h.deferPostNext(() => Promise.resolve({ code: 2000 }))
+    const pending = await h.service.getTranscriptResult({ platform: 'xhs', taskId: 'tr-1' })
+    expect(pending.status).toBe('pending')
+    expect(pending.text).toBe('')
+
+    h.advance(61_000)
+    h.deferPostNext(() => Promise.resolve({ title: '视频标题', transcript: '转写正文' }))
+    const done = await h.service.getTranscriptResult({ platform: 'xhs', taskId: 'tr-1' })
+    expect(done.status).toBe('done')
+    expect(done.text).toBe('转写正文')
+    expect(done.title).toBe('视频标题')
+    expect(h.postCalls[2]).toEqual({ kind: 'xhsTranscriptResult', params: { task_id: 'tr-1' } })
+    h.close()
+  })
+
+  it('转写提交拒绝缺少 xsec_token 的链接且不调用上游', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    expect(() => h.service.submitTranscript({ platform: 'xhs', url: 'https://www.xiaohongshu.com/explore/v1' }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_QUERY', status: 400 }))
+    expect(h.postJson).not.toHaveBeenCalled()
+    h.close()
+  })
+
+  it('拆解类调用共享日预算与冷却，任务结果查询缺 taskId 被拒绝', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1', dailyLimit: 1 })
+    h.deferPostNext(() => Promise.resolve({ articleTitle: 't', articleContent: 'c' }))
+    await h.service.getWorkDetail({ platform: 'gzh', url: 'https://mp.weixin.qq.com/s/abc' })
+    await expect(h.service.submitComments({ platform: 'xhs', noteId: 'n1' }))
+      .rejects.toMatchObject({ code: 'DAILY_LIMIT', status: 429 })
+    expect(() => h.service.getCommentResult({ platform: 'xhs', taskId: '' }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_QUERY', status: 400 }))
+    h.close()
+  })
+
+  it('一键转公众号工坊：安全默认参数与改写参考注入', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    const { project } = h.service.createWorkGzhDraft({
+      title: '拆解标题',
+      content: '原文内容'.repeat(100),
+      url: 'javascript:alert(1)',
+    })
+    expect(project.id).toBe('project-1')
+    expect(h.gzhCreate).toHaveBeenCalledTimes(1)
+    const input = h.gzhCreate.mock.calls[0][0] as Record<string, unknown>
+    expect(input.topic).toBe('拆解标题')
+    expect(input.sourceUrls).toEqual([])
+    expect(input).toMatchObject({ styleId: 'paipiange', generateImages: false, autoSyncWechatDraft: false, reviewMode: 'manual' })
+    expect(String(input.extraRequirement)).toContain('不得直接照搬原文')
+    expect(String(input.extraRequirement).length).toBeLessThanOrEqual(46 + 4000)
+    h.close()
+  })
+
+  it('一键转公众号工坊缺标题被拒绝', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    expect(() => h.service.createWorkGzhDraft({ title: '  ' })).toThrowError(expect.objectContaining({ code: 'INVALID_QUERY' }))
+    expect(h.gzhCreate).not.toHaveBeenCalled()
+    h.close()
+  })
+})

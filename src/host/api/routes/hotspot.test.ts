@@ -17,6 +17,12 @@ function routeFixture() {
     refreshRank: vi.fn(() => Promise.resolve({ kind: 'gzh-headline', label: '头条增长', items: [], total: null, cacheState: 'fresh', fetchedAt: '2026-12-14T00:00:00.000Z', expiresAt: null, needsFetch: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
     searchAccounts: vi.fn(() => Promise.resolve({ platform: 'gzh', keyword: 'AI', items: [], total: 0, hasMore: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
     getAccountWorks: vi.fn(() => Promise.resolve({ platform: 'gzh', account: { id: 'a1', name: 'x' }, items: [], hasMore: false, usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    getWorkDetail: vi.fn(() => Promise.resolve({ platform: 'gzh', title: 't', author: 'a', content: '正文', extra: {}, usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    submitComments: vi.fn(() => Promise.resolve({ taskId: 'task-1', message: '已提交', usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    getCommentResult: vi.fn(() => Promise.resolve({ status: 'pending', taskId: 'task-1', items: [], message: '未完成', usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    submitTranscript: vi.fn(() => Promise.resolve({ taskId: 'task-2', message: '已提交', usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    getTranscriptResult: vi.fn(() => Promise.resolve({ status: 'done', taskId: 'task-2', title: '视频', text: '转写文本', usage: { attemptedToday: 1, dailyLimit: 20 } })),
+    createWorkGzhDraft: vi.fn(() => ({ project: { id: 'p2', title: 't' } })),
     listFavorites: vi.fn(() => ({ items: [], total: 0 })),
     favorite: vi.fn(() => ({ topicId: 't1' })),
     updateFavorite: vi.fn(() => ({ topicId: 't1' })),
@@ -58,6 +64,12 @@ describe('热点雷达路由', () => {
       '/api/paipiange.hotspot.rank.refresh': ['POST'],
       '/api/paipiange.hotspot.searchAccounts': ['POST'],
       '/api/paipiange.hotspot.accountWorks': ['POST'],
+      '/api/paipiange.hotspot.workDetail': ['POST'],
+      '/api/paipiange.hotspot.commentTask.submit': ['POST'],
+      '/api/paipiange.hotspot.commentTask.result': ['POST'],
+      '/api/paipiange.hotspot.transcriptTask.submit': ['POST'],
+      '/api/paipiange.hotspot.transcriptTask.result': ['POST'],
+      '/api/paipiange.hotspot.createWorkGzhDraft': ['POST'],
       '/api/paipiange.hotspot.favorites': ['GET'],
       '/api/paipiange.hotspot.favorite': ['POST'],
       '/api/paipiange.hotspot.favorite.update': ['POST'],
@@ -204,6 +216,46 @@ describe('热点雷达路由', () => {
     const response = await call('createGzhDraft', 'POST', { topicId: 't1', styleId: 'paipiange', extraRequirement: 'x' })
     expect(response.status).toBe(200)
     expect(hotspot.createGzhDraft).toHaveBeenCalledWith('t1', { styleId: 'paipiange', extraRequirement: 'x' })
+  })
+
+  it('POST workDetail 必须 confirmPaid 且透传平台/作品标识', async () => {
+    const { call, hotspot } = routeFixture()
+    const refused = await call('workDetail', 'POST', { platform: 'xhs', workId: 'n1' })
+    expect(refused.status).toBe(400)
+    expect(hotspot.getWorkDetail).not.toHaveBeenCalled()
+    const ok = await call('workDetail', 'POST', { confirmPaid: true, platform: 'xhs', workId: 'n1', url: 'https://www.xiaohongshu.com/explore/n1' })
+    expect(ok.status).toBe(200)
+    expect(hotspot.getWorkDetail).toHaveBeenCalledWith({ platform: 'xhs', workId: 'n1', url: 'https://www.xiaohongshu.com/explore/n1' })
+  })
+
+  it('POST 评论/转写任务路由必须 confirmPaid 且透传字段', async () => {
+    const { call, hotspot } = routeFixture()
+    const refusedSubmit = await call('commentTask.submit', 'POST', { platform: 'xhs', noteId: 'n1' })
+    expect(refusedSubmit.status).toBe(400)
+    expect(hotspot.submitComments).not.toHaveBeenCalled()
+    const submit = await call('commentTask.submit', 'POST', { confirmPaid: true, platform: 'xhs', noteId: 'n1', dataNum: 20 })
+    expect(submit.status).toBe(200)
+    expect(hotspot.submitComments).toHaveBeenCalledWith({ platform: 'xhs', noteId: 'n1', dataNum: 20 })
+    const result = await call('commentTask.result', 'POST', { confirmPaid: true, platform: 'xhs', taskId: 'task-1' })
+    expect(result.status).toBe(200)
+    expect(hotspot.getCommentResult).toHaveBeenCalledWith({ platform: 'xhs', taskId: 'task-1' })
+
+    const refusedTranscript = await call('transcriptTask.submit', 'POST', { platform: 'xhs', url: 'https://www.xiaohongshu.com/explore/n1' })
+    expect(refusedTranscript.status).toBe(400)
+    expect(hotspot.submitTranscript).not.toHaveBeenCalled()
+    const transcript = await call('transcriptTask.submit', 'POST', { confirmPaid: true, platform: 'xhs', url: 'https://www.xiaohongshu.com/explore/n1' })
+    expect(transcript.status).toBe(200)
+    expect(hotspot.submitTranscript).toHaveBeenCalledWith({ platform: 'xhs', url: 'https://www.xiaohongshu.com/explore/n1' })
+    const transcriptResult = await call('transcriptTask.result', 'POST', { confirmPaid: true, platform: 'xhs', taskId: 'task-2' })
+    expect(transcriptResult.status).toBe(200)
+    expect(hotspot.getTranscriptResult).toHaveBeenCalledWith({ platform: 'xhs', taskId: 'task-2' })
+  })
+
+  it('POST createWorkGzhDraft 本地创建无需 confirmPaid', async () => {
+    const { call, hotspot } = routeFixture()
+    const response = await call('createWorkGzhDraft', 'POST', { title: '标题', content: '正文', url: 'https://example.com/a' })
+    expect(response.status).toBe(200)
+    expect(hotspot.createWorkGzhDraft).toHaveBeenCalledWith({ title: '标题', content: '正文', url: 'https://example.com/a' })
   })
 
   it('HotSpotError 映射为 REDFOX_ 错误码与对应状态', async () => {

@@ -146,6 +146,67 @@ export function registerHotSpotRoutes(deps: ApiDeps, register: RegisterRoute) {
     }))
   }))
 
+  register('/api/paipiange.hotspot.workDetail', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.getWorkDetail({
+      platform: body.platform,
+      workId: body.workId,
+      url: body.url,
+    }))
+  }))
+
+  register('/api/paipiange.hotspot.commentTask.submit', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.submitComments({
+      platform: body.platform,
+      noteId: body.noteId,
+      dataNum: body.dataNum,
+    }))
+  }))
+
+  register('/api/paipiange.hotspot.commentTask.result', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.getCommentResult({
+      platform: body.platform,
+      taskId: body.taskId,
+    }))
+  }))
+
+  register('/api/paipiange.hotspot.transcriptTask.submit', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.submitTranscript({
+      platform: body.platform,
+      url: body.url,
+    }))
+  }))
+
+  register('/api/paipiange.hotspot.transcriptTask.result', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    const confirmError = requirePaidConfirm(body)
+    if (confirmError) return error(confirmError, 400)
+    return json(await hotspot.getTranscriptResult({
+      platform: body.platform,
+      taskId: body.taskId,
+    }))
+  }))
+
+  register('/api/paipiange.hotspot.createWorkGzhDraft', ['POST'], async (request) => wrap(async () => {
+    const body = await bodyOf(request)
+    return json(hotspot.createWorkGzhDraft({
+      title: body.title,
+      content: body.content,
+      url: body.url,
+    }))
+  }))
+
   register('/api/paipiange.hotspot.favorites', ['GET'], async (request) => wrap(() => {
     const url = new URL(request.url)
     return json(hotspot.listFavorites({
