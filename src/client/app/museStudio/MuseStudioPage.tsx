@@ -46,6 +46,8 @@ import type { AssetRecord, Backend, MuseCapabilityView, TaskRecord } from '../ho
 import { storedTaskOrigin } from '../taskResume'
 import { MUSE_PROMPT_MAX_LENGTH, resolveMusePromptApply, type MusePromptEntry } from './promptCatalog/catalog'
 import { MusePromptPicker } from './promptCatalog/MusePromptPicker'
+import { promptPresetOf, type CatalogEntry } from '../promptLibrary/catalog'
+import { ImagePromptPicker } from '../promptLibrary/ImagePromptPicker'
 
 type MuseMode = 'text2img' | 'img2img' | 'text2video' | 'img2video'
 type Aspect = '16:9' | '9:16' | '1:1'
@@ -159,7 +161,9 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
   const [chatError, setChatError] = useState<string | null>(null)
   const [copiedLink, setCopiedLink] = useState('')
   const [promptPickerOpen, setPromptPickerOpen] = useState(false)
+  const [imagePromptPickerOpen, setImagePromptPickerOpen] = useState(false)
   const [promptSource, setPromptSource] = useState<MusePromptEntry | null>(null)
+  const [imagePromptSource, setImagePromptSource] = useState<CatalogEntry | null>(null)
   const [promptNotes, setPromptNotes] = useState<string[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pollAbortRef = useRef<AbortController | null>(null)
@@ -208,6 +212,7 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
           if (stored.status === 'queued' || stored.status === 'running') {
             applyFormFromOrigin(stored, { setMode, setPrompt, setAspect, setDurationSec, setCount, setModelOverride, setRefs, setBackendId })
             setPromptSource(null)
+            setImagePromptSource(null)
             setPromptNotes([])
             void attachTask(stored)
           } else {
@@ -228,6 +233,7 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
     if (!resumeTask) return
     applyFormFromOrigin(resumeTask, { setMode, setPrompt, setAspect, setDurationSec, setCount, setModelOverride, setRefs, setBackendId })
     setPromptSource(null)
+    setImagePromptSource(null)
     setPromptNotes([])
     if (resumeTask.status === 'queued' || resumeTask.status === 'running') {
       void attachTask(resumeTask)
@@ -472,6 +478,7 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
   const reuseFromHistory = (item: TaskRecord) => {
     applyFormFromOrigin(item, { setMode, setPrompt, setAspect, setDurationSec, setCount, setModelOverride, setRefs, setBackendId })
     setPromptSource(null)
+    setImagePromptSource(null)
     setPromptNotes([])
     setTask(null)
     setSubmitError(null)
@@ -506,6 +513,25 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
       notes.push(`将使用当前 ${refs.length} 张参考图`)
     }
     setPromptSource(entry)
+    setImagePromptSource(null)
+    setPromptNotes(notes)
+    setSubmitError(null)
+    if (!options.silent) onToast(`已填入提示词「${entry.title}」`, 'success')
+    return true
+  }
+
+  const applyImagePreset = (entry: CatalogEntry, options: { confirmReplace?: boolean; silent?: boolean } = {}) => {
+    const fullText = promptPresetOf(entry).text
+    if (options.confirmReplace && prompt.trim() && prompt.trim() !== fullText.trim()) {
+      if (!window.confirm('将替换当前已填写的提示词，继续吗？')) return false
+    }
+    const notes: string[] = []
+    if (fullText.length > MUSE_PROMPT_MAX_LENGTH) {
+      notes.push(`提示词共 ${fullText.length} 字，超出 ${MUSE_PROMPT_MAX_LENGTH} 字上限，已截断，可手动删减`)
+    }
+    setPrompt(fullText.slice(0, MUSE_PROMPT_MAX_LENGTH))
+    setImagePromptSource(entry)
+    setPromptSource(null)
     setPromptNotes(notes)
     setSubmitError(null)
     if (!options.silent) onToast(`已填入提示词「${entry.title}」`, 'success')
@@ -757,11 +783,13 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
           <h2 className="pa-muse__panel-title">{modeMeta.label}</h2>
           <div className="pa-muse__prompt-head">
             <label className="pa-muse__label" htmlFor="pa-muse-prompt">提示词</label>
-            {!imageMode && (
-              <button type="button" className="pa-muse__library-btn" onClick={() => setPromptPickerOpen(true)}>
-                <Sparkle aria-hidden="true" size={14} weight="fill" /> 从提示词库选择
-              </button>
-            )}
+            <button
+              type="button"
+              className="pa-muse__library-btn"
+              onClick={() => (imageMode ? setImagePromptPickerOpen(true) : setPromptPickerOpen(true))}
+            >
+              <Sparkle aria-hidden="true" size={14} weight="fill" /> 从提示词库选择
+            </button>
           </div>
           <textarea
             id="pa-muse-prompt"
@@ -777,8 +805,22 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
                 setPromptSource(null)
                 setPromptNotes([])
               }
+              if (imagePromptSource && value !== promptPresetOf(imagePromptSource).text) {
+                setImagePromptSource(null)
+                setPromptNotes([])
+              }
             }}
           />
+          {imagePromptSource && (
+            <p className="pa-muse__source">
+              <span>来源：{imagePromptSource.title}{imagePromptSource.source?.name ? ` · ${imagePromptSource.source.name}` : ''}</span>
+              {imagePromptSource.source?.url && /^https?:\/\//i.test(imagePromptSource.source.url) && (
+                <a href={imagePromptSource.source.url} target="_blank" rel="noopener noreferrer">
+                  查看原页 <ArrowSquareOut aria-hidden="true" size={13} />
+                </a>
+              )}
+            </p>
+          )}
           {promptSource && (
             <p className="pa-muse__source">
               <span>来源：{promptSource.title}{promptSource.author ? ` · ${promptSource.author}` : ''}</span>
@@ -1010,6 +1052,12 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
         open={promptPickerOpen}
         onClose={() => setPromptPickerOpen(false)}
         onApply={(entry) => applyMusePreset(entry, { confirmReplace: true })}
+        onToast={onToast}
+      />
+      <ImagePromptPicker
+        open={imagePromptPickerOpen}
+        onClose={() => setImagePromptPickerOpen(false)}
+        onApply={(entry) => applyImagePreset(entry, { confirmReplace: true })}
         onToast={onToast}
       />
     </div>

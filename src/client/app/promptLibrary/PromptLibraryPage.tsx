@@ -8,6 +8,7 @@ import {
   gptCategories,
   imageCandidates,
   promptPresetOf,
+  PROMPT_IMAGE_BASE,
   type CatalogEntry,
   type PromptCollection,
   type PromptPreset,
@@ -28,8 +29,6 @@ import type { DatasetManifest } from './catalog'
 const manifest = manifestRaw as unknown as DatasetManifest
 
 const PAGE_SIZE = 60
-/** 提示词配图（相对路径）解析的远程站点基址；加载失败时卡片降级为纯文字。 */
-export const PROMPT_IMAGE_BASE = 'https://paipiange.com'
 
 type LibraryCollection = 'all' | PromptCollection | 'muse-video'
 

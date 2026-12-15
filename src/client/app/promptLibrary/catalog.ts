@@ -6,6 +6,9 @@
 
 export type PromptCollection = 'prompts' | 'gpt-image-2'
 
+/** 提示词配图（相对路径）解析的远程站点基址；加载失败时降级为纯文字。 */
+export const PROMPT_IMAGE_BASE = 'https://paipiange.com'
+
 /** 原始数据集记录：只强制 title/prompts，其余字段在归一化时按需读取。 */
 export interface RawPromptRecord {
   id: number | string
