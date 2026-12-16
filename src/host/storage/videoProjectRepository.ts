@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
+import type {
+  OpenMontageImportAssetSnapshot,
+  OpenMontageImportLicenseSnapshot,
+  OpenMontageImportRetentionPolicy,
+  OpenMontageImportSourceStatus,
+  OpenMontageImportSourceType,
+  OpenMontageImportTextSnapshot,
+} from '../../shared/openmontage/import'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -247,6 +255,80 @@ export interface RecordVideoDeliveryInput {
   sizeBytes: number
   sha256: string
   metadata?: Record<string, unknown>
+}
+
+export interface VideoProjectImportSnapshotRecord {
+  id: string
+  sourceType: OpenMontageImportSourceType
+  sourceId: string
+  sourceRevision: number
+  snapshotHash: string
+  title: string
+  text: OpenMontageImportTextSnapshot
+  assets: OpenMontageImportAssetSnapshot[]
+  license: OpenMontageImportLicenseSnapshot
+  sourceStatus: OpenMontageImportSourceStatus
+  capturedAt: string | null
+  createdAt: string
+}
+
+export interface VideoProjectImportRecord {
+  projectId: string
+  snapshotId: string
+  retentionPolicy: OpenMontageImportRetentionPolicy
+  importVersion: number
+  createdAt: string
+  snapshot: VideoProjectImportSnapshotRecord
+}
+
+export interface EnsureVideoProjectImportSnapshotInput {
+  sourceType: OpenMontageImportSourceType
+  sourceId: string
+  sourceRevision: number
+  snapshotHash: string
+  title: string
+  text: OpenMontageImportTextSnapshot
+  assets: OpenMontageImportAssetSnapshot[]
+  license: OpenMontageImportLicenseSnapshot
+  sourceStatus: OpenMontageImportSourceStatus
+  capturedAt: string | null
+}
+
+export interface CreateVideoProjectImportLinkInput {
+  projectId: string
+  snapshotId: string
+  retentionPolicy: OpenMontageImportRetentionPolicy
+}
+
+interface ImportSnapshotRow {
+  id: string
+  source_type: OpenMontageImportSourceType
+  source_id: string
+  source_revision: number
+  snapshot_hash: string
+  title: string
+  text_json: string
+  assets_json: string
+  license_json: string
+  source_status: OpenMontageImportSourceStatus
+  captured_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+interface ImportLinkRow {
+  project_id: string
+  snapshot_id: string
+  retention_policy: OpenMontageImportRetentionPolicy
+  import_version: number
+  created_at: string
+}
+
+interface ImportJoinedRow extends ImportSnapshotRow {
+  link_project_id: string
+  link_retention_policy: OpenMontageImportRetentionPolicy
+  link_import_version: number
+  link_created_at: string
 }
 
 interface DeliveryRow {
@@ -1016,6 +1098,163 @@ export class VideoProjectRepository {
     return record
   }
 
+  ensureImportSnapshot(input: EnsureVideoProjectImportSnapshotInput): VideoProjectImportSnapshotRecord {
+    const sourceType = assertNonEmptyString(input.sourceType, 'sourceType') as OpenMontageImportSourceType
+    const sourceId = assertNonEmptyString(input.sourceId, 'sourceId')
+    assertNonNegativeInteger(input.sourceRevision, 'sourceRevision')
+    const snapshotHash = assertSha256(input.snapshotHash)
+    const title = assertNonEmptyString(input.title, 'title')
+    const sourceStatus = input.sourceStatus === 'deleted' ? 'deleted' : 'available'
+    return this.transaction(() => {
+      const existing = this.db.prepare(`
+        SELECT * FROM video_project_import_snapshots
+        WHERE source_type = ? AND source_id = ? AND source_revision = ? AND snapshot_hash = ?
+      `).get(sourceType, sourceId, input.sourceRevision, snapshotHash) as ImportSnapshotRow | undefined
+      const now = new Date().toISOString()
+      if (existing) {
+        if (existing.source_status !== sourceStatus) {
+          this.db.prepare(`
+            UPDATE video_project_import_snapshots
+            SET source_status = ?, updated_at = ?
+            WHERE id = ?
+          `).run(sourceStatus, now, existing.id)
+        }
+        return mapImportSnapshot({ ...existing, source_status: sourceStatus })
+      }
+      const row: ImportSnapshotRow = {
+        id: randomUUID(),
+        source_type: sourceType,
+        source_id: sourceId,
+        source_revision: input.sourceRevision,
+        snapshot_hash: snapshotHash,
+        title,
+        text_json: JSON.stringify(input.text),
+        assets_json: JSON.stringify(input.assets),
+        license_json: JSON.stringify(input.license),
+        source_status: sourceStatus,
+        captured_at: input.capturedAt,
+        created_at: now,
+        updated_at: now,
+      }
+      this.db.prepare(`
+        INSERT INTO video_project_import_snapshots (
+          id, source_type, source_id, source_revision, snapshot_hash, title,
+          text_json, assets_json, license_json, source_status, captured_at, created_at, updated_at
+        ) VALUES (
+          @id, @source_type, @source_id, @source_revision, @snapshot_hash, @title,
+          @text_json, @assets_json, @license_json, @source_status, @captured_at, @created_at, @updated_at
+        )
+      `).run(row)
+      return mapImportSnapshot(row)
+    })
+  }
+
+  createProjectImportLink(input: CreateVideoProjectImportLinkInput): VideoProjectImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const snapshotId = assertNonEmptyString(input.snapshotId, 'snapshotId')
+    if (input.retentionPolicy !== 'retain_snapshot' && input.retentionPolicy !== 'require_source') {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid import retentionPolicy')
+    }
+    return this.transaction(() => {
+      const snapshotRow = this.db.prepare('SELECT * FROM video_project_import_snapshots WHERE id = ?').get(snapshotId) as ImportSnapshotRow | undefined
+      if (!snapshotRow) throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Import snapshot not found')
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const versionRow = this.db.prepare(`
+        SELECT COALESCE(MAX(import_version), 0) + 1 AS next_version
+        FROM video_project_imports
+        WHERE source_type = ? AND source_id = ?
+      `).get(snapshotRow.source_type, snapshotRow.source_id) as { next_version: number }
+      const now = new Date().toISOString()
+      this.db.prepare(`
+        INSERT INTO video_project_imports (
+          project_id, snapshot_id, source_type, source_id, source_revision,
+          retention_policy, import_version, created_at
+        ) VALUES (
+          @projectId, @snapshotId, @sourceType, @sourceId, @sourceRevision,
+          @retentionPolicy, @importVersion, @createdAt
+        )
+      `).run({
+        projectId,
+        snapshotId,
+        sourceType: snapshotRow.source_type,
+        sourceId: snapshotRow.source_id,
+        sourceRevision: snapshotRow.source_revision,
+        retentionPolicy: input.retentionPolicy,
+        importVersion: versionRow.next_version,
+        createdAt: now,
+      })
+      return this.getProjectImport(projectId) as VideoProjectImportRecord
+    })
+  }
+
+  getProjectImport(projectId: string): VideoProjectImportRecord | null {
+    const row = this.db.prepare(`
+      SELECT
+        s.*,
+        i.project_id AS link_project_id,
+        i.retention_policy AS link_retention_policy,
+        i.import_version AS link_import_version,
+        i.created_at AS link_created_at
+      FROM video_project_imports i
+      INNER JOIN video_project_import_snapshots s ON s.id = i.snapshot_id
+      WHERE i.project_id = ?
+    `).get(assertNonEmptyString(projectId, 'projectId')) as ImportJoinedRow | undefined
+    return row ? mapJoinedImport(row) : null
+  }
+
+  findLatestProjectImport(sourceType: string, sourceId: string, sourceRevision: number): VideoProjectImportRecord | null {
+    const type = assertNonEmptyString(sourceType, 'sourceType')
+    const id = assertNonEmptyString(sourceId, 'sourceId')
+    assertNonNegativeInteger(sourceRevision, 'sourceRevision')
+    const row = this.db.prepare(`
+      SELECT
+        s.*,
+        i.project_id AS link_project_id,
+        i.retention_policy AS link_retention_policy,
+        i.import_version AS link_import_version,
+        i.created_at AS link_created_at
+      FROM video_project_imports i
+      INNER JOIN video_project_import_snapshots s ON s.id = i.snapshot_id
+      WHERE i.source_type = ? AND i.source_id = ? AND i.source_revision = ?
+      ORDER BY i.import_version DESC
+      LIMIT 1
+    `).get(type, id, sourceRevision) as ImportJoinedRow | undefined
+    return row ? mapJoinedImport(row) : null
+  }
+
+  setImportSourceStatus(
+    sourceType: string,
+    sourceId: string,
+    sourceRevision: number | null,
+    status: OpenMontageImportSourceStatus,
+  ): number {
+    const type = assertNonEmptyString(sourceType, 'sourceType')
+    const id = assertNonEmptyString(sourceId, 'sourceId')
+    if (sourceRevision !== null) assertNonNegativeInteger(sourceRevision, 'sourceRevision')
+    if (status !== 'available' && status !== 'deleted') {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid import source status')
+    }
+    const result = this.db.prepare(`
+      UPDATE video_project_import_snapshots
+      SET source_status = @status, updated_at = @updatedAt
+      WHERE source_type = @sourceType
+        AND source_id = @sourceId
+        AND (@sourceRevision IS NULL OR source_revision = @sourceRevision)
+    `).run({
+      status,
+      updatedAt: new Date().toISOString(),
+      sourceType: type,
+      sourceId: id,
+      sourceRevision,
+    })
+    return result.changes
+  }
+
+  assetReferenceAvailability(assetId: string): 'present' | 'missing' {
+    const row = this.db.prepare('SELECT deleted_at FROM assets WHERE id = ?').get(assetId) as { deleted_at: string | null } | undefined
+    return row && row.deleted_at === null ? 'present' : 'missing'
+  }
+
   listDeliveries(projectId: string): VideoDeliveryRecord[] {
     const rows = this.db.prepare(`
       SELECT * FROM video_project_deliveries
@@ -1674,6 +1913,42 @@ function mapOperation(row: OperationRow): VideoProjectOperationRecord {
     statusCode: row.status_code,
     response: parseJsonObject(row.response_json),
     createdAt: row.created_at,
+  }
+}
+
+function mapImportSnapshot(row: ImportSnapshotRow): VideoProjectImportSnapshotRecord {
+  return {
+    id: row.id,
+    sourceType: row.source_type,
+    sourceId: row.source_id,
+    sourceRevision: row.source_revision,
+    snapshotHash: row.snapshot_hash,
+    title: row.title,
+    text: parseJsonValue(row.text_json, {}) as OpenMontageImportTextSnapshot,
+    assets: parseJsonValue(row.assets_json, []) as OpenMontageImportAssetSnapshot[],
+    license: parseJsonValue(row.license_json, {}) as OpenMontageImportLicenseSnapshot,
+    sourceStatus: row.source_status,
+    capturedAt: row.captured_at,
+    createdAt: row.created_at,
+  }
+}
+
+function mapJoinedImport(row: ImportJoinedRow): VideoProjectImportRecord {
+  return {
+    projectId: row.link_project_id,
+    snapshotId: row.id,
+    retentionPolicy: row.link_retention_policy,
+    importVersion: row.link_import_version,
+    createdAt: row.link_created_at,
+    snapshot: mapImportSnapshot(row),
+  }
+}
+
+function parseJsonValue(value: string, fallback: unknown): unknown {
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    return fallback
   }
 }
 

@@ -6,10 +6,10 @@
 ## 总览
 
 - 当前阶段：M5 跨工坊联动（M0–M4 已完成）
-- 最近更新：2026-12-16
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38
+- 最近更新：2026-12-17
+- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39
 - 进行中任务：无
-- 下一可执行任务：T39（统一作品导入契约）
+- 下一可执行任务：T40（公众号文章一键转视频）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | M2 首条 AI 工作流 | 已完成 | T15–T24 全部通过 |
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
-| M5 跨工坊联动 | 未开始 | |
+| M5 跨工坊联动 | 进行中 | T39 已通过，T40–T44 待执行 |
 | M6 高级视频 AI 功能 | 未开始 | |
 | M7 测试、安装与产品化 | 未开始 | |
 
@@ -1670,3 +1670,45 @@
   - 下一可执行任务：T39（统一作品导入契约）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T01–T38 提交链；未 push）
+
+---
+
+## T39 — 统一作品导入契约（2026-12-17）
+
+- 状态：已通过
+- 目标：定义 sourceType/sourceId/sourceRevision、素材引用、文本与许可快照；来源作品变化不覆盖既有视频；导入不自动生成、不自动扣费。
+- 修改文件：
+  - 新增 `src/shared/openmontage/import.ts`：统一定义来源类型（`gzh`/`comic`/`storybook`/`hotspot`/`github`）、来源状态、导入保留策略、素材引用/文本/许可快照、导入摘要与详情、导入与来源状态同步输入输出类型。
+  - 新增 `src/host/openmontage/ProjectImport.ts`：严格规范化来源输入（字段白名单、长度、时间、语言、素材 ref 唯一、SHA-256、字节数、许可声明与状态），计算稳定键排序 JSON 的 `snapshotHash`（不含来源状态）；`buildProjectImportSummary`/`buildProjectImportDetail` 生成来源引用状态、缺失素材列表与中文警告；`redactImportStrings` 脱敏但不截断长正文。
+  - 修改 `src/host/storage/migrations.ts`：新增迁移 v25 `openmontage-unified-project-import`，创建 `video_project_import_snapshots`（来源+版本+hash 唯一、JSON 校验、不可变触发器仅允许同步 `source_status`/`updated_at`）与 `video_project_imports`（项目绑定、保留策略、按来源唯一的 `import_version`）。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增 `ensureImportSnapshot`、`createProjectImportLink`、`getProjectImport`、`findLatestProjectImport`、`setImportSourceStatus`、`assetReferenceAvailability`。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`：新增 `importProject`（仅创建草稿项目，不创建阶段/产物/费用/运行/任务，显式 `paidCalls: false`；幂等 key 重放 `duplicate: true`、冲突 `IDEMPOTENCY_CONFLICT`；同来源同版本冲突 `IMPORT_VERSION_EXISTS`、`newVersion: true` 或新 revision 显式新版本且旧项目不变；`retain_snapshot` 保留已删除来源快照与警告，`require_source` 拒绝并返回 `SOURCE_REFERENCE_MISSING`）、`getProjectImport`（非导入项目 404 `PROJECT_IMPORT_NOT_FOUND`）与 `syncImportSourceStatus`；项目快照 `buildOpenMontageSnapshot` 附加 `import` 摘要。
+  - 修改 `src/host/api/routes/openmontage.ts`：新增认证路由 `GET/POST /api/paipiange.openmontage.project.import` 与 `POST /api/paipiange.openmontage.import.source-status`。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增导入、导入详情与来源状态同步客户端封装及类型，`OpenMontageSnapshot` 增加可选 `import` 摘要。
+  - 新增 `src/host/openmontage/ProjectImport.test.ts`（6 tests）；修改 `src/host/openmontage/HostApi.e2e.test.ts` 新增 T39 端到端验收用例。
+  - 新增 `docs/openmontage/evidence/T39/COMMANDS.md`
+  - 修改 `docs/openmontage/PROGRESS.md`：更新总览并追加 T39 记录
+  - 修改 `IMPLEMENTATION.md`：仅将 T39 复选框 `[ ]` 改为 `[x]`
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm exec vitest run src/host/openmontage/ProjectImport.test.ts`
+  - `pnpm exec vitest run src/host/openmontage/HostApi.e2e.test.ts -t "imports sources with immutable snapshots"`
+  - `pnpm exec vitest run src/host/openmontage/ProjectImport.test.ts src/host/openmontage/HostApi.e2e.test.ts src/host/storage/videoProjectRepository.test.ts src/host/storage/storage.test.ts`
+  - `pnpm build`
+  - `bash scripts/deploy.sh`
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0，无类型错误
+  - 集中契约测试：1 file / 6 tests passed，退出码 0
+  - Host API 端到端验收：1 passed，退出码 0；覆盖同来源同幂等 key 仅创建一次、显式新版本、来源 revision 变化不覆盖旧视频、导入零阶段/零费用/零任务、非法输入与敏感字段拒绝、非导入项目 404、来源删除状态同步保留快照与警告、`retain_snapshot`/`require_source` 策略、缺失素材引用提示且正文/许可仍完整返回
+  - 回归测试：4 files / 45 tests passed，退出码 0（HostApi 18 tests 全通过，约 114s）
+  - `pnpm build`：退出码 0（Vite 预览构建与 tsdown 插件构建成功）
+  - `bash scripts/deploy.sh`：退出码 0；Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过；本地与部署产物 SHA-256 一致（`lib/index.js` 为 `44505c36927f99417a0ebae21673a09da72f881e41b71185032829fc1b9cc335`，`lib/client.js` 为 `6bf0d8ae3a3488ffdc938bec57c833094911860ce616097601d5cd23004f4e90`）；`restart-dsh.ps1` 未在 40s 内拉起，随后直接启动主程序成功，复查 5 个 dsh 进程运行中
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T39/COMMANDS.md`
+- 费用与远端任务记录：验收全程本地 SQLite 与本地回环路由，未调用付费 API、未发起远端任务；导入显式 `paidCalls: false`
+- 已知限制与后续事项：
+  - 各工坊一键导入 UI 在 T40–T44 实现；客户端封装已导出，但当前无 UI 引用，打包时被树摇省略
+  - 来源删除状态由调用方通过 Host 路由同步，暂无后台自动轮询
+  - 下一可执行任务：T40（公众号文章一键转视频）
+  - 未做 git push，未发布正式版本
+- Commit：待本地提交

@@ -1164,6 +1164,51 @@ const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_video_project_deliveries_project ON video_project_deliveries(project_id, created_at DESC);
     `,
   },
+  {
+    version: 25,
+    name: 'openmontage-unified-project-import',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_project_import_snapshots (
+        id TEXT PRIMARY KEY,
+        source_type TEXT NOT NULL CHECK(source_type IN ('gzh','comic','storybook','hotspot','github')),
+        source_id TEXT NOT NULL CHECK(length(source_id) > 0),
+        source_revision INTEGER NOT NULL CHECK(source_revision >= 0),
+        snapshot_hash TEXT NOT NULL CHECK(length(snapshot_hash) = 64),
+        title TEXT NOT NULL CHECK(length(title) > 0),
+        text_json TEXT NOT NULL CHECK(json_valid(text_json)),
+        assets_json TEXT NOT NULL CHECK(json_valid(assets_json)),
+        license_json TEXT NOT NULL CHECK(json_valid(license_json)),
+        source_status TEXT NOT NULL DEFAULT 'available' CHECK(source_status IN ('available','deleted')),
+        captured_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(source_type, source_id, source_revision, snapshot_hash)
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_import_snapshots_source
+        ON video_project_import_snapshots(source_type, source_id, source_revision);
+
+      CREATE TRIGGER IF NOT EXISTS video_project_import_snapshots_immutable
+      BEFORE UPDATE OF source_type, source_id, source_revision, snapshot_hash, title, text_json, assets_json, license_json, captured_at
+      ON video_project_import_snapshots
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_import_snapshots_immutable');
+      END;
+
+      CREATE TABLE IF NOT EXISTS video_project_imports (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        snapshot_id TEXT NOT NULL REFERENCES video_project_import_snapshots(id),
+        source_type TEXT NOT NULL CHECK(source_type IN ('gzh','comic','storybook','hotspot','github')),
+        source_id TEXT NOT NULL CHECK(length(source_id) > 0),
+        source_revision INTEGER NOT NULL CHECK(source_revision >= 0),
+        retention_policy TEXT NOT NULL CHECK(retention_policy IN ('retain_snapshot','require_source')),
+        import_version INTEGER NOT NULL CHECK(import_version > 0),
+        created_at TEXT NOT NULL,
+        UNIQUE(source_type, source_id, import_version)
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_imports_source
+        ON video_project_imports(source_type, source_id, source_revision, import_version DESC);
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

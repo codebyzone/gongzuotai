@@ -159,6 +159,16 @@ async function seedAsset(dataRoot: string, name: string): Promise<string> {
   }
 }
 
+async function softDeleteAsset(dataRoot: string, assetId: string): Promise<void> {
+  const storage = await PaipiangeDatabase.open({ dataRoot, seedBuiltin: false })
+  try {
+    const assets = new AssetRepository(storage.db, storage.paths)
+    expect(assets.softDelete(assetId)).toBe(true)
+  } finally {
+    storage.close()
+  }
+}
+
 interface SseFrame {
   event: string
   data: string
@@ -702,6 +712,423 @@ describe('OpenMontage Host API and SSE', () => {
     })
     expect(deleteDuplicate.status).toBe(200)
     expect(deleteDuplicate.data).toMatchObject({ duplicate: true, deleted: true, projectId })
+  }, 30_000)
+
+  it('imports sources with immutable snapshots, explicit versions, retention policies and no paid calls', async () => {
+    const dataRoot = join(tmpdir(), `paipiange-om-api-import-${randomUUID()}`)
+    roots.push(dataRoot)
+    writeDemoEngineRepo(dataRoot)
+    const coverAssetId = await seedAsset(dataRoot, '虚构封面.png')
+    const missingAssetId = await seedAsset(dataRoot, '虚构缺失素材.png')
+    const harness = createHarness()
+    cleanups.push(harness.cleanup)
+    await apply(harness.context, {
+      dataRoot,
+      openmontageWorkspace: createSyntheticWorkspace(dataRoot).workspace,
+      openmontageCapabilityProbe: mutableDemoProbe(demoSnapshot()).capabilityProbe,
+    })
+    const base = await startHarnessServer(harness.routes)
+
+    const makeSource = (overrides: Record<string, unknown> = {}) => ({
+      type: 'gzh',
+      id: 'article-e2e-001',
+      revision: 1,
+      title: '虚构来源作品',
+      capturedAt: '2026-12-16T08:00:00.000Z',
+      text: {
+        title: '虚构来源作品标题',
+        summary: '匿名摘要',
+        body: '这是完全虚构的来源正文，用于导入契约端到端验收。',
+        language: 'zh-CN',
+      },
+      assets: [
+        {
+          ref: 'cover',
+          assetId: coverAssetId,
+          kind: 'image',
+          name: '虚构封面.png',
+          mimeType: 'image/png',
+          licenseStatus: 'declared',
+          license: 'CC-BY-4.0',
+          attribution: '匿名作者',
+        },
+      ],
+      license: {
+        licenseStatus: 'declared',
+        license: 'CC-BY-4.0',
+        attribution: '匿名作者',
+        usageNotes: '仅用于虚构测试',
+      },
+      ...overrides,
+    })
+
+    interface ImportSummary {
+      projectId: string
+      snapshotId: string
+      sourceType: string
+      sourceId: string
+      sourceRevision: number
+      snapshotHash: string
+      importVersion: number
+      retentionPolicy: string
+      sourceStatus: string
+      sourceReferenceState: string
+      snapshotRetained: boolean
+      assetCount: number
+      missingAssetCount: number
+      warnings: string[]
+    }
+    interface ImportResponse {
+      duplicate: boolean
+      paidCalls: boolean
+      project: {
+        id: string
+        title: string
+        status: string
+        revision: number
+        sourceType?: string
+        sourceId?: string
+        sourceRevision?: number
+        settings: Record<string, unknown>
+      }
+      snapshot: {
+        stages: unknown[]
+        artifacts: unknown[]
+        costs: unknown[]
+        runs: unknown[]
+        approvals: unknown[]
+        activeRun: unknown
+        import?: ImportSummary
+      }
+      import: ImportSummary
+    }
+    interface ImportDetailResponse {
+      projectId: string
+      importVersion: number
+      retentionPolicy: string
+      paidCalls: boolean
+      snapshot: {
+        title: string
+        text: { title: string; summary: string; body: string; language: string | null }
+        license: { licenseStatus: string; license: string | null; attribution: string | null; usageNotes: string | null }
+        assets: Array<{ ref: string; referenceState: string; assetId: string | null }>
+      }
+      sourceReference: {
+        state: string
+        snapshotRetained: boolean
+        missingAssetRefs: string[]
+        warnings: string[]
+      }
+    }
+
+    const importBody = {
+      clientRequestId: 'import-e2e-first',
+      title: '导入草稿项目',
+      pipeline: 'demo-pipeline',
+      retentionPolicy: 'retain_snapshot',
+      source: makeSource(),
+    }
+    const first = await api<ImportResponse>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify(importBody),
+    })
+    expect(first.status).toBe(201)
+    expect(first.data.duplicate).toBe(false)
+    expect(first.data.paidCalls).toBe(false)
+    expect(first.data.project).toMatchObject({
+      title: '导入草稿项目',
+      status: 'draft',
+      revision: 1,
+      sourceType: 'gzh',
+      sourceId: 'article-e2e-001',
+      sourceRevision: 1,
+    })
+    expect(first.data.snapshot.stages).toEqual([])
+    expect(first.data.snapshot.artifacts).toEqual([])
+    expect(first.data.snapshot.costs).toEqual([])
+    expect(first.data.snapshot.runs).toEqual([])
+    expect(first.data.snapshot.approvals).toEqual([])
+    expect(first.data.snapshot.activeRun).toBeNull()
+    expect(first.data.import).toMatchObject({
+      sourceType: 'gzh',
+      sourceId: 'article-e2e-001',
+      sourceRevision: 1,
+      importVersion: 1,
+      retentionPolicy: 'retain_snapshot',
+      sourceStatus: 'available',
+      sourceReferenceState: 'available',
+      snapshotRetained: true,
+      assetCount: 1,
+      missingAssetCount: 0,
+      warnings: [],
+    })
+    expect(first.data.snapshot.import).toEqual(first.data.import)
+    const firstProjectId = first.data.project.id
+    const firstSnapshotId = first.data.import.snapshotId
+    const firstSnapshotHash = first.data.import.snapshotHash
+    expect(firstSnapshotHash).toMatch(/^[a-f0-9]{64}$/)
+
+    const replay = await api<ImportResponse>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify(importBody),
+    })
+    expect(replay.status).toBe(201)
+    expect(replay.data.duplicate).toBe(true)
+    expect(replay.data.project.id).toBe(firstProjectId)
+    expect(replay.data.import.importVersion).toBe(1)
+
+    const conflictingKey = await api<{ code: string }>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, title: '同 key 不同载荷' }),
+    })
+    expect(conflictingKey.status).toBe(409)
+    expect(conflictingKey.data.code).toBe('IDEMPOTENCY_CONFLICT')
+
+    const duplicateVersion = await api<{ code: string; details?: { existingProjectId?: string; existingImportVersion?: number } }>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, clientRequestId: 'import-e2e-second-request' }),
+    })
+    expect(duplicateVersion.status).toBe(409)
+    expect(duplicateVersion.data.code).toBe('IMPORT_VERSION_EXISTS')
+    expect(duplicateVersion.data.details).toMatchObject({
+      existingProjectId: firstProjectId,
+      existingImportVersion: 1,
+    })
+
+    const explicitVersion = await api<ImportResponse>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, clientRequestId: 'import-e2e-new-version', newVersion: true }),
+    })
+    expect(explicitVersion.status).toBe(201)
+    expect(explicitVersion.data.duplicate).toBe(false)
+    expect(explicitVersion.data.project.id).not.toBe(firstProjectId)
+    expect(explicitVersion.data.import.importVersion).toBe(2)
+    expect(explicitVersion.data.import.snapshotHash).toBe(firstSnapshotHash)
+
+    const unchangedFirst = await api<{ project: { title: string; revision: number }; stages: unknown[]; import?: ImportSummary }>(base, `.openmontage.project?id=${firstProjectId}`)
+    expect(unchangedFirst.status).toBe(200)
+    expect(unchangedFirst.data.project).toMatchObject({ title: '导入草稿项目', revision: 1 })
+    expect(unchangedFirst.data.stages).toEqual([])
+    expect(unchangedFirst.data.import).toMatchObject({ importVersion: 1, snapshotHash: firstSnapshotHash })
+
+    const nextRevisionSource = makeSource({
+      revision: 2,
+      title: '虚构来源作品第二版',
+      text: {
+        title: '虚构来源作品第二版标题',
+        summary: '第二版摘要',
+        body: '来源作品更新后的虚构正文，不应覆盖既有视频项目。',
+        language: 'zh-CN',
+      },
+      license: {
+        licenseStatus: 'declared',
+        license: 'CC-BY-4.0',
+        attribution: '匿名作者',
+        usageNotes: '第二版使用说明',
+      },
+    })
+    const revised = await api<ImportResponse>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...importBody,
+        clientRequestId: 'import-e2e-revision-2',
+        title: '第二版导入草稿',
+        source: nextRevisionSource,
+      }),
+    })
+    expect(revised.status).toBe(201)
+    expect(revised.data.duplicate).toBe(false)
+    expect(revised.data.project.id).not.toBe(firstProjectId)
+    expect(revised.data.import).toMatchObject({
+      sourceRevision: 2,
+      importVersion: 3,
+      sourceStatus: 'available',
+      sourceReferenceState: 'available',
+      assetCount: 1,
+      missingAssetCount: 0,
+    })
+    expect(revised.data.import.snapshotId).not.toBe(firstSnapshotId)
+    expect(revised.data.import.snapshotHash).not.toBe(firstSnapshotHash)
+
+    const originalDetail = await api<ImportDetailResponse>(base, `.openmontage.project.import?id=${firstProjectId}`)
+    expect(originalDetail.status).toBe(200)
+    expect(originalDetail.data).toMatchObject({ projectId: firstProjectId, importVersion: 1, paidCalls: false })
+    expect(originalDetail.data.snapshot.title).toBe('虚构来源作品')
+    expect(originalDetail.data.snapshot.text.body).toBe('这是完全虚构的来源正文，用于导入契约端到端验收。')
+    expect(originalDetail.data.snapshot.license).toEqual({
+      licenseStatus: 'declared',
+      license: 'CC-BY-4.0',
+      attribution: '匿名作者',
+      usageNotes: '仅用于虚构测试',
+    })
+    expect(originalDetail.data.snapshot.assets[0]).toMatchObject({ ref: 'cover', referenceState: 'present' })
+    expect(originalDetail.data.sourceReference).toMatchObject({ state: 'available', missingAssetRefs: [], warnings: [] })
+
+    for (const [badSource, reason] of [
+      [{ ...makeSource(), type: 'manual' }, 'source.type'],
+      [{ ...makeSource(), revision: -1 }, 'source.revision'],
+      [{ ...makeSource(), text: { ...makeSource().text, body: '   ' } }, 'source.text.body'],
+      [{ ...makeSource(), unknownField: true }, '不支持的字段'],
+    ] as Array<[Record<string, unknown>, string]>) {
+      const rejected = await api<{ code: string; error: string }>(base, '.openmontage.project.import', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...importBody,
+          clientRequestId: `import-e2e-invalid-${reason}`,
+          source: badSource,
+        }),
+      })
+      expect(rejected.status, reason).toBe(422)
+      expect(rejected.data.code, reason).toBe('VALIDATION_ERROR')
+      expect(rejected.data.error, reason).toContain(reason)
+    }
+    const secretRejected = await api<{ code: string }>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, clientRequestId: 'import-e2e-secret', apiKey: 'should-not-pass' }),
+    })
+    expect(secretRejected.status).toBe(422)
+    expect(secretRejected.data.code).toBe('VALIDATION_ERROR')
+
+    const regular = await api<{ project: { id: string } }>(base, '.openmontage.projects', {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId: 'regular-project-for-import-check', title: '普通草稿', pipeline: 'demo-pipeline' }),
+    })
+    expect(regular.status).toBe(201)
+    const nonImportDetail = await api<{ code: string }>(base, `.openmontage.project.import?id=${regular.data.project.id}`)
+    expect(nonImportDetail.status).toBe(404)
+    expect(nonImportDetail.data.code).toBe('PROJECT_IMPORT_NOT_FOUND')
+
+    const statusBody = {
+      clientRequestId: 'import-e2e-source-deleted',
+      sourceType: 'gzh',
+      sourceId: 'article-e2e-001',
+      status: 'deleted',
+    }
+    const statusSynced = await api<{ updated: number; snapshotsRetained: boolean; paidCalls: boolean }>(base, '.openmontage.import.source-status', {
+      method: 'POST',
+      body: JSON.stringify(statusBody),
+    })
+    expect(statusSynced.status).toBe(200)
+    expect(statusSynced.data.updated).toBeGreaterThanOrEqual(1)
+    expect(statusSynced.data.snapshotsRetained).toBe(true)
+    expect(statusSynced.data.paidCalls).toBe(false)
+    const statusReplay = await api<{ duplicate: boolean; updated: number }>(base, '.openmontage.import.source-status', {
+      method: 'POST',
+      body: JSON.stringify(statusBody),
+    })
+    expect(statusReplay.status).toBe(200)
+    expect(statusReplay.data.duplicate).toBe(true)
+    expect(statusReplay.data.updated).toBe(statusSynced.data.updated)
+
+    const firstAfterDelete = await api<{ project: { revision: number; title: string }; stages: unknown[]; import?: ImportSummary }>(base, `.openmontage.project?id=${firstProjectId}`)
+    expect(firstAfterDelete.status).toBe(200)
+    expect(firstAfterDelete.data.project).toMatchObject({ revision: 1, title: '导入草稿项目' })
+    expect(firstAfterDelete.data.stages).toEqual([])
+    expect(firstAfterDelete.data.import).toMatchObject({
+      sourceStatus: 'deleted',
+      sourceReferenceState: 'missing',
+      snapshotRetained: true,
+    })
+    expect(firstAfterDelete.data.import?.warnings.join('\n')).toContain('已删除，保留导入时的合法快照')
+    const deletedDetail = await api<ImportDetailResponse>(base, `.openmontage.project.import?id=${firstProjectId}`)
+    expect(deletedDetail.status).toBe(200)
+    expect(deletedDetail.data.snapshot.text.body).toBe('这是完全虚构的来源正文，用于导入契约端到端验收。')
+    expect(deletedDetail.data.snapshot.license.licenseStatus).toBe('declared')
+    expect(deletedDetail.data.sourceReference).toMatchObject({ state: 'missing', snapshotRetained: true })
+    expect(deletedDetail.data.sourceReference.warnings.join('\n')).toContain('已删除，保留导入时的合法快照')
+
+    const deletedRequireSource = await api<{ code: string }>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...importBody,
+        clientRequestId: 'import-e2e-deleted-require-source',
+        retentionPolicy: 'require_source',
+        source: makeSource({ id: 'article-require-source-001', status: 'deleted' }),
+      }),
+    })
+    expect(deletedRequireSource.status).toBe(409)
+    expect(deletedRequireSource.data.code).toBe('SOURCE_REFERENCE_MISSING')
+
+    const deletedRetained = await api<ImportResponse>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...importBody,
+        clientRequestId: 'import-e2e-deleted-retain',
+        retentionPolicy: 'retain_snapshot',
+        source: makeSource({ id: 'article-deleted-retain-001', status: 'deleted' }),
+      }),
+    })
+    expect(deletedRetained.status).toBe(201)
+    expect(deletedRetained.data.paidCalls).toBe(false)
+    expect(deletedRetained.data.import).toMatchObject({
+      sourceStatus: 'deleted',
+      sourceReferenceState: 'missing',
+      snapshotRetained: true,
+    })
+    expect(deletedRetained.data.import.warnings.join('\n')).toContain('已删除，保留导入时的合法快照')
+    const deletedRetainedDetail = await api<ImportDetailResponse>(base, `.openmontage.project.import?id=${deletedRetained.data.project.id}`)
+    expect(deletedRetainedDetail.status).toBe(200)
+    expect(deletedRetainedDetail.data.snapshot.text.body).toBe('这是完全虚构的来源正文，用于导入契约端到端验收。')
+    expect(deletedRetainedDetail.data.sourceReference).toMatchObject({ state: 'missing', snapshotRetained: true })
+
+    const missingAssetSource = makeSource({
+      id: 'article-missing-asset-001',
+      assets: [
+        {
+          ref: 'cover',
+          assetId: missingAssetId,
+          kind: 'image',
+          name: '虚构缺失素材.png',
+          mimeType: 'image/png',
+          licenseStatus: 'declared',
+          license: 'CC-BY-4.0',
+          attribution: '匿名作者',
+        },
+        {
+          ref: 'inline-no-local',
+          kind: 'image',
+          name: '仅快照保存的插图.png',
+          licenseStatus: 'not_declared',
+        },
+      ],
+    })
+    const assetImport = await api<ImportResponse>(base, '.openmontage.project.import', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...importBody,
+        clientRequestId: 'import-e2e-missing-asset',
+        source: missingAssetSource,
+      }),
+    })
+    expect(assetImport.status).toBe(201)
+    expect(assetImport.data.import).toMatchObject({
+      sourceReferenceState: 'available',
+      assetCount: 2,
+      missingAssetCount: 0,
+      warnings: [],
+    })
+    await softDeleteAsset(dataRoot, missingAssetId)
+    const assetMissingProject = await api<{ project: { revision: number; title: string }; import?: ImportSummary }>(base, `.openmontage.project?id=${assetImport.data.project.id}`)
+    expect(assetMissingProject.status).toBe(200)
+    expect(assetMissingProject.data.project).toMatchObject({ revision: 1, title: '导入草稿项目' })
+    expect(assetMissingProject.data.import).toMatchObject({
+      sourceReferenceState: 'missing',
+      snapshotRetained: true,
+      assetCount: 2,
+      missingAssetCount: 1,
+    })
+    expect(assetMissingProject.data.import?.warnings.join('\n')).toContain('素材引用缺失：cover')
+    const assetMissingDetail = await api<ImportDetailResponse>(base, `.openmontage.project.import?id=${assetImport.data.project.id}`)
+    expect(assetMissingDetail.status).toBe(200)
+    expect(assetMissingDetail.data.paidCalls).toBe(false)
+    expect(assetMissingDetail.data.snapshot.text.body).toBe('这是完全虚构的来源正文，用于导入契约端到端验收。')
+    expect(assetMissingDetail.data.snapshot.license.license).toBe('CC-BY-4.0')
+    expect(assetMissingDetail.data.snapshot.assets.map((asset) => asset.referenceState)).toEqual(['missing', 'snapshot_only'])
+    expect(assetMissingDetail.data.sourceReference).toMatchObject({
+      state: 'missing',
+      snapshotRetained: true,
+      missingAssetRefs: ['cover'],
+    })
   }, 30_000)
 
   it('executes run, approve, reject, pause, resume, cancel, retry and cost reconciliation through authenticated routes', async () => {

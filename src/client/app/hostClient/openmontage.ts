@@ -4,6 +4,14 @@
  */
 
 import { BASE, HostError, apiFetch } from './client'
+import type {
+  OpenMontageImportRetentionPolicy,
+  OpenMontageImportSourceInput,
+  OpenMontageImportSourceStatus,
+  OpenMontageImportSourceType,
+  OpenMontageProjectImportDetail,
+  OpenMontageProjectImportSummary,
+} from '../../../shared/openmontage/import'
 
 export type OpenMontageProjectStatus =
   | 'draft'
@@ -268,6 +276,7 @@ export interface OpenMontageSnapshot {
   runs: OpenMontageRunRecord[]
   activeRun: OpenMontageRunRecord | null
   costSummary?: OpenMontageCostSummary
+  import?: OpenMontageProjectImportSummary
   lastEventSeq: number
   paidCalls?: false
 }
@@ -383,6 +392,84 @@ export function createOpenMontageProject(input: CreateOpenMontageProjectInput): 
 
 export function getOpenMontageProject(projectId: string): Promise<OpenMontageSnapshot> {
   return apiFetch<OpenMontageSnapshot>(`.openmontage.project?id=${encodeURIComponent(projectId)}`)
+}
+
+export interface ImportOpenMontageProjectInput {
+  clientRequestId: string
+  pipeline: string
+  title?: string
+  topic?: string
+  language?: string
+  durationSec?: number
+  aspectRatio?: string
+  fps?: number
+  budget?: OpenMontageBudget
+  sourceAssetIds?: string[]
+  providerPreferences?: Record<string, unknown>
+  researchSources?: unknown[]
+  newVersion?: boolean
+  retentionPolicy?: OpenMontageImportRetentionPolicy
+  source: OpenMontageImportSourceInput
+}
+
+export interface ImportOpenMontageProjectResult {
+  project: OpenMontageProjectRecord
+  snapshot: OpenMontageSnapshot
+  import: OpenMontageProjectImportSummary
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export function importOpenMontageProject(
+  input: ImportOpenMontageProjectInput,
+): Promise<ImportOpenMontageProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageProjectResult>('.openmontage.project.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageProjectImport(projectId: string): Promise<OpenMontageProjectImportDetail> {
+  return apiFetch<OpenMontageProjectImportDetail>(`.openmontage.project.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export interface SyncOpenMontageImportSourceStatusInput {
+  clientRequestId: string
+  sourceType: OpenMontageImportSourceType
+  sourceId: string
+  sourceRevision?: number
+  status: OpenMontageImportSourceStatus
+}
+
+export interface SyncOpenMontageImportSourceStatusResult {
+  updated: number
+  sourceType: OpenMontageImportSourceType
+  sourceId: string
+  sourceRevision: number | null
+  status: OpenMontageImportSourceStatus
+  snapshotsRetained: true
+  matched?: boolean
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export function syncOpenMontageImportSourceStatus(
+  input: SyncOpenMontageImportSourceStatusInput,
+): Promise<SyncOpenMontageImportSourceStatusResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<SyncOpenMontageImportSourceStatusResult>('.openmontage.import.source-status', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 }
 
 export interface UpdateOpenMontageProjectInput {

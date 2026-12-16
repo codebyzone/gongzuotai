@@ -1,16 +1,32 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { OPENMONTAGE_ENGINE_COMMIT, type OpenMontageEngineDiagnostics } from '../../shared/openmontage/types'
+import type {
+  OpenMontageImportRetentionPolicy,
+  OpenMontageImportSourceStatus,
+  OpenMontageImportSourceType,
+} from '../../shared/openmontage/import'
 import { isPrivateAsset, type AssetRepository } from '../storage/assetRepository'
 import type { TaskRecord, TaskRepository } from '../storage/taskRepository'
 import {
   VideoProjectRepositoryError,
   type VideoArtifactRecord,
+  type VideoProjectImportRecord,
   type VideoProjectRecord,
   type VideoProjectRepository,
   type VideoProjectStatus,
   type VideoStageRecord,
 } from '../storage/videoProjectRepository'
 import { redactBridgeText } from './BridgeClient'
+import {
+  ProjectImportError,
+  buildProjectImportDetail,
+  buildProjectImportSummary,
+  isImportSourceType,
+  normalizeImportRetentionPolicy,
+  normalizeImportSourceStatus,
+  normalizeProjectImportSource,
+  redactImportStrings,
+} from './ProjectImport'
 import {
   CostProtectionError,
   assertBudgetAllowsAdditional,
@@ -97,6 +113,19 @@ const SETTINGS_KEYS = new Set([
   'researchSources',
 ])
 const BUDGET_KEYS = new Set(['currency', 'capMinor', 'requirePaidApproval'])
+const IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'newVersion',
+  'retentionPolicy',
+  'source',
+])
+const IMPORT_SOURCE_STATUS_KEYS = new Set([
+  'clientRequestId',
+  'sourceType',
+  'sourceId',
+  'sourceRevision',
+  'status',
+])
 
 export class OpenMontageApiError extends Error {
   constructor(
@@ -145,7 +174,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
   }
-  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE') return 404
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
   if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE') return 403
   if (
     code === 'REVISION_CONFLICT'
@@ -178,6 +207,8 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'DELIVERY_STAGE_NOT_SUCCEEDED'
     || code === 'DELIVERY_ARTIFACT_INVALID'
     || code === 'DELIVERY_LIBRARY_INTEGRITY'
+    || code === 'IMPORT_VERSION_EXISTS'
+    || code === 'SOURCE_REFERENCE_MISSING'
   ) return 409
   if (
     code === 'RESEARCH_SOURCES_INVALID'
@@ -656,6 +687,261 @@ export class OpenMontageApiService {
         },
       }
     })
+  }
+
+  async importProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const source = parseProjectImportSource(allowed.source)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    const title = allowed.title === undefined
+      ? requireNonEmptyString(source.title, 'title', 200)
+      : requireNonEmptyString(allowed.title, 'title', 200)
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    const settings = this.buildSettingsPatch(allowed, {})
+    this.validateSourceAssets(settings.sourceAssetIds)
+    const requestPayload = {
+      title,
+      pipeline,
+      newVersion,
+      retentionPolicy,
+      settings,
+      source,
+    }
+    return this.runIdempotentAsync('project.import', key, requestPayload, undefined, async () => {
+      if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+        throw new OpenMontageApiError(
+          'SOURCE_REFERENCE_MISSING',
+          '来源作品已删除或引用缺失，按 require_source 策略拒绝导入；可改用 retain_snapshot 保留合法快照',
+          409,
+          {
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            retentionPolicy,
+          },
+        )
+      }
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            manifestVersion,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // Keep original DB error; workspace cleanup is best-effort.
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (assetId) => this.repo.assetReferenceAvailability(assetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          paidCalls: false,
+        },
+      }
+    })
+  }
+
+  getProjectImport(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从其他工坊作品导入的，没有导入快照')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    return {
+      status: 200,
+      response: redactImportStrings(detail) as unknown as JsonObject,
+    }
+  }
+
+  syncImportSourceStatus(body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, IMPORT_SOURCE_STATUS_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!isImportSourceType(allowed.sourceType)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'sourceType 不是支持的来源工坊类型')
+    }
+    const sourceType = allowed.sourceType
+    const sourceId = requireNonEmptyString(allowed.sourceId, 'sourceId', 200)
+    let sourceRevision: number | null = null
+    if (allowed.sourceRevision !== undefined && allowed.sourceRevision !== null) {
+      if (
+        typeof allowed.sourceRevision !== 'number'
+        || !Number.isSafeInteger(allowed.sourceRevision)
+        || allowed.sourceRevision < 0
+      ) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'sourceRevision 必须是非负整数')
+      }
+      sourceRevision = allowed.sourceRevision
+    }
+    let status: OpenMontageImportSourceStatus
+    if (allowed.status === undefined || allowed.status === null) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'status 必须为 available 或 deleted')
+    }
+    try {
+      status = normalizeImportSourceStatus(allowed.status, 'status')
+    } catch (cause) {
+      if (cause instanceof ProjectImportError) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422)
+      }
+      throw cause
+    }
+    const requestPayload = { sourceType, sourceId, sourceRevision, status }
+    return this.runIdempotent('project.import.source-status', key, requestPayload, undefined, () => {
+      const updated = this.repo.setImportSourceStatus(sourceType, sourceId, sourceRevision, status)
+      return {
+        status: 200,
+        response: {
+          updated,
+          sourceType,
+          sourceId,
+          sourceRevision,
+          status,
+          snapshotsRetained: true,
+          ...(updated === 0 ? { matched: false } : {}),
+          paidCalls: false,
+        },
+      }
+    })
+  }
+
+  private importVersionConflictError(
+    source: { type: OpenMontageImportSourceType; id: string; revision: number },
+    newVersion: boolean,
+    existing: ReturnType<VideoProjectRepository['findLatestProjectImport']>,
+  ): OpenMontageApiError | null {
+    if (!existing || newVersion) return null
+    return new OpenMontageApiError(
+      'IMPORT_VERSION_EXISTS',
+      '同一来源作品版本已导入；如需显式创建新版本请设置 newVersion: true，或更新 source.revision',
+      409,
+      {
+        existingProjectId: existing.projectId,
+        existingImportVersion: existing.importVersion,
+        sourceType: source.type,
+        sourceId: source.id,
+        sourceRevision: source.revision,
+      },
+    )
   }
 
   async updateProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
@@ -3181,6 +3467,10 @@ export function buildOpenMontageSnapshot(repo: VideoProjectRepository, projectId
   const runs = repo.listRuns(projectId)
   const activeRun = repo.getActiveRun(projectId)
   const costSummary = buildCostSummary({ project, costs, artifacts, activeRun })
+  const importRecord = repo.getProjectImport(projectId)
+  const projectImport = importRecord
+    ? buildProjectImportSummary(importRecord, (assetId) => repo.assetReferenceAvailability(assetId))
+    : null
   const snapshot = {
     project,
     revision: project.revision,
@@ -3191,9 +3481,32 @@ export function buildOpenMontageSnapshot(repo: VideoProjectRepository, projectId
     runs,
     activeRun,
     costSummary,
+    ...(projectImport ? { import: projectImport } : {}),
     lastEventSeq: bounds.latest,
   }
   return sanitizeForOutput(snapshot) as JsonObject
+}
+
+function parseProjectImportSource(value: unknown) {
+  try {
+    return normalizeProjectImportSource(value)
+  } catch (cause) {
+    if (cause instanceof ProjectImportError) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422)
+    }
+    throw cause
+  }
+}
+
+function parseProjectImportRetentionPolicy(value: unknown): OpenMontageImportRetentionPolicy {
+  try {
+    return normalizeImportRetentionPolicy(value)
+  } catch (cause) {
+    if (cause instanceof ProjectImportError) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422)
+    }
+    throw cause
+  }
 }
 
 export function sanitizeForOutput(value: unknown, depth = 0, state: { truncated: boolean } = { truncated: false }): unknown {

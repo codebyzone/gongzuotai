@@ -265,6 +265,23 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     return json(result.response, result.status)
   })
 
+  route('/api/paipiange.openmontage.project.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getProjectImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.import.source-status', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = api.syncImportSourceStatus(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
   route('/api/paipiange.openmontage.project', ['GET', 'PATCH', 'DELETE'], async (request, url) => {
     const projectId = requireProjectId(url)
     if (request.method === 'GET') {
