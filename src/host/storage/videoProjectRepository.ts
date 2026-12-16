@@ -30,6 +30,11 @@ import type {
   OpenMontageClipPipelineExtraction,
   OpenMontageClipPipelineRenderState,
 } from '../../shared/openmontage/clipPipeline'
+import type {
+  OpenMontageSpokespersonExtraction,
+  OpenMontageSpokespersonPipeline,
+  OpenMontageSpokespersonRenderState,
+} from '../../shared/openmontage/spokespersonPipeline'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -521,6 +526,30 @@ export interface VideoProjectClipPipelineRenderRecord {
   updatedAt: string
 }
 
+export interface VideoProjectSpokespersonImportRecord {
+  projectId: string
+  pipeline: OpenMontageSpokespersonPipeline
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageSpokespersonExtraction
+  createdAt: string
+}
+
+export interface SaveVideoProjectSpokespersonImportInput {
+  projectId: string
+  pipeline: OpenMontageSpokespersonPipeline
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageSpokespersonExtraction
+}
+
+export interface VideoProjectSpokespersonRenderRecord {
+  projectId: string
+  state: OpenMontageSpokespersonRenderState
+  output: OpenMontageSpokespersonRenderState['output']
+  updatedAt: string
+}
+
 export interface VideoProjectReferenceAnalysisRecord {
   projectId: string
   sourceKey: string
@@ -669,6 +698,15 @@ interface MediaPipelineImportRow {
 }
 
 interface ClipPipelineImportRow {
+  project_id: string
+  pipeline: string
+  source_key: string
+  source_hash: string
+  extraction_json: string
+  created_at: string
+}
+
+interface SpokespersonImportRow {
   project_id: string
   pipeline: string
   source_key: string
@@ -2321,6 +2359,100 @@ export class VideoProjectRepository {
     const state = parseJsonValue(row.state_json, null) as OpenMontageClipPipelineRenderState | null
     if (!state) return null
     const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageClipPipelineRenderState['output'] : null
+    return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
+  }
+
+  saveProjectSpokespersonImport(input: SaveVideoProjectSpokespersonImportInput): VideoProjectSpokespersonImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const pipeline = assertNonEmptyString(input.pipeline, 'pipeline')
+    if (pipeline !== 'talking-head' && pipeline !== 'avatar-spokesperson') {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid spokesperson pipeline')
+    }
+    const sourceKey = assertNonEmptyString(input.sourceKey, 'sourceKey')
+    const sourceHash = assertNonEmptyString(input.sourceHash, 'sourceHash')
+    if (!/^[a-f0-9]{64}$/i.test(sourceHash)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid spokesperson pipeline source hash')
+    }
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid spokesperson pipeline extraction')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_spokesperson_pipelines (
+            project_id, pipeline, source_key, source_hash, extraction_json, created_at
+          ) VALUES (
+            @projectId, @pipeline, @sourceKey, @sourceHash, @extractionJson, @createdAt
+          )
+        `).run({
+          projectId,
+          pipeline,
+          sourceKey,
+          sourceHash: sourceHash.toLowerCase(),
+          extractionJson: JSON.stringify(input.extraction),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Spokesperson pipeline import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectSpokespersonImport(projectId) as VideoProjectSpokespersonImportRecord
+    })
+  }
+
+  getProjectSpokespersonImport(projectId: string): VideoProjectSpokespersonImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_spokesperson_pipelines WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as SpokespersonImportRow | undefined
+    if (!row) return null
+    const pipeline: OpenMontageSpokespersonPipeline = row.pipeline === 'avatar-spokesperson'
+      ? 'avatar-spokesperson'
+      : 'talking-head'
+    return {
+      projectId: row.project_id,
+      pipeline,
+      sourceKey: row.source_key,
+      sourceHash: row.source_hash,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageSpokespersonExtraction,
+      createdAt: row.created_at,
+    }
+  }
+
+  saveProjectSpokespersonRender(projectId: string, state: OpenMontageSpokespersonRenderState): VideoProjectSpokespersonRenderRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid spokesperson pipeline render state')
+    }
+    assertJsonObject(state as unknown as Record<string, unknown>, 'state')
+    if (!this.getProject(id)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    const now = new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_spokesperson_renders (project_id, state_json, output_json, updated_at)
+      VALUES (@projectId, @stateJson, @outputJson, @updatedAt)
+      ON CONFLICT(project_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        output_json = excluded.output_json,
+        updated_at = excluded.updated_at
+    `).run({
+      projectId: id,
+      stateJson: JSON.stringify(state),
+      outputJson: state.output ? JSON.stringify(state.output) : null,
+      updatedAt: now,
+    })
+    return this.getProjectSpokespersonRender(id) as VideoProjectSpokespersonRenderRecord
+  }
+
+  getProjectSpokespersonRender(projectId: string): VideoProjectSpokespersonRenderRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_spokesperson_renders WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GithubPromoRenderRow | undefined
+    if (!row) return null
+    const state = parseJsonValue(row.state_json, null) as OpenMontageSpokespersonRenderState | null
+    if (!state) return null
+    const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageSpokespersonRenderState['output'] : null
     return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
   }
 

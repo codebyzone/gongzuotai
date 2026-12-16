@@ -91,6 +91,13 @@ import type {
   RenderOpenMontageClipPipelineInput,
   RenderOpenMontageClipPipelineResult,
 } from '../../../shared/openmontage/clipPipeline'
+import type {
+  ImportOpenMontageSpokespersonProjectInput,
+  OpenMontageSpokespersonImportDetail,
+  OpenMontageSpokespersonImportResult,
+  RenderOpenMontageSpokespersonInput,
+  RenderOpenMontageSpokespersonResult,
+} from '../../../shared/openmontage/spokespersonPipeline'
 
 export type {
   ImportOpenMontageMediaPipelineProjectInput,
@@ -147,6 +154,33 @@ export type {
   RenderOpenMontageClipPipelineInput,
   RenderOpenMontageClipPipelineResult,
 } from '../../../shared/openmontage/clipPipeline'
+
+export type {
+  ImportOpenMontageSpokespersonProjectInput,
+  OpenMontageSpokespersonAspectRatio,
+  OpenMontageSpokespersonAuthorization,
+  OpenMontageSpokespersonAuthorizationInput,
+  OpenMontageSpokespersonAvatarProviderProbe,
+  OpenMontageSpokespersonCapabilities,
+  OpenMontageSpokespersonEditPlan,
+  OpenMontageSpokespersonEditSegment,
+  OpenMontageSpokespersonExtraction,
+  OpenMontageSpokespersonImportDetail,
+  OpenMontageSpokespersonImportResult,
+  OpenMontageSpokespersonLipSyncCapability,
+  OpenMontageSpokespersonLipSyncReview,
+  OpenMontageSpokespersonPath,
+  OpenMontageSpokespersonPipeline,
+  OpenMontageSpokespersonProviderStatus,
+  OpenMontageSpokespersonRenderOptions,
+  OpenMontageSpokespersonRenderOutput,
+  OpenMontageSpokespersonRenderState,
+  OpenMontageSpokespersonSourceVideoInput,
+  OpenMontageSpokespersonTemplateAvailability,
+  OpenMontageSpokespersonTranscriptInput,
+  RenderOpenMontageSpokespersonInput,
+  RenderOpenMontageSpokespersonResult,
+} from '../../../shared/openmontage/spokespersonPipeline'
 
 export type {
   ImportOpenMontageAnimationProjectInput,
@@ -1125,6 +1159,54 @@ export function openMontageClipPipelineMediaUrl(
   if (download) params.set('download', '1')
   if (version) params.set('v', version.slice(0, 12))
   return `${BASE}.openmontage.clip.render.media?${params.toString()}`
+}
+
+export function getOpenMontageSpokespersonTemplates(): Promise<{
+  templates: Array<import('../../../shared/openmontage/spokespersonPipeline').OpenMontageSpokespersonTemplateAvailability & { label?: string }>
+  paidCalls: false
+  remoteCalls: 0
+  networkUsed: false
+  transcriptMode: 'embedded_or_provided_only'
+  realtimeConversation: false
+}> {
+  return apiFetch('.openmontage.spokesperson.templates')
+}
+
+export function importOpenMontageSpokespersonProject(
+  input: ImportOpenMontageSpokespersonProjectInput,
+): Promise<OpenMontageSpokespersonImportResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<OpenMontageSpokespersonImportResult>('.openmontage.spokesperson.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageSpokespersonImport(projectId: string): Promise<OpenMontageSpokespersonImportDetail> {
+  return apiFetch<OpenMontageSpokespersonImportDetail>(`.openmontage.spokesperson.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageSpokesperson(
+  projectId: string,
+  input: RenderOpenMontageSpokespersonInput,
+): Promise<RenderOpenMontageSpokespersonResult> {
+  return apiFetch<RenderOpenMontageSpokespersonResult>(`.openmontage.spokesperson.render?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      clientRequestId: input.clientRequestId,
+      approvePlan: input.approvePlan,
+      lipSyncReviewConfirmed: input.lipSyncReviewConfirmed,
+    }),
+  })
+}
+
+export function openMontageSpokespersonMediaUrl(projectId: string, download = false, version?: string): string {
+  const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
+  return `${BASE}.openmontage.spokesperson.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
 }
 
 export function importOpenMontageScreenDemoProject(

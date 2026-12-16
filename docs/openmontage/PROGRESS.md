@@ -2138,3 +2138,50 @@
   - 下一可执行任务：T50（talking-head / avatar-spokesperson）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T49；未 push）
+
+---
+
+## T50 — talking-head / avatar-spokesperson（2026-12-17）
+
+- 状态：已通过
+- 目标：区分真实口播素材剪辑与数字人供应商；验证授权头像/声音、实际接口及唇同步能力，成本先确认；无 provider 或授权时禁用数字人，不冒充实时视频通话；交付本机真实授权的口播短片与人工唇同步复核。
+- 修改文件：
+  - 新增 `src/shared/openmontage/spokespersonPipeline.ts`：口播/数字人流水线、真实 manifest、源视频许可、带时间码转录与说话人、逐段剪辑计划、字幕安全区、`consent` 授权与成本确认、唇同步人工复核、预算、provider/capabilities、模板可用性、导入详情与渲染输出共享类型。
+  - 修改 `src/shared/openmontage/import.ts`：导入来源类型新增 `spokesperson_pipeline`。
+  - 新增 `src/host/openmontage/SpokespersonPipelineImport.ts`：动态解析真实上游 manifest、区分真实口播与数字人供应商、生成禁用理由；校验授权与成本确认、许可、音画流、带时间码转录/内嵌字幕、playbook/比例/帧率/时长/预算/provider；逐段确定性剪辑计划与逐字字幕行；敏感文本脱敏；来源键 `spokesperson-pipeline:<pipeline>:<hash12>`。
+  - 新增 `src/host/openmontage/SpokespersonRenderer.ts`：本机 FFmpeg/FFprobe 逐段裁切、拼接、按比例居中裁切、ASS 字幕烧录并保留源音轨同步；输出 MP4 与 ASS/SRT/transcript/edit-plan/licenses/consent/budget/sources 清单矩阵；媒体 Range/HEAD/416/下载；零付费/零远端/零网络/非实时视频通话/不克隆声音/不合成数字人声明。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v36 重建导入快照/链接表 CHECK 允许 `spokesperson_pipeline` 并保留既有数据；新增不可变 `video_project_spokesperson_pipelines`（来源索引与不可变触发器）和可变 `video_project_spokesperson_renders`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：口播导入不可变保存/读取、渲染状态 upsert/读取（`output_json` 同步、失败清空）与级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增 `.openmontage.spokesperson.templates`、`.spokesperson.import`、`.spokesperson.render`、`.spokesperson.render.media` 路由；将 API/提取字段统一为 `consent`/`consentPath` 以避免 Harness 输出脱敏误伤；幂等/冲突、批准与唇同步门禁、错误码映射、事件与默认渲染器接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增口播模板/导入/详情/渲染/媒体 URL 客户端封装与类型导出。
+  - 新增 `src/client/app/videoStudio/SpokespersonLauncher.tsx`、`SpokespersonReviewPanel.tsx`；修改 `VideoStudioPage.tsx`、`mediaPipeline.css`：AI 视频工坊「口播/数字人」入口、禁用模板理由、源视频与许可/授权/成本确认、粘贴/上传/内嵌转录、零付费/仅本机徽标、数字人供应商逐项禁用理由、转录与逐段剪辑计划时间码、唇同步人工复核、字幕安全区、预算/许可、脱敏提示、人工确认门禁、成片/下载/交付清单；`.pa-root` 作用域、容器查询窄屏、44px 主要控件与减少动画降级。
+  - 新增 `src/host/openmontage/SpokespersonPipelineImport.test.ts`、`src/host/storage/videoProjectSpokespersonRepository.test.ts`、`src/client/app/videoStudio/spokespersonReviewUi.test.tsx`、`src/host/openmontage/Spokesperson.e2e.test.ts`。
+  - 修改 `src/host/storage/videoProjectAnimationRepository.test.ts`、`videoProjectClipPipelineRepository.test.ts`、`videoProjectGithubRepository.test.ts`、`videoProjectMediaPipelineRepository.test.ts`、`videoProjectReferenceRepository.test.ts`、`videoProjectScreenDemoRepository.test.ts`：schema version 断言更新至 36。
+  - 新增 `docs/openmontage/evidence/T50/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T50 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/openmontage/Spokesperson.e2e.test.ts`
+  - `pnpm vitest run src/host/openmontage/SpokespersonPipelineImport.test.ts src/host/storage/videoProjectSpokespersonRepository.test.ts src/client/app/videoStudio/spokespersonReviewUi.test.tsx src/host/openmontage/Spokesperson.e2e.test.ts`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 聚焦测试 4 files / 14 tests passed：口播导入 4（真实 manifest 解析/talking-head 启用与数字人保留禁用、剪辑计划与零费用声明/字幕事件、拒绝矩阵：数字人 provider/授权/成本/许可/源音画/无时间码/参数/模板、脱敏）、存储 3（v36 表/索引/触发器与 `spokesperson_pipeline`、不可变/重复/级联、渲染 upsert/失败清空、v35→v36 迁移保留既有数据）、审核/入口 UI 4、真实 E2E 3（真实 SQLite/路由/FFmpeg 渲染/跳过指定段/ASS 逐字与安全区/交付 JSON/媒体 Range/HEAD/416/下载/外部 fetch 为空；内嵌字幕提取；缺失 manifest 禁用模板与导入拒绝）。
+  - `pnpm build`：退出码 0（tsdown ESM 28 files，3994.24 kB；client.js 12230.23 kB）；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中通过「拍片哥工作台 → AI 视频工坊 → 口播/数字人」用本机合成虚构 12s 640×360 30fps H.264/AAC `talking-source.mp4` 与 3 段×3s 带说话人 SRT：
+    - 真实模板 `talking-head v2.0`（manifest 哈希 `52b4ceb7a21c4d7c…`，唇同步模式 `original_footage_preserved`）；`avatar-spokesperson` 下禁用理由说明 heygen_avatar/talking_head/lip_sync 未接入且未验证接口/授权头像与音色/唇同步能力，禁止伪造数字人或冒充实时通话，provider 全部不可用且提交禁用。
+    - 上传源视频并填写许可 `owner-produced`、虚构出镜人/作者、成本确认与画面/声音授权、粘贴 SRT 后创建草稿 `4ac4a255…`（9:16 720×1280 24fps，最长 20s，预算 CNY 10.00）。审核面板显示「授权口播 · 零付费」「零付费（paidCalls: false）」「仅本机 FFmpeg 剪辑 · 无远端/网络」，provider `local-ffmpeg-talking-head`、数字人供应商可用 false、实时视频通话 false、remoteCalls 0、networkUsed false；3 项数字人供应商均逐项禁用并说明原因；转录 3 段 2 位说话人；剪辑计划 `transcript_segment_cuts` 3 段/3 次裁切/总时长 9.00s，源时间码 0/3/6s 对应输出 0–3/3–6/6–9s；字幕安全区 720×1280 9:16 Microsoft YaHei 26px；估算成本 0.00 上限 10.00。
+    - 门禁：未确认时渲染按钮禁用；仅勾选计划确认后仍禁用并提示完成唇同步人工复核；两项均确认后启用并渲染成功。`<video>` `readyState=4`、720×1280、9s、无错误；文件 995593 B、SHA `7f08a3490a10b33f…`，ffprobe 为 H.264 720×1280 24fps + AAC 48000Hz 2 声道 9.000000s；ASS `PlayResX 720/PlayResY 1280/WrapStyle 2`、Microsoft YaHei 26、MarginL/R 40、MarginV 70，3 条 Dialogue 逐字保留说话人与 3 段文本；SRT/transcript 同文本；界面显示人工复核 `manual / accepted`、3 段字幕 3 行/3 事件、安全区内 true。
+    - 交付清单：`consent.json` 顶层 `consent` + `lipSync` + `lipSyncReview`，声明画面/声音授权 true、`avatarSynthesized/voiceCloned/realtimeVideoCall` false；`budget.json` 估算 0、paidCalls false、remoteCalls 0、networkUsed false；`edit-plan.json` `transcript_segment_cuts` 3 段总时长 9；`licenses.json` 含许可与 consent；`spokesperson.sources.json` 声明 localOnly/真实上传源/转录来自提供文本/不虚构说话/不克隆声音/不合成数字人/未用 provider 唇同步/原声画保留/人工复核必需且已确认/字幕烧录且安全区内/数字人供应商不可用/非实时通话/remoteProvidersUsed 空/零付费零远端零网络。
+    - 媒体路由（真实 Harness 页面同源 fetch）：HEAD 200 空体（`video/mp4`、`Accept-Ranges: bytes`）、Range 206 `bytes 0-99/995593` 100 B、非法 Range 416 `bytes */995593`、`download=1` 附件 `talking-head-4ac4a255.mp4`。
+    - 响应式与可达性：1280×774 截图正常；430×900 文档/`.pa-root`/审核面板无页面级横向溢出（审核面板宽 389.6/滚动 388），窄屏导入弹窗正常；`prefers-reduced-motion: reduce` 命中；渲染主要按钮高度 44px。
+  - 清理与恢复：删除验收项目目录与合成上传素材，恢复验收前 SQLite 备份并普通模式重启 Harness；`user_version=36`、`foreign_key_check` 为空、既有 5 项目 / 130 素材 / 64 事件保留、口播提取/渲染表为空、测试项目/素材不存在、9222 调试端口关闭。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T50/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；导入/渲染显式 `paidCalls: false`、`remoteCalls: 0`、`networkUsed: false`；自动化 E2E 外部 fetch 为空；实机仅使用本机合成虚构口播视频/SRT 与本机 FFmpeg/FFprobe。
+- 已知限制与后续事项：
+  - 本机未配置已验证的数字人供应商（HeyGen/talking_head/lip_sync 等未接入），`avatar-spokesperson` 模板与 provider 保持禁用并逐项展示禁用理由；本机仅实现 `talking-head` 的授权真人口播素材剪辑。
+  - 为兼容 Harness 通用敏感字段脱敏规则，对外字段统一命名为 `consent`/`consentPath`，避免含 `authorization` 的键被宿主替换为 `[REDACTED]`。
+  - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T51（localization-dub 视频翻译）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T50；未 push）

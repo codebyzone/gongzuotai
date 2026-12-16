@@ -178,8 +178,8 @@ describe('video project screen demo persistence (migration v32)', () => {
   it('creates screen demo tables/indexes/trigger and allows screen_demo import source type', () => {
     const { db } = openMigrated()
     try {
-      expect(latestSchemaVersion).toBe(35)
-      expect(getSchemaVersion(db)).toBe(35)
+      expect(latestSchemaVersion).toBe(36)
+      expect(getSchemaVersion(db)).toBe(36)
       const names = new Set((db.prepare(
         "SELECT name FROM sqlite_master WHERE name LIKE '%screen_demo%' OR name LIKE '%import%' ORDER BY name",
       ).all() as Array<{ name: string }>).map((row) => row.name))
@@ -312,7 +312,7 @@ describe('video project screen demo persistence (migration v32)', () => {
     try {
       reopened.pragma('foreign_keys = ON')
       migrateDatabase(reopened)
-      expect(getSchemaVersion(reopened)).toBe(35)
+      expect(getSchemaVersion(reopened)).toBe(36)
       expect(reopened.pragma('foreign_key_check')).toEqual([])
       const snapshotRow = reopened.prepare('SELECT id, source_type, title FROM video_project_import_snapshots WHERE id = ?').get(snapshotId)
       expect(snapshotRow).toEqual({ id: snapshotId, source_type: 'reference', title: '既有参考导入' })

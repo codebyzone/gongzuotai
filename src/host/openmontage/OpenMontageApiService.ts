@@ -58,6 +58,20 @@ import {
 } from './ClipPipelineImport'
 import type { ClipPipelineRenderer } from './ClipPipelineRenderer'
 import {
+  SpokespersonError,
+  buildSpokespersonImport,
+  buildSpokespersonTemplateAvailability,
+  computeSpokespersonSourceHash,
+  isOpenMontageSpokespersonPipeline,
+} from './SpokespersonPipelineImport'
+import type { SpokespersonRenderer } from './SpokespersonRenderer'
+import {
+  OPENMONTAGE_SPOKESPERSON_PIPELINES,
+  OPENMONTAGE_SPOKESPERSON_SOURCE_TYPE,
+  OPENMONTAGE_SPOKESPERSON_PIPELINE_LABELS,
+  type OpenMontageSpokespersonAuthorizationInput,
+} from '../../shared/openmontage/spokespersonPipeline'
+import {
   OPENMONTAGE_CLIP_PIPELINES,
   OPENMONTAGE_CLIP_PIPELINE_SOURCE_TYPE,
   type OpenMontageClipPipeline,
@@ -342,6 +356,34 @@ const CLIP_PIPELINE_RENDER_KEYS = new Set([
   'clientRequestId',
   'approvePlan',
 ])
+const SPOKESPERSON_PIPELINE_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'brief',
+  'playbook',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+  'requestedProvider',
+  'maxDurationSec',
+  'selectedSegmentIds',
+  'sourceVideo',
+  'consent',
+  'transcript',
+])
+const SPOKESPERSON_PIPELINE_RENDER_KEYS = new Set([
+  'clientRequestId',
+  'approvePlan',
+  'lipSyncReviewConfirmed',
+])
+const SPOKESPERSON_CONSENT_KEYS = new Set([
+  'footageAuthorized',
+  'voiceAuthorized',
+  'avatarAuthorized',
+  'authorizedAvatarName',
+  'authorizedVoiceName',
+  'consentNotes',
+  'costConfirmed',
+])
 const REFERENCE_IMPORT_KEYS = new Set([
   ...CREATE_KEYS,
   'sourceMode',
@@ -405,6 +447,7 @@ export interface OpenMontageApiServiceOptions {
   animation?: AnimationRenderer
   mediaPipeline?: MediaPipelineRenderer
   clipPipeline?: ClipPipelineRenderer
+  spokesperson?: SpokespersonRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -623,6 +666,11 @@ export function httpStatusForOpenMontageCode(code: string): number {
   if (code === 'CLIP_PIPELINE_PLAN_NOT_APPROVED') return 409
   if (code === 'CLIP_PIPELINE_SERVICE_UNAVAILABLE') return 503
   if (code === 'CLIP_PIPELINE_RENDER_FAILED') return 500
+  if (code === 'SPOKESPERSON_INVALID' || code === 'SPOKESPERSON_MANIFEST_INVALID' || code === 'SPOKESPERSON_TEMPLATE_UNAVAILABLE' || code === 'SPOKESPERSON_PROVIDER_UNAVAILABLE' || code === 'SPOKESPERSON_SOURCE_INVALID' || code === 'SPOKESPERSON_LICENSE_REQUIRED' || code === 'SPOKESPERSON_AUTHORIZATION_REQUIRED' || code === 'SPOKESPERSON_COST_NOT_CONFIRMED' || code === 'SPOKESPERSON_TRANSCRIPT_REQUIRED' || code === 'SPOKESPERSON_TRANSCRIPT_INVALID') return 422
+  if (code === 'SPOKESPERSON_IMPORT_NOT_FOUND' || code === 'SPOKESPERSON_STATE_NOT_FOUND') return 404
+  if (code === 'SPOKESPERSON_PLAN_NOT_APPROVED' || code === 'SPOKESPERSON_LIPSYNC_REVIEW_REQUIRED') return 409
+  if (code === 'SPOKESPERSON_SERVICE_UNAVAILABLE') return 503
+  if (code === 'SPOKESPERSON_RENDER_FAILED') return 500
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
   if (code === 'SCREEN_DEMO_RENDER_FAILED') return 500
@@ -658,6 +706,7 @@ export class OpenMontageApiService {
   private readonly animation?: AnimationRenderer
   private readonly mediaPipeline?: MediaPipelineRenderer
   private readonly clipPipeline?: ClipPipelineRenderer
+  private readonly spokesperson?: SpokespersonRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -689,6 +738,7 @@ export class OpenMontageApiService {
     this.animation = options.animation
     this.mediaPipeline = options.mediaPipeline
     this.clipPipeline = options.clipPipeline
+    this.spokesperson = options.spokesperson
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -5544,6 +5594,592 @@ export class OpenMontageApiService {
 
   private mapClipPipelineError(cause: unknown): unknown {
     if (cause instanceof ClipPipelineError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async getSpokespersonTemplates(): Promise<OpenMontageApiResult> {
+    const spokesperson = this.spokesperson
+    const capabilities = spokesperson
+      ? await spokesperson.getCapabilities()
+      : {
+          localRenderAvailable: false,
+          localRenderReason: '口播渲染服务未配置',
+          ffmpegPath: 'ffmpeg',
+          ffprobePath: 'ffprobe',
+        }
+    const templates = OPENMONTAGE_SPOKESPERSON_PIPELINES.map((pipeline) => {
+      let manifest: { name: string; version: string; manifestHash: string; manifest: Record<string, unknown> } | null = null
+      let manifestError: string | null = null
+      if (!this.pipeline) {
+        manifestError = '流水线 manifest 服务不可用，无法读取真实模板 manifest'
+      } else {
+        try {
+          const loaded = this.pipeline.loadManifest(pipeline)
+          manifest = {
+            name: loaded.name,
+            version: typeof loaded.manifest.version === 'string' ? loaded.manifest.version : '0',
+            manifestHash: loaded.manifestHash,
+            manifest: loaded.manifest,
+          }
+        } catch (cause) {
+          manifestError = cause instanceof Error
+            ? redactBridgeText(cause.message)
+            : `无法读取真实 ${pipeline} manifest`
+        }
+      }
+      return {
+        ...buildSpokespersonTemplateAvailability({
+          pipeline,
+          manifest,
+          manifestError,
+          capabilities,
+        }),
+        label: OPENMONTAGE_SPOKESPERSON_PIPELINE_LABELS[pipeline],
+      }
+    })
+    return {
+      status: 200,
+      response: {
+        templates,
+        paidCalls: false,
+        remoteCalls: 0,
+        networkUsed: false,
+        transcriptMode: 'embedded_or_provided_only',
+        realtimeConversation: false,
+      },
+    }
+  }
+
+  async importSpokespersonProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, SPOKESPERSON_PIPELINE_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const consentField = allowed.consent
+    if (consentField !== undefined && consentField !== null) {
+      if (!isPlainObject(consentField)) {
+        throw new OpenMontageApiError('SPOKESPERSON_AUTHORIZATION_REQUIRED', 'consent 必须是包含授权与成本确认字段的对象', 422)
+      }
+      assertAllowedObject(consentField, SPOKESPERSON_CONSENT_KEYS, 'consent')
+    }
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!isOpenMontageSpokespersonPipeline(pipeline)) {
+      throw new OpenMontageApiError('SPOKESPERSON_INVALID', '仅支持 talking-head、avatar-spokesperson 两种口播/数字人流水线', 422)
+    }
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    const brief = requireOptionalString(allowed.brief, 'brief', 4000)
+    const playbook = requireOptionalString(allowed.playbook, 'playbook', 80)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const requestedProvider = requireOptionalString(allowed.requestedProvider, 'requestedProvider', 80)
+    const aspectRatio = requireOptionalString(allowed.aspectRatio, 'aspectRatio', 16)
+    const numeric = (value: unknown, name: string): number | undefined => {
+      if (value === undefined || value === null || value === '') return undefined
+      const parsed = Number(value)
+      if (!Number.isFinite(parsed)) {
+        throw new OpenMontageApiError('SPOKESPERSON_INVALID', `${name} 必须是数字`, 422)
+      }
+      return parsed
+    }
+    const fps = numeric(allowed.fps, 'fps')
+    const maxDurationSec = numeric(allowed.maxDurationSec, 'maxDurationSec')
+    if (!isPlainObject(allowed.sourceVideo)) {
+      throw new OpenMontageApiError('SPOKESPERSON_SOURCE_INVALID', 'sourceVideo 必须是包含 assetId 与授权许可的对象', 422)
+    }
+    const rawSource = allowed.sourceVideo
+    const sourceAssetId = requireNonEmptyString(rawSource.assetId, 'sourceVideo.assetId', 200)
+    if (!isPlainObject(allowed.transcript)) {
+      if (allowed.transcript !== undefined && allowed.transcript !== null) {
+        throw new OpenMontageApiError('SPOKESPERSON_TRANSCRIPT_INVALID', 'transcript 必须是包含 assetId 或 text 的对象', 422)
+      }
+    }
+    const rawTranscript = isPlainObject(allowed.transcript) ? allowed.transcript : {}
+    const transcriptAssetId = typeof rawTranscript.assetId === 'string' ? rawTranscript.assetId.trim() : ''
+    const transcriptText = typeof rawTranscript.text === 'string' ? rawTranscript.text : ''
+    const transcriptMode = typeof rawTranscript.mode === 'string' ? rawTranscript.mode.trim() : ''
+    if (!this.spokesperson) {
+      throw new OpenMontageApiError('SPOKESPERSON_SERVICE_UNAVAILABLE', '未配置口播渲染服务', 503)
+    }
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('SPOKESPERSON_SERVICE_UNAVAILABLE', '流水线 manifest 服务不可用，无法读取真实口播模板 manifest', 503)
+    }
+    if (!this.assets) {
+      throw new OpenMontageApiError('SPOKESPERSON_SERVICE_UNAVAILABLE', '素材库服务不可用，无法读取源视频与转录文件', 503)
+    }
+    let loadedManifest: ReturnType<PipelineService['loadManifest']>
+    try {
+      loadedManifest = this.pipeline.loadManifest(pipeline)
+    } catch (cause) {
+      if (cause instanceof PipelineServiceError) {
+        if (cause.code === 'PIPELINE_NOT_FOUND') {
+          throw new OpenMontageApiError('SPOKESPERSON_MANIFEST_INVALID', cause.message, 422, { reason: cause.code })
+        }
+        throw this.mapPipelineError(cause)
+      }
+      throw cause
+    }
+    const manifestVersion = typeof loadedManifest.manifest.version === 'string' ? loadedManifest.manifest.version : '0'
+    const manifestInput = {
+      name: loadedManifest.name,
+      version: manifestVersion,
+      manifestHash: loadedManifest.manifestHash,
+      manifest: loadedManifest.manifest,
+    }
+    const capabilities = await this.spokesperson.getCapabilities()
+    const availability = buildSpokespersonTemplateAvailability({
+      pipeline,
+      manifest: manifestInput,
+      manifestError: null,
+      capabilities,
+    })
+    if (!availability.available) {
+      if (pipeline === 'avatar-spokesperson') {
+        throw new OpenMontageApiError(
+          'SPOKESPERSON_PROVIDER_UNAVAILABLE',
+          `数字人流水线当前不可用：${availability.disabledReasons.join('；')}`,
+          422,
+          { disabledReasons: availability.disabledReasons },
+        )
+      }
+      throw new OpenMontageApiError(
+        'SPOKESPERSON_TEMPLATE_UNAVAILABLE',
+        `模板 ${pipeline} 当前不可用：${availability.disabledReasons.join('；')}`,
+        422,
+        { disabledReasons: availability.disabledReasons },
+      )
+    }
+    const selectedSegmentIds = Array.isArray(allowed.selectedSegmentIds)
+      ? allowed.selectedSegmentIds as string[]
+      : undefined
+    return this.runIdempotentAsync('project.spokesperson.pipeline.import', key, {
+      pipeline,
+      title: titleInput ?? null,
+      brief: brief || null,
+      playbook: playbook || null,
+      aspectRatio: aspectRatio || null,
+      fps: fps ?? null,
+      maxDurationSec: maxDurationSec ?? null,
+      selectedSegmentIds: selectedSegmentIds ?? null,
+      notes: notes || null,
+      requestedProvider: requestedProvider || null,
+      sourceVideo: allowed.sourceVideo,
+      consent: consentField ?? null,
+      transcript: allowed.transcript ?? null,
+      retentionPolicy,
+      newVersion,
+      settings: {
+        sourceAssetIds: allowed.sourceAssetIds ?? null,
+      },
+    }, undefined, async () => {
+      let probedSource: Awaited<ReturnType<SpokespersonRenderer['probeSource']>>
+      try {
+        probedSource = await this.spokesperson!.probeSource(sourceAssetId)
+      } catch (cause) {
+        throw this.mapSpokespersonError(cause)
+      }
+      let transcriptSource: ClipTranscriptSourceInput | null = null
+      try {
+        if (transcriptText.trim()) {
+          const trimmed = transcriptText.trimStart()
+          const origin: OpenMontageClipTranscriptOrigin = /^WEBVTT\b/i.test(trimmed)
+            ? 'provided_vtt'
+            : /^\[\s*\d/.test(trimmed)
+              ? 'provided_timed'
+              : 'provided_srt'
+          transcriptSource = {
+            originHint: origin,
+            sourceName: '用户粘贴时间码转录',
+            sourceAssetId: null,
+            sourceSha256: createHash('sha256').update(transcriptText, 'utf8').digest('hex'),
+            text: transcriptText,
+          }
+        } else if (transcriptAssetId) {
+          transcriptSource = this.spokesperson!.readTranscriptAsset(transcriptAssetId)
+        } else if (transcriptMode !== 'none') {
+          transcriptSource = await this.spokesperson!.extractEmbeddedSubtitle(sourceAssetId)
+        }
+      } catch (cause) {
+        throw this.mapSpokespersonError(cause)
+      }
+      if (!transcriptSource) {
+        throw new OpenMontageApiError(
+          'SPOKESPERSON_TRANSCRIPT_REQUIRED',
+          '需要提供带时间码的转录文本/SRT/VTT 文件，或源视频内嵌字幕；本机未配置离线 ASR，不虚构说话内容',
+          422,
+        )
+      }
+      let bundle: ReturnType<typeof buildSpokespersonImport>
+      try {
+        const rawBudget = isPlainObject(allowed.budget) ? allowed.budget : undefined
+        const rawConsent = isPlainObject(consentField)
+          ? consentField as OpenMontageSpokespersonAuthorizationInput
+          : {}
+        bundle = buildSpokespersonImport({
+          pipeline,
+          title: titleInput,
+          brief: brief || undefined,
+          playbook: playbook || undefined,
+          aspectRatio: aspectRatio || undefined,
+          fps,
+          maxDurationSec,
+          selectedSegmentIds,
+          notes: notes || undefined,
+          requestedProvider: requestedProvider || undefined,
+          manifest: manifestInput,
+          sourceVideo: {
+            assetId: sourceAssetId,
+            license: typeof rawSource.license === 'string' ? rawSource.license : '',
+            licenseUrl: typeof rawSource.licenseUrl === 'string' ? rawSource.licenseUrl : undefined,
+            author: typeof rawSource.author === 'string' ? rawSource.author : undefined,
+            usageNotes: typeof rawSource.usageNotes === 'string' ? rawSource.usageNotes : undefined,
+            sourceKind: typeof rawSource.sourceKind === 'string' ? rawSource.sourceKind : undefined,
+            presenterName: typeof rawSource.presenterName === 'string' ? rawSource.presenterName : undefined,
+            probe: probedSource.probe,
+            resolved: probedSource.resolved,
+          },
+          transcriptSource,
+          consent: rawConsent,
+          budget: rawBudget
+            ? {
+                currency: typeof rawBudget.currency === 'string' ? rawBudget.currency : undefined,
+                capMinor: rawBudget.capMinor === undefined ? undefined : Number(rawBudget.capMinor),
+              }
+            : undefined,
+          capabilities,
+        })
+      } catch (cause) {
+        throw this.mapSpokespersonError(cause)
+      }
+      const extraction = bundle.extraction
+      let source: ReturnType<typeof normalizeProjectImportSource>
+      try {
+        source = normalizeProjectImportSource(bundle.source)
+      } catch (cause) {
+        if (cause instanceof ProjectImportError) {
+          throw new OpenMontageApiError('SPOKESPERSON_INVALID', `口播来源快照校验失败：${cause.message}`, 422)
+        }
+        throw cause
+      }
+      const defaultTitle = extraction.projectTitle.slice(0, 200) || '真实口播短片'
+      const title = (redactSensitiveText(titleInput ?? defaultTitle).text.trim().slice(0, 200)) || '真实口播短片'
+      const estimated = Math.max(1, Math.min(3600, Math.ceil(extraction.editPlan.totalDurationSec)))
+      const defaults: JsonObject = {
+        topic: `${title} 授权口播短片`.slice(0, 4000),
+        language: extraction.transcript.language === 'unknown' ? 'zh-CN' : extraction.transcript.language,
+        durationSec: estimated,
+        aspectRatio: extraction.aspectRatio,
+        fps: extraction.fps,
+        budget: { currency: extraction.budget.currency, capMinor: extraction.budget.capMinor, requirePaidApproval: true },
+      }
+      const settings = {
+        ...defaults,
+        ...this.buildSettingsPatch(allowed, defaults),
+      }
+      this.validateSourceAssets(settings.sourceAssetIds)
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            manifestVersion: loadedManifest.view.version,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectSpokespersonImport({
+            projectId: project.id,
+            pipeline: extraction.pipeline,
+            sourceKey: source.id,
+            sourceHash: computeSpokespersonSourceHash(extraction),
+            extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+              spokespersonExtraction: {
+                template: extraction.pipeline,
+                path: extraction.path,
+                manifestName: extraction.manifest.name,
+                manifestVersion: extraction.manifest.version,
+                manifestHash: extraction.manifest.manifestHash,
+                playbook: extraction.playbook,
+                aspectRatio: extraction.aspectRatio,
+                editSegmentCount: extraction.editPlan.segments.length,
+                totalDurationSec: extraction.editPlan.totalDurationSec,
+                transcriptOrigin: extraction.transcript.origin,
+                transcriptSegmentCount: extraction.transcript.segmentCount,
+                sourceDurationSec: extraction.sourceVideo.probe.durationSec,
+                provider: extraction.provider.activeProvider,
+                avatarProvidersAvailable: extraction.provider.avatarProvidersAvailable,
+                lipSyncMode: extraction.lipSync.mode,
+                manualLipSyncReviewRequired: true,
+                budgetCapMinor: extraction.budget.capMinor,
+                estimatedCostMinor: 0,
+                redactionCount: extraction.redactionCount,
+                disabledTools: extraction.provider.tools.filter((tool) => !tool.available).map((tool) => tool.name),
+                noFabricatedSpeech: true,
+                realtimeConversation: false,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // best effort
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (linkedAssetId) => this.repo.assetReferenceAvailability(linkedAssetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+        },
+      }
+    })
+  }
+
+  async getSpokespersonImport(projectId: string): Promise<OpenMontageApiResult> {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_SPOKESPERSON_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从口播/数字人流水线导入的，没有口播提取记录')
+    }
+    const spokespersonRecord = this.repo.getProjectSpokespersonImport(project.id)
+    if (!spokespersonRecord) {
+      throw new OpenMontageApiError('SPOKESPERSON_IMPORT_NOT_FOUND', '该项目缺少源视频、转录、授权、许可与剪辑计划提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const renderRecord = this.repo.getProjectSpokespersonRender(project.id)
+    const renderOptions = this.spokesperson
+      ? await this.spokesperson.getRenderOptions()
+      : {
+          rendererAvailable: false,
+          rendererReason: '口播渲染服务未配置',
+          ffmpegStageNote: '口播渲染服务未配置',
+          lipSyncReviewRequired: true as const,
+          realtimeConversation: false as const,
+        }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: spokespersonRecord.extraction,
+        render: renderRecord?.state ?? null,
+        renderOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderSpokesperson(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, SPOKESPERSON_PIPELINE_RENDER_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('SPOKESPERSON_PLAN_NOT_APPROVED', '需要先核对源视频、转录时间码、剪辑计划、字幕策略、授权、许可与预算并显式确认渲染（approvePlan: true）')
+    }
+    if (allowed.lipSyncReviewConfirmed !== true) {
+      throw new OpenMontageApiError('SPOKESPERSON_LIPSYNC_REVIEW_REQUIRED', '渲染前需要人工复核口型与原始语音同步质量并显式确认（lipSyncReviewConfirmed: true）')
+    }
+    const project = this.requireSpokespersonProject(projectId, '渲染口播短片')
+    if (!this.spokesperson) {
+      throw new OpenMontageApiError('SPOKESPERSON_SERVICE_UNAVAILABLE', '未配置口播渲染服务', 503)
+    }
+    const spokespersonRecord = this.repo.getProjectSpokespersonImport(project.id)
+    if (!spokespersonRecord) {
+      throw new OpenMontageApiError('SPOKESPERSON_IMPORT_NOT_FOUND', '该项目缺少源视频、转录、授权、许可与剪辑计划提取记录')
+    }
+    const planHash = this.spokesperson.computePlanHash(spokespersonRecord.extraction)
+    return this.runIdempotentAsync('project.spokesperson.pipeline.render', key, {
+      projectId,
+      planHash,
+      approvePlan: true,
+      lipSyncReviewConfirmed: true,
+    }, projectId, async () => {
+      try {
+        const render = await this.spokesperson!.render({
+          projectId,
+          extraction: spokespersonRecord.extraction,
+          approved: true,
+          lipSyncReviewConfirmed: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'spokesperson.pipeline.rendered',
+          payload: {
+            status: render.status,
+            pipeline: render.pipeline,
+            planHash: render.planHash,
+            outputPath: render.output?.path ?? null,
+            durationSeconds: render.output?.durationSeconds ?? null,
+            width: render.output?.width ?? null,
+            height: render.output?.height ?? null,
+            fps: render.output?.fps ?? null,
+            cutCount: render.output?.cutCount ?? null,
+            editSegmentCount: render.output?.editSegments.length ?? null,
+            subtitleEventCount: render.output?.subtitleEventCount ?? null,
+            subtitleLineCount: render.output?.subtitleLineCount ?? null,
+            lipSyncReviewConfirmed: render.lipSyncReviewConfirmed,
+            lipSyncMode: render.lipSyncReview?.method ?? null,
+            budgetCostMinor: 0,
+            subtitlePath: render.output?.subtitlePath ?? null,
+            subtitleSrtPath: render.output?.subtitleSrtPath ?? null,
+            transcriptPath: render.output?.transcriptPath ?? null,
+            editPlanPath: render.output?.editPlanPath ?? null,
+            licensesPath: render.output?.licensesPath ?? null,
+            consentPath: render.output?.consentPath ?? null,
+            budgetPath: render.output?.budgetPath ?? null,
+            sourcesPath: render.output?.sourcesPath ?? null,
+            voiceCloned: false,
+            avatarSynthesized: false,
+            providerLipSyncUsed: false,
+            realtimeConversation: false,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapSpokespersonError(cause)
+      }
+    })
+  }
+
+  getSpokespersonMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.spokesperson) {
+      throw new OpenMontageApiError('SPOKESPERSON_SERVICE_UNAVAILABLE', '未配置口播渲染服务', 503)
+    }
+    try {
+      return this.spokesperson.getMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapSpokespersonError(cause)
+    }
+  }
+
+  private requireSpokespersonProject(projectId: string, actionLabel: string): VideoProjectRecord {
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许${actionLabel}`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_SPOKESPERSON_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', `该项目不是从口播/数字人流水线导入的，无法${actionLabel}`)
+    }
+    return project
+  }
+
+  private mapSpokespersonError(cause: unknown): unknown {
+    if (cause instanceof SpokespersonError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

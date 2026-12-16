@@ -214,8 +214,8 @@ describe('video project media pipeline persistence (migration v34)', () => {
   it('creates media pipeline tables/indexes/triggers and allows media_pipeline import source type', () => {
     const { db } = openMigrated()
     try {
-      expect(latestSchemaVersion).toBe(35)
-      expect(getSchemaVersion(db)).toBe(35)
+      expect(latestSchemaVersion).toBe(36)
+      expect(getSchemaVersion(db)).toBe(36)
       const names = new Set((db.prepare(
         "SELECT name FROM sqlite_master WHERE name LIKE '%media_pipeline%' ORDER BY name",
       ).all() as Array<{ name: string }>).map((row) => row.name))
@@ -371,7 +371,7 @@ describe('video project media pipeline persistence (migration v34)', () => {
     try {
       reopened.pragma('foreign_keys = ON')
       migrateDatabase(reopened)
-      expect(getSchemaVersion(reopened)).toBe(35)
+      expect(getSchemaVersion(reopened)).toBe(36)
       expect(reopened.pragma('foreign_key_check')).toEqual([])
       expect(reopened.prepare('SELECT id, source_type, title FROM video_project_import_snapshots WHERE id = ?').get(snapshotId))
         .toEqual({ id: snapshotId, source_type: 'animation', title: '既有动画导入' })

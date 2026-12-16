@@ -19,6 +19,7 @@ import { GithubPromoError } from '../../openmontage/GithubPromoRenderer'
 import { ReferenceAnalysisError } from '../../openmontage/ReferenceAnalysisService'
 import { ScreenDemoError } from '../../openmontage/ScreenDemoImport'
 import { AnimationError } from '../../openmontage/AnimationImport'
+import { SpokespersonError } from '../../openmontage/SpokespersonPipelineImport'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -53,7 +54,7 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
-  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError || cause instanceof ScreenDemoError || cause instanceof AnimationError) {
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError || cause instanceof ScreenDemoError || cause instanceof AnimationError || cause instanceof SpokespersonError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -258,6 +259,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     animation: deps.openmontageAnimation,
     mediaPipeline: deps.openmontageMediaPipeline,
     clipPipeline: deps.openmontageClipPipeline,
+    spokesperson: deps.openmontageSpokesperson,
   })
 
   const route = (
@@ -619,6 +621,40 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     const head = request.method === 'HEAD'
     const media = api.getClipPipelineMedia(projectId, {
       candidateId: url.searchParams.get('candidate'),
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.spokesperson.templates', ['GET'], async () => {
+    const result = await api.getSpokespersonTemplates()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.spokesperson.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = await api.getSpokespersonImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importSpokespersonProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.spokesperson.render', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderSpokesperson(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.spokesperson.render.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getSpokespersonMedia(projectId, {
       rangeHeader: request.headers.get('range'),
       download: url.searchParams.get('download') === '1',
       head,

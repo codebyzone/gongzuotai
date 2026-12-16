@@ -64,6 +64,7 @@ import { ScreenDemoRenderer } from './openmontage/ScreenDemoRenderer'
 import { AnimationRenderer } from './openmontage/AnimationRenderer'
 import { MediaPipelineRenderer } from './openmontage/MediaPipelineRenderer'
 import { ClipPipelineRenderer } from './openmontage/ClipPipelineRenderer'
+import { SpokespersonRenderer } from './openmontage/SpokespersonRenderer'
 import { BridgeComposeToolRunner, resolveComposeBridgePaths, type ComposeToolRunner } from './openmontage/ComposeTools'
 import { BridgeAssetToolRunner, CompositeAssetToolRunner, LocalSapiAssetToolRunner, type AssetToolRunner } from './openmontage/AssetTools'
 import { LocalSapiCapabilityProbe } from './openmontage/LocalSapiCapabilityProbe'
@@ -164,6 +165,8 @@ export interface Config {
   openmontageMediaPipeline?: MediaPipelineRenderer
   /** Optional clip pipeline renderer override for embedding/testing. */
   openmontageClipPipeline?: ClipPipelineRenderer
+  /** Optional spokesperson pipeline renderer override for embedding/testing. */
+  openmontageSpokesperson?: SpokespersonRenderer
   /** Optional compose tool runner override for embedding/testing. */
   openmontageComposeToolRunner?: ComposeToolRunner
   /** Optional asset tool runner override for embedding/testing. */
@@ -623,6 +626,16 @@ export async function apply(ctx: Context, config: Config = {}) {
     : config.openmontageClipPipeline
       ?? (openmontageRepo && openmontageWorkspace
         ? new ClipPipelineRenderer({
+            repo: openmontageRepo,
+            workspace: openmontageWorkspace,
+            assets,
+          })
+        : undefined)
+  const openmontageSpokesperson = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageSpokesperson
+      ?? (openmontageRepo && openmontageWorkspace
+        ? new SpokespersonRenderer({
             repo: openmontageRepo,
             workspace: openmontageWorkspace,
             assets,
@@ -1399,7 +1412,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageLlm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLlm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({

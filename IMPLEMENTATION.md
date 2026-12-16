@@ -576,7 +576,7 @@ stateDiagram-v2
 - [x] **T49｜clip-factory / podcast-repurpose**（P1；T15/T31/T45）
   - 实施：从授权长视频抽取转录、精彩片段与竖屏裁切，保留原时间码、说话人、字幕；生成多个候选片段供审核。
   - 验收：真实长视频输出至少两段可播放、时间码可追溯短视频；字幕不越界，不虚构说话内容。
-- [ ] **T50｜talking-head / avatar-spokesperson**（P1；T35/T15）
+- [x] **T50｜talking-head / avatar-spokesperson**（P1；T35/T15）
   - 实施：区分真实口播素材剪辑与数字人供应商；验证授权头像/声音、实际接口及唇同步能力；成本先确认。
   - 验收：实际已授权口播/数字人短片；唇同步质量人工复核；无 provider 或授权时禁用数字人，不冒充实时视频通话。
 - [ ] **T51｜localization-dub 视频翻译**（P1；T35/T49）

@@ -47,12 +47,14 @@ import { ScreenDemoLauncher } from './ScreenDemoLauncher'
 import { AnimationLauncher } from './AnimationLauncher'
 import { MediaPipelineLauncher } from './MediaPipelineLauncher'
 import { ClipPipelineLauncher } from './ClipPipelineLauncher'
+import { SpokespersonLauncher } from './SpokespersonLauncher'
 import { GithubPromoReviewPanel } from './GithubPromoReviewPanel'
 import { ReferenceAnalysisReviewPanel } from './ReferenceAnalysisReviewPanel'
 import { ScreenDemoReviewPanel } from './ScreenDemoReviewPanel'
 import { AnimationReviewPanel } from './AnimationReviewPanel'
 import { MediaPipelineReviewPanel } from './MediaPipelineReviewPanel'
 import { ClipPipelineReviewPanel } from './ClipPipelineReviewPanel'
+import { SpokespersonReviewPanel } from './SpokespersonReviewPanel'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import githubPromoStyles from './githubPromo.css?raw'
@@ -453,6 +455,18 @@ export function VideoStudioPage({
                 onToast={onToast}
               />
               <ClipPipelineLauncher
+                onImported={(projectId) => {
+                  setQuery('')
+                  if (statusFilter !== '') {
+                    setStatusFilter('')
+                  } else {
+                    void loadProjects('')
+                  }
+                  void openProject(projectId)
+                }}
+                onToast={onToast}
+              />
+              <SpokespersonLauncher
                 onImported={(projectId) => {
                   setQuery('')
                   if (statusFilter !== '') {
@@ -1024,6 +1038,7 @@ function ProjectDetailView({
           <AnimationReviewPanel snapshot={snapshot} />
           <MediaPipelineReviewPanel snapshot={snapshot} />
           <ClipPipelineReviewPanel snapshot={snapshot} />
+          <SpokespersonReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

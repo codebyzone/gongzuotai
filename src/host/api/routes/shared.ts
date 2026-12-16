@@ -39,6 +39,7 @@ import type { ScreenDemoRenderer } from '../../openmontage/ScreenDemoRenderer'
 import type { AnimationRenderer } from '../../openmontage/AnimationRenderer'
 import type { MediaPipelineRenderer } from '../../openmontage/MediaPipelineRenderer'
 import type { ClipPipelineRenderer } from '../../openmontage/ClipPipelineRenderer'
+import type { SpokespersonRenderer } from '../../openmontage/SpokespersonRenderer'
 import type { ReferenceAnalysisService } from '../../openmontage/ReferenceAnalysisService'
 import type { VideoProjectRepository } from '../../storage/videoProjectRepository'
 
@@ -108,6 +109,8 @@ export type ApiDeps = {
   openmontageAnimation?: AnimationRenderer
   openmontageMediaPipeline?: MediaPipelineRenderer
   openmontageClipPipeline?: ClipPipelineRenderer
+  /** OpenMontage spokesperson pipeline renderer (authorized real footage editing, local FFmpeg). */
+  openmontageSpokesperson?: SpokespersonRenderer
   /** OpenMontage reference video analysis service (authorized local/remote source, local FFmpeg). */
   openmontageReferenceAnalysis?: ReferenceAnalysisService
   /** OpenMontage text-step LLM adapter (text-only capability probe and decision log). */
