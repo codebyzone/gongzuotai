@@ -7,9 +7,9 @@
 
 - 当前阶段：M5 跨工坊联动（M0–M4 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41
+- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41、T42
 - 进行中任务：无
-- 下一可执行任务：T42（童话书转动画故事）
+- 下一可执行任务：T43（RedFox 热点转解说视频）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | M2 首条 AI 工作流 | 已完成 | T15–T24 全部通过 |
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
-| M5 跨工坊联动 | 进行中 | T39、T40、T41 已通过，T42–T44 待执行 |
+| M5 跨工坊联动 | 进行中 | T39、T40、T41、T42 已通过，T43–T44 待执行 |
 | M6 高级视频 AI 功能 | 未开始 | |
 | M7 测试、安装与产品化 | 未开始 | |
 
@@ -1798,3 +1798,44 @@
   - 下一可执行任务：T42（童话书转动画故事）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T41；未 push）
+
+
+---
+
+## T42 — 童话书转动画故事（2026-12-17）
+
+- 状态：已通过
+- 目标：读取童话书页图、角色参考、故事文本、双语和现有配音，保留私有素材外发默认拒绝；按授权选择本地或远端路径；实际童话项目成片；未授权私有参考图不能外发；双语版本不覆盖原作品。
+- 修改文件：
+  - 新增 `src/shared/openmontage/storybookImport.ts`：童话书导入快照、素材/许可、角色参考、双语/翻译、配音、逐页运镜、渲染模式/语言版本/状态/尝试/输出与导入详情共享类型。
+  - 新增 `src/host/openmontage/StorybookVideoImport.ts`：离线读取页图、角色参考、故事文本、双语与现有配音，生成 `version: 1.0` 提取记录与提醒，校验私有素材归属/用途/类型，固定 `paidCalls: false`，不修改原童话书。
+  - 新增 `src/host/openmontage/StorybookMotionRenderer.ts`：默认本地页图动画（FFmpeg zoompan + 优先复用已有配音/否则本机 Windows SAPI + ASS 中英字幕 + H.264/AAC 逐页合成连续成片）；可选已授权 Muse 图生视频模式仅外发页图、参考图与私有配音永不外发，致命计费/鉴权错误停止自动重试；单页重试保留尝试历史与 `retryFailedOnly` 复用；按语言版本输出独立文件互不覆盖；同源 Range/HEAD/下载媒体响应。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v28 新建不可变 `video_project_storybook_imports`（不可变触发器）与可变 `video_project_storybook_motions`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增童话书导入与渲染状态保存、读取与级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/shared.ts`、`src/host/api/routes/openmontage.ts`、`src/host/index.ts`：新增导入（仅草稿、零副作用、幂等与显式新版本、重复版本返回已有项目 ID）、详情、确认后渲染、状态与媒体路由并接入默认渲染器。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增童话书导入/详情/渲染/媒体 URL 封装，媒体 URL 支持下载与输出 SHA 版本参数。
+  - 新增 `src/client/app/storybook/storybookVideoImportModel.ts`；修改 `StorybookEditor.tsx`、`StorybookPage.tsx`、`storybook.css`：编辑页「生成动画故事」卡片、就绪/禁用原因、重复导入直接打开已有草稿并提示复用。
+  - 新增 `src/client/app/videoStudio/StorybookImportReviewPanel.tsx`、`storybookImportReview.css`；修改 `VideoStudioPage.tsx`、`PaipiangeRoot.tsx`：审核/确认/模式/远程同意/重试/状态/成片预览下载面板与工坊跳转，预览按输出 SHA 重建刷新，容器查询窄屏、44px 控件、减少动画降级。
+  - 新增 `src/host/openmontage/StorybookVideoImport.test.ts`、`StorybookMotion.e2e.test.ts`、`src/host/storage/videoProjectStorybookRepository.test.ts`、`src/client/app/storybook/storybookVideoImportModel.test.ts`、`src/client/app/videoStudio/storybookImportReviewUi.test.tsx`。
+  - 新增 `docs/openmontage/evidence/T42/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T42 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm exec vitest run src/host/openmontage/StorybookVideoImport.test.ts src/host/openmontage/StorybookMotion.e2e.test.ts src/host/storage/videoProjectStorybookRepository.test.ts src/client/app/storybook/storybookVideoImportModel.test.ts src/client/app/videoStudio/storybookImportReviewUi.test.tsx src/host/openmontage/ComicVideoImport.test.ts src/host/openmontage/ComicMotion.e2e.test.ts`
+  - `pnpm exec vitest run src/host/storage/videoProjectRepository.test.ts src/host/storage/StorybookRepository.test.ts`
+  - `pnpm exec vitest run src/host/openmontage/HostApi.e2e.test.ts -t "gzh articles|project imports|imports approved"`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 聚焦测试：7 files / 27 tests passed（T42 真实 E2E 3 tests 覆盖真实 SQLite/API/FFmpeg/Windows SAPI、版本独立成片、重试复用、私有素材保护与注入式 Muse 零真实付费调用）；最终重复导入跳转修复后重跑 2 files / 11 tests passed。
+  - 回归：存储 2 files / 31 tests passed；HostApi 过滤用例 1 passed / 其余跳过。
+  - `pnpm build`：退出码 0；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过；本地与部署 SHA-256 一致：`lib/index.js` `25488004…edc08`、`lib/client.js` `34536901…c5b5a`）。
+  - 实机界面验收：真实 Harness 中临时注入虚构匿名 2 页童话书（1 角色、双语、1 条已有中文配音）并备份 SQLite；界面完成「照片变童话书 → 生成动画故事 → AI 视频工坊审核面板 → 勾选方案确认 → 本地页图动画渲染」。中文版成片 720×900 / 7.988 秒 / 30fps / H.264+AAC / 2 页（123399 bytes，SHA `6d1e131814c7`），第 1 页复用已有配音；双语版成片 720×900 / 18.554 秒 / 30fps / H.264+AAC / 2 页（288784 bytes，SHA `ca2ec83e3bf8`，ASS 含中英 2 行字幕）；再次渲染中文后磁盘仍同时保留中英两版文件，确认双语版本不覆盖原作品。ffprobe 与音轨噪声检测通过（mean -27.8 dB / max -6.1 dB）；真实 `<video>` 元素 `readyState=4`、切换版本后按输出 SHA 重建刷新；同源媒体 Range 206、HEAD `accept-ranges: bytes`、下载附件文件名 `animated-storybook-bilingual.mp4` 且字节/SHA 一致。Muse 选项在未勾选远程授权时保持禁用且未调用。数据库确认项目 `draft`/r1/`source_type=storybook`/`source_revision=4`、导入 1 条、最终渲染 `succeeded`/`approved`/`succeeded_pages=2`/`failed_pages=0`/`paidCalls=false`/`networkUsed=false`/`remoteCalls=0`/`privateAssetsExported=false`、费用 0、运行 0，事件 `project.created` 与 `storybook.motion.rendered` 存在，原书/页/翻译/配音/角色/素材记录与文件哈希均未变。1280×774 与 390×844 无横向溢出，控件最小高度 CSS 44px/46px，减少动画过渡 0.01ms 量级。实机验收发现并修复两项问题：切换语言版本后旧预览未刷新（媒体 URL 加输出 SHA 参数 + `<video key>`）、重复导入 409 未跳转已有草稿（读取 `HostError.details.existingProjectId` 直接跳转并提示复用）。验收后恢复备份、删除夹具与临时目录并以无调试端口重启普通 Harness（5 进程，9222 关闭，v28 迁移正常、T42 表为空）。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T42/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；真实渲染为本机 FFmpeg + Windows SAPI + 虚构夹具；Muse 分支仅由注入式本地运行器验证请求/同意/重试/致命错误语义，未触发真实 Muse。
+- 已知限制与后续事项：
+  - 实机界面验收使用脱敏虚构童话书夹具，完成后已清理并恢复备份；真实成片由同一次实机渲染与 E2E 覆盖。
+  - 审核面板预览始终读取该项目当前最新渲染状态对应的成片，历史语言版本的成片文件仍独立保留在项目目录中，暂未提供历史版本切换下载 UI。
+  - 下一可执行任务：T43（RedFox 热点转解说视频）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T42；未 push）

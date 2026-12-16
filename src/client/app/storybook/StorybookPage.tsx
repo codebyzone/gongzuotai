@@ -15,8 +15,9 @@ import storybookStyles from './storybook.css?raw'
 
 export interface StorybookTarget { bookId: string; pageId: string | null; key: string }
 
-export function StorybookPage({ target, onOpenSettings, onDirtyChange }: {
+export function StorybookPage({ target, onOpenSettings, onDirtyChange, onVideoCreated }: {
   target: StorybookTarget | null; onOpenSettings: () => void; onDirtyChange: (dirty: boolean) => void
+  onVideoCreated?: (projectId: string) => void
 }) {
   const [bookId, setBookId] = useState<string | null>(target?.bookId ?? null)
   const [pageId, setPageId] = useState<string | null>(target?.pageId ?? null)
@@ -127,6 +128,7 @@ export function StorybookPage({ target, onOpenSettings, onDirtyChange }: {
           onOpenSettings={onOpenSettings}
           onDirtyChange={onDirtyChange}
           dirtyRef={dirty}
+          onVideoCreated={onVideoCreated}
         />
       </>
     )

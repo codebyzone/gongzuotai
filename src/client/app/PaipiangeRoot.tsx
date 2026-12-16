@@ -258,6 +258,15 @@ export function PaipiangeRoot() {
     setMobileOpen(false)
   }
 
+  const openVideoProjectFromStorybook = (projectId: string) => {
+    setStorybookTarget(null)
+    setVideoTargetProjectId(projectId)
+    setStudio(null)
+    setActivePage('videoStudio')
+    setSelectedCreation(null)
+    setMobileOpen(false)
+  }
+
   const openCreation = (creation: CreationRecord) => {
     if (!canLeaveStorybook()) return
     setVideoTargetProjectId(null)
@@ -493,7 +502,7 @@ export function PaipiangeRoot() {
             {activePage === 'home' && !studio && <HomePage inspirationIndex={inspirationIndex} activeCategory={activeCategory} creations={creations} carouselImages={carouselImages} carouselIntervalMs={carouselIntervalMs} homeTemplates={homeTemplates} onCategory={setActiveCategory} onShuffle={shuffleInspiration} onOpenStudio={openStudio} onOpenCreation={openCreation} onNavigate={navigate} onToast={showToast} />}
             {activePage === 'create' && !studio && <CreateHub onOpenStudio={openStudio} />}
             {studio === 'graphic' && <GraphicStudioPage onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null) }} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
-            {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} />}
+            {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} onVideoCreated={openVideoProjectFromStorybook} />}
             {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} onVideoCreated={openVideoProjectFromComic} />}
             {studio === 'gzh' && <GzhStudioPage targetProjectId={gzhTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} onVideoCreated={openVideoProjectFromGzh} />}
             {activePage === 'videoStudio' && !studio && <VideoStudioPage status={openMontageStatus} targetProjectId={videoTargetProjectId} onTargetConsumed={() => setVideoTargetProjectId(null)} onToast={showToast} onOpenSettings={() => navigate('settings')} />}

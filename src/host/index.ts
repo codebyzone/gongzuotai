@@ -57,6 +57,7 @@ import { EditService } from './openmontage/Edit'
 import { ComposeService } from './openmontage/Compose'
 import { DeliveryService } from './openmontage/Delivery'
 import { ComicMotionRenderer } from './openmontage/ComicMotionRenderer'
+import { StorybookMotionRenderer } from './openmontage/StorybookMotionRenderer'
 import { BridgeComposeToolRunner, resolveComposeBridgePaths, type ComposeToolRunner } from './openmontage/ComposeTools'
 import { BridgeAssetToolRunner, CompositeAssetToolRunner, LocalSapiAssetToolRunner, type AssetToolRunner } from './openmontage/AssetTools'
 import { LocalSapiCapabilityProbe } from './openmontage/LocalSapiCapabilityProbe'
@@ -143,6 +144,8 @@ export interface Config {
   openmontageDelivery?: DeliveryService
   /** Optional comic motion renderer override for embedding/testing. */
   openmontageComicMotion?: ComicMotionRenderer
+  /** Optional storybook motion renderer override for embedding/testing. */
+  openmontageStorybookMotion?: StorybookMotionRenderer
   /** Optional compose tool runner override for embedding/testing. */
   openmontageComposeToolRunner?: ComposeToolRunner
   /** Optional asset tool runner override for embedding/testing. */
@@ -521,6 +524,23 @@ export async function apply(ctx: Context, config: Config = {}) {
             const museConfigs = listMuseVideoConfigs(settings)
             const firstMuse = museConfigs[0]
             return new ComicMotionRenderer({
+              repo: openmontageRepo,
+              workspace: openmontageWorkspace,
+              assets,
+              narrationRunner: new LocalSapiAssetToolRunner(),
+              videoRunner: firstMuse ? new MuseVideoAssetToolRunner({ settings, museTasks, assets }) : null,
+              museProvider: firstMuse ? museVideoProviderId(firstMuse.backendId) : null,
+            })
+          })()
+        : undefined)
+  const openmontageStorybookMotion = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageStorybookMotion
+      ?? (openmontageRepo && openmontageWorkspace
+        ? (() => {
+            const museConfigs = listMuseVideoConfigs(settings)
+            const firstMuse = museConfigs[0]
+            return new StorybookMotionRenderer({
               repo: openmontageRepo,
               workspace: openmontageWorkspace,
               assets,
@@ -1301,7 +1321,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageLlm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageLlm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({

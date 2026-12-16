@@ -25,6 +25,14 @@ import type {
   RenderOpenMontageComicMotionInput,
   RenderOpenMontageComicMotionResult,
 } from '../../../shared/openmontage/comicImport'
+import type {
+  ImportOpenMontageStorybookProjectInput,
+  ImportOpenMontageStorybookProjectResult,
+  OpenMontageStorybookImportDetail,
+  OpenMontageStorybookMotionState,
+  RenderOpenMontageStorybookMotionInput,
+  RenderOpenMontageStorybookMotionResult,
+} from '../../../shared/openmontage/storybookImport'
 
 export type {
   ImportOpenMontageGzhProjectInput,
@@ -55,6 +63,30 @@ export type {
   RenderOpenMontageComicMotionInput,
   RenderOpenMontageComicMotionResult,
 } from '../../../shared/openmontage/comicImport'
+
+export type {
+  ImportOpenMontageStorybookProjectInput,
+  ImportOpenMontageStorybookProjectResult,
+  OpenMontageStorybookAudioRef,
+  OpenMontageStorybookAudioSummary,
+  OpenMontageStorybookCharacter,
+  OpenMontageStorybookExtraction,
+  OpenMontageStorybookImportDetail,
+  OpenMontageStorybookLanguages,
+  OpenMontageStorybookMotionAttempt,
+  OpenMontageStorybookMotionMode,
+  OpenMontageStorybookMotionOutput,
+  OpenMontageStorybookMotionPageState,
+  OpenMontageStorybookMotionSpec,
+  OpenMontageStorybookMotionState,
+  OpenMontageStorybookPage,
+  OpenMontageStorybookPrivateMaterial,
+  OpenMontageStorybookStyle,
+  OpenMontageStorybookTranslationRef,
+  OpenMontageStorybookVariant,
+  RenderOpenMontageStorybookMotionInput,
+  RenderOpenMontageStorybookMotionResult,
+} from '../../../shared/openmontage/storybookImport'
 
 export type OpenMontageProjectStatus =
   | 'draft'
@@ -544,6 +576,56 @@ export function getOpenMontageComicMotion(projectId: string): Promise<{
 
 export function openMontageComicMotionMediaUrl(projectId: string, download = false): string {
   return `${BASE}.openmontage.comic.motion.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}`
+}
+
+
+export function importOpenMontageStorybookProject(
+  input: ImportOpenMontageStorybookProjectInput,
+): Promise<ImportOpenMontageStorybookProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageStorybookProjectResult>('.openmontage.storybook.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageStorybookImport(projectId: string): Promise<OpenMontageStorybookImportDetail> {
+  return apiFetch<OpenMontageStorybookImportDetail>(`.openmontage.storybook.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageStorybookMotion(
+  projectId: string,
+  input: RenderOpenMontageStorybookMotionInput,
+): Promise<RenderOpenMontageStorybookMotionResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RenderOpenMontageStorybookMotionResult>(`.openmontage.storybook.motion?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageStorybookMotion(projectId: string): Promise<{
+  projectId: string
+  motion: OpenMontageStorybookMotionState
+  paidCalls: boolean
+  remoteCalls: number
+  networkUsed: boolean
+  privateAssetsExported: boolean
+}> {
+  return apiFetch(`.openmontage.storybook.motion?id=${encodeURIComponent(projectId)}`)
+}
+
+export function openMontageStorybookMotionMediaUrl(projectId: string, download = false, version?: string): string {
+  const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
+  return `${BASE}.openmontage.storybook.motion.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
 }
 
 export interface SyncOpenMontageImportSourceStatusInput {

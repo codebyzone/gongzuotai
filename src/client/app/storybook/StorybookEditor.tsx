@@ -1,6 +1,6 @@
 import {
   ArrowDown, ArrowLeft, ArrowUp, BookOpen, BookOpenText, CaretLeft, CaretRight,
-  CheckCircle, ClockCounterClockwise, Export, FloppyDisk, MagnifyingGlassPlus, Plus, Sparkle, SpeakerHigh, Translate, Trash,
+  CheckCircle, ClockCounterClockwise, Export, FilmSlate, FloppyDisk, MagnifyingGlassPlus, Plus, Sparkle, SpeakerHigh, Translate, Trash,
 } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { buildSpreadPairs, computePageTypography, resolveLayoutSpec, STORYBOOK_LAYOUTS } from '../../../shared/storybook/layout'
@@ -21,6 +21,9 @@ import {
   imageStatusLabels, readStorybookUpload, saveLastModelPicks, selectedPage, settingsEqual, storybookError,
 } from './storybookState'
 import { useStorybook } from './useStorybook'
+import { getStorybookVideoImportEligibility } from './storybookVideoImportModel'
+import { HostError, importOpenMontageStorybookProject } from '../hostClient'
+import { createClientRequestId } from '../videoStudio/videoStudioModel'
 
 function PrivateImage({ bookId, assetId, alt }: { bookId: string; assetId: string; alt: string }) {
   const [failed, setFailed] = useState(false)
@@ -54,10 +57,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
-export function StorybookEditor({ bookId, initialPageId, backends, modelError, onBack, onDeleted, onOpenSettings, onDirtyChange, dirtyRef }: {
+export function StorybookEditor({ bookId, initialPageId, backends, modelError, onBack, onDeleted, onOpenSettings, onDirtyChange, dirtyRef, onVideoCreated }: {
   bookId: string; initialPageId: string | null; backends: Backend[]; modelError: string
   onBack: () => void; onDeleted: () => void; onOpenSettings: () => void
-  onDirtyChange: (dirty: boolean) => void; dirtyRef: MutableRefObject<boolean>
+  onDirtyChange: (dirty: boolean) => void; dirtyRef: MutableRefObject<boolean>; onVideoCreated?: (projectId: string) => void
 }) {
   const { detail, error, connectionError, notice, busy, refresh, run } = useStorybook(bookId)
   const [draft, setDraft] = useState<{ value: StorybookSettings; revision: number } | null>(null)
@@ -80,6 +83,11 @@ export function StorybookEditor({ bookId, initialPageId, backends, modelError, o
   const [enAlias, setEnAlias] = useState('')
   const [trDraft, setTrDraft] = useState<{ pageId: string; title: string; text: string } | null>(null)
   const [pageId, setPageId] = useState(initialPageId)
+  const [videoImportBusy, setVideoImportBusy] = useState(false)
+  const [videoImportError, setVideoImportError] = useState('')
+  const [videoImportNotice, setVideoImportNotice] = useState('')
+  const videoImportRef = useRef<{ fingerprint: string; id: string } | null>(null)
+  const videoImportBusyRef = useRef(false)
   const [tab, setTab] = useState<'canvas' | 'pages' | 'settings'>('canvas')
   const [pastePurpose, setPastePurpose] = useState<'source' | 'reference'>('source')
   const settingsRef = useRef<HTMLElement>(null)
@@ -181,6 +189,63 @@ export function StorybookEditor({ bookId, initialPageId, backends, modelError, o
     return () => clearTimeout(timer)
   }, [pageDraft, busy, connectionError, draft, consentDraft, flushPageDraft])
 
+  const startVideoImport = async () => {
+    if (!detail || videoImportBusyRef.current) return
+    const eligibility = getStorybookVideoImportEligibility(detail)
+    if (!eligibility.eligible) {
+      setVideoImportError(eligibility.reason || '当前童话书暂不满足生成动画故事的条件')
+      return
+    }
+    if (dirty || busy) {
+      setVideoImportError('请先等待自动保存完成并确认没有进行中的后台任务，再生成动画故事')
+      return
+    }
+    const fingerprint = `${detail.book.id}:${detail.book.revision}:${detail.book.updatedAt}`
+    if (!videoImportRef.current || videoImportRef.current.fingerprint !== fingerprint) {
+      videoImportRef.current = { fingerprint, id: createClientRequestId() }
+    }
+    videoImportBusyRef.current = true
+    setVideoImportBusy(true)
+    setVideoImportError('')
+    setVideoImportNotice('')
+    try {
+      const result = await importOpenMontageStorybookProject({
+        clientRequestId: videoImportRef.current.id,
+        storybookProjectId: detail.book.id,
+        pipeline: 'animated-explainer',
+        title: detail.book.title || `${detail.book.settings.protagonistName || '小小主角'}的童话书`,
+        topic: detail.book.settings.description || detail.book.title || '专属童话书',
+        language: 'zh-CN',
+        aspectRatio: detail.book.settings.pageLayout === 'square' ? '1:1' : '4:5',
+        fps: 30,
+        retentionPolicy: 'retain_snapshot',
+      })
+      videoImportRef.current = null
+      const nextProjectId = String(result.project.id)
+      setVideoImportNotice(
+        result.duplicate
+          ? '同一童话书版本已创建过视频草稿，已直接打开该草稿；不会自动渲染或扣费。'
+          : '已创建动画故事视频草稿，原童话书未修改；请在视频工坊审核方案后手动开始渲染，不会自动扣费。',
+      )
+      if (onVideoCreated) onVideoCreated(nextProjectId)
+    } catch (cause) {
+      const existingProjectId = cause instanceof HostError && cause.code === 'IMPORT_VERSION_EXISTS'
+        && typeof cause.details?.existingProjectId === 'string'
+        ? cause.details.existingProjectId
+        : ''
+      if (existingProjectId) {
+        videoImportRef.current = null
+        setVideoImportNotice('该童话书版本已有动画故事视频草稿，已直接打开该草稿；不会自动渲染或扣费。')
+        if (onVideoCreated) onVideoCreated(existingProjectId)
+      } else {
+        setVideoImportError(cause instanceof Error && cause.message ? cause.message : '生成动画故事草稿失败，请稍后重试')
+      }
+    } finally {
+      videoImportBusyRef.current = false
+      setVideoImportBusy(false)
+    }
+  }
+
   if (!detail) {
     return (
       <section className="pa-sb">
@@ -205,6 +270,7 @@ export function StorybookEditor({ bookId, initialPageId, backends, modelError, o
   const revision = { bookId, expectedRevision: book.revision }
   const request = () => ({ ...revision, clientRequestId: crypto.randomUUID() })
   const blocked = busy || Boolean(connectionError)
+  const videoImportEligibility = getStorybookVideoImportEligibility(detail)
 
   const generationReason = (action: 'character' | 'plan' | 'illustration' | 'verify') => {
     if (blocked) return '等待操作完成或恢复 Host 连接。'
@@ -548,6 +614,30 @@ export function StorybookEditor({ bookId, initialPageId, backends, modelError, o
         </div>
       )}
       {notice && <p className="pa-sb-notice" role="status">{notice}</p>}
+
+      <section className="pa-sb-video-import" data-testid="storybook-video-import-card" aria-labelledby="pa-sb-video-import-title">
+        <div>
+          <h2 id="pa-sb-video-import-title">生成动画故事</h2>
+          <p>读取当前童话书的页图、角色参考、双语文本与现有配音，在视频工坊创建动画故事草稿。私有素材默认仅本地使用；只创建草稿，不会自动渲染或调用付费 API，也不会修改原始童话书。</p>
+          <p className="pa-sb-hint" id="pa-sb-video-import-hint">
+            {videoImportEligibility.eligible
+              ? `已就绪：${videoImportEligibility.illustratedPages}/${videoImportEligibility.pageCount} 页插图可用；点击后进入视频工坊审核并选择本地或已授权远端渲染。`
+              : videoImportEligibility.reason}
+          </p>
+          {videoImportError && <p className="pa-sb-error" role="alert" data-testid="storybook-video-import-error">{videoImportError}</p>}
+          {videoImportNotice && <p className="pa-sb-notice" role="status" data-testid="storybook-video-import-notice">{videoImportNotice}</p>}
+        </div>
+        <button
+          type="button"
+          className="pa-primary-button"
+          data-testid="storybook-video-import-button"
+          aria-describedby="pa-sb-video-import-hint"
+          disabled={!videoImportEligibility.eligible || videoImportBusy || dirty || busy || !onVideoCreated}
+          onClick={() => void startVideoImport()}
+        >
+          <FilmSlate size={16} aria-hidden="true" />{videoImportBusy ? '正在创建草稿…' : '生成动画故事'}
+        </button>
+      </section>
 
       <section className="pa-sb-wizard pa-panel" aria-label="4 步创作引导">
         <ol className="pa-sb-steps">

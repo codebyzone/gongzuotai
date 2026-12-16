@@ -26,6 +26,10 @@ import type { GzhPipelineService } from '../gzh/GzhPipelineService'
 import { ComicVideoImportError, buildComicVideoImport } from './ComicVideoImport'
 import { ComicMotionError, type ComicMotionRenderer } from './ComicMotionRenderer'
 import type { ComicRepository } from '../storage/comicRepository'
+import { StorybookError } from '../../shared/storybook/types'
+import type { StorybookService } from '../storybook/StorybookService'
+import { StorybookVideoImportError, buildStorybookVideoImport } from './StorybookVideoImport'
+import { StorybookMotionError, type StorybookMotionRenderer } from './StorybookMotionRenderer'
 import {
   ProjectImportError,
   buildProjectImportDetail,
@@ -155,6 +159,21 @@ const COMIC_MOTION_KEYS = new Set([
   'maxRetries',
   'retryFailedOnly',
 ])
+const STORYBOOK_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'storybookProjectId',
+  'newVersion',
+  'retentionPolicy',
+])
+const STORYBOOK_MOTION_KEYS = new Set([
+  'clientRequestId',
+  'mode',
+  'variant',
+  'approvePlan',
+  'allowRemoteAssets',
+  'maxRetries',
+  'retryFailedOnly',
+])
 
 export class OpenMontageApiError extends Error {
   constructor(
@@ -188,6 +207,8 @@ export interface OpenMontageApiServiceOptions {
   gzh?: GzhPipelineService
   comicRepo?: ComicRepository
   comicMotion?: ComicMotionRenderer
+  storybookService?: StorybookService
+  storybookMotion?: StorybookMotionRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -202,11 +223,11 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
-  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
+  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
   }
-  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
   if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE') return 403
   if (
     code === 'REVISION_CONFLICT'
@@ -246,6 +267,12 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'COMIC_MOTION_PLAN_NOT_APPROVED'
     || code === 'COMIC_REMOTE_ASSET_CONSENT_REQUIRED'
     || code === 'COMIC_MOTION_IMAGE_MISSING'
+    || code === 'STORYBOOK_PROJECT_NOT_READY'
+    || code === 'STORYBOOK_MOTION_PLAN_NOT_APPROVED'
+    || code === 'STORYBOOK_PRIVATE_ASSET_CONSENT_REQUIRED'
+    || code === 'STORYBOOK_PRIVATE_ASSET_REJECTED'
+    || code === 'STORYBOOK_MOTION_IMAGE_MISSING'
+    || code === 'STORYBOOK_MOTION_VARIANT_UNAVAILABLE'
   ) return 409
   if (
     code === 'RESEARCH_SOURCES_INVALID'
@@ -321,7 +348,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'COMPOSE_STALE'
     || code === 'APPROVAL_HASH_MISMATCH'
   ) return 409
-  if (code === 'ASSET_GENERATION_FAILED' || code === 'ASSET_TOOL_FAILED' || code === 'EDIT_PROBE_FAILED' || code === 'EDIT_MIX_FAILED' || code === 'COMPOSE_RENDER_FAILED' || code === 'COMIC_MOTION_RENDER_FAILED') return 502
+  if (code === 'ASSET_GENERATION_FAILED' || code === 'ASSET_TOOL_FAILED' || code === 'EDIT_PROBE_FAILED' || code === 'EDIT_MIX_FAILED' || code === 'COMPOSE_RENDER_FAILED' || code === 'COMIC_MOTION_RENDER_FAILED' || code === 'STORYBOOK_MOTION_RENDER_FAILED') return 502
   if (code === 'RESEARCH_ARTIFACT_NOT_FOUND' || code === 'PROPOSAL_ARTIFACT_NOT_FOUND' || code === 'SCRIPT_ARTIFACT_NOT_FOUND' || code === 'SCENE_PLAN_ARTIFACT_NOT_FOUND' || code === 'ASSET_ARTIFACT_NOT_FOUND' || code === 'EDIT_ARTIFACT_NOT_FOUND' || code === 'COMPOSE_ARTIFACT_NOT_FOUND') return 404
   if (
     code === 'ENGINE_MISSING'
@@ -371,6 +398,9 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'COMIC_SERVICE_UNAVAILABLE'
     || code === 'COMIC_MOTION_SERVICE_UNAVAILABLE'
     || code === 'COMIC_MUSE_UNAVAILABLE'
+    || code === 'STORYBOOK_SERVICE_UNAVAILABLE'
+    || code === 'STORYBOOK_MOTION_SERVICE_UNAVAILABLE'
+    || code === 'STORYBOOK_MUSE_UNAVAILABLE'
   ) return 503
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
@@ -397,6 +427,8 @@ export class OpenMontageApiService {
   private readonly gzh?: GzhPipelineService
   private readonly comicRepo?: ComicRepository
   private readonly comicMotion?: ComicMotionRenderer
+  private readonly storybookService?: StorybookService
+  private readonly storybookMotion?: StorybookMotionRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -419,6 +451,8 @@ export class OpenMontageApiService {
     this.gzh = options.gzh
     this.comicRepo = options.comicRepo
     this.comicMotion = options.comicMotion
+    this.storybookService = options.storybookService
+    this.storybookMotion = options.storybookMotion
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -1570,6 +1604,442 @@ export class OpenMontageApiService {
 
   private mapComicMotionError(cause: unknown): unknown {
     if (cause instanceof ComicMotionError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async importStorybookProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, STORYBOOK_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const storybookProjectId = requireNonEmptyString(allowed.storybookProjectId, 'storybookProjectId', 200)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    if (!this.storybookService) {
+      throw new OpenMontageApiError('STORYBOOK_SERVICE_UNAVAILABLE', '童话书工坊服务不可用，无法读取童话书作品', 503)
+    }
+    let detail: ReturnType<StorybookService['detail']>
+    try {
+      detail = this.storybookService.detail(storybookProjectId)
+    } catch (cause) {
+      if (cause instanceof StorybookError) {
+        if (cause.status === 404) {
+          throw new OpenMontageApiError('STORYBOOK_PROJECT_NOT_FOUND', '童话书作品不存在或已删除，无法生成动画故事', 404)
+        }
+        throw new OpenMontageApiError('STORYBOOK_PROJECT_INVALID', cause.message, 422)
+      }
+      throw cause
+    }
+    let bundle: ReturnType<typeof buildStorybookVideoImport>
+    try {
+      bundle = buildStorybookVideoImport(detail, {
+        lookupAsset: this.assets
+          ? (assetId) => {
+              const asset = this.assets!.getById(assetId)
+              if (!asset) return null
+              const deleted = asset.deletedAt !== null
+              const readable = !deleted && this.assets!.readVerifiedContent(assetId) !== null
+              return {
+                id: asset.id,
+                name: asset.name,
+                kind: asset.kind,
+                mimeType: asset.mimeType,
+                contentSha256: asset.contentSha256,
+                sizeBytes: asset.sizeBytes,
+                deleted,
+                privateBookId: asset.privateBookId,
+                privatePurpose: asset.privatePurpose,
+                readable,
+              }
+            }
+          : undefined,
+      })
+    } catch (cause) {
+      if (cause instanceof StorybookVideoImportError) {
+        throw new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+      }
+      throw cause
+    }
+    let source: ReturnType<typeof normalizeProjectImportSource>
+    try {
+      source = normalizeProjectImportSource(bundle.source)
+    } catch (cause) {
+      if (cause instanceof ProjectImportError) {
+        throw new OpenMontageApiError('STORYBOOK_PROJECT_INVALID', `童话书快照校验失败：${cause.message}`, 422)
+      }
+      throw cause
+    }
+    const defaultTitle = source.title.length > 200 ? source.title.slice(0, 200) : source.title
+    const title = allowed.title === undefined
+      ? requireNonEmptyString(defaultTitle, 'title', 200)
+      : requireNonEmptyString(allowed.title, 'title', 200)
+    const defaultTopic = source.title.length > 4000 ? source.title.slice(0, 4000) : source.title
+    const estimated = Math.max(4, Math.min(600, Math.round(bundle.extraction.estimatedDurationSec || 4)))
+    const defaults: JsonObject = {
+      topic: defaultTopic,
+      language: 'zh-CN',
+      durationSec: estimated,
+      aspectRatio: bundle.extraction.aspectRatio || '4:5',
+      fps: 30,
+      budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+    }
+    const settings = {
+      ...defaults,
+      ...this.buildSettingsPatch(allowed, defaults),
+    }
+    this.validateSourceAssets(settings.sourceAssetIds)
+    const requestPayload = {
+      storybookProjectId,
+      storybookRevision: source.revision,
+      sourceHash: source.snapshotHash,
+      title,
+      pipeline,
+      newVersion,
+      retentionPolicy,
+      settings,
+    }
+    return this.runIdempotentAsync('project.storybook.import', key, requestPayload, undefined, async () => {
+      if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+        throw new OpenMontageApiError(
+          'SOURCE_REFERENCE_MISSING',
+          '来源童话书已删除或引用缺失，按 require_source 策略拒绝导入；可改用 retain_snapshot 保留合法快照',
+          409,
+          {
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            retentionPolicy,
+          },
+        )
+      }
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            manifestVersion,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectStorybookImport({
+            projectId: project.id,
+            sourceProjectId: source.id,
+            sourceRevision: source.revision,
+            extraction: bundle.extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+              },
+              storybookExtraction: {
+                sourceProjectId: bundle.extraction.sourceProjectId,
+                sourceRevision: bundle.extraction.sourceRevision,
+                pageCount: bundle.extraction.pageCount,
+                characterCount: bundle.extraction.characterCount,
+                languages: bundle.extraction.languages,
+                audioSummary: bundle.extraction.audioSummary,
+                privateMaterial: bundle.extraction.privateMaterial,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // Keep original DB error; workspace cleanup is best-effort.
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (assetId) => this.repo.assetReferenceAvailability(assetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(bundle.extraction) as unknown as JsonObject,
+          paidCalls: false,
+        },
+      }
+    })
+  }
+
+  getStorybookImport(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'storybook') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从童话书工坊导入的，没有童话书提取记录')
+    }
+    const storybookRecord = this.repo.getProjectStorybookImport(project.id)
+    if (!storybookRecord) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该童话书导入项目缺少页面与角色提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const motionRecord = this.repo.getProjectStorybookMotion(project.id)
+    const motionOptions = this.storybookMotion?.getMotionOptions() ?? {
+      localMotionAvailable: false,
+      localMotionReason: '动画故事渲染服务不可用',
+      museAvailable: false,
+      museReason: '动画故事渲染服务不可用',
+    }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: storybookRecord.extraction,
+        motion: motionRecord?.state ?? null,
+        motionOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderStorybookMotion(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, STORYBOOK_MOTION_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const mode = allowed.mode === 'local_page_motion' || allowed.mode === 'muse_image_to_video' ? allowed.mode : null
+    if (!mode) {
+      throw new OpenMontageApiError('STORYBOOK_MOTION_INVALID', 'mode 必须为 local_page_motion 或 muse_image_to_video')
+    }
+    const variant = allowed.variant === 'zh-CN' || allowed.variant === 'en-US' || allowed.variant === 'bilingual' ? allowed.variant : null
+    if (!variant) {
+      throw new OpenMontageApiError('STORYBOOK_MOTION_INVALID', 'variant 必须为 zh-CN、en-US 或 bilingual')
+    }
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('STORYBOOK_MOTION_PLAN_NOT_APPROVED', '需要先显式确认动画故事方案（approvePlan: true）后才能开始渲染')
+    }
+    if (allowed.allowRemoteAssets !== undefined && typeof allowed.allowRemoteAssets !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'allowRemoteAssets 必须是布尔值')
+    }
+    let maxRetries = 1
+    if (allowed.maxRetries !== undefined) {
+      if (
+        typeof allowed.maxRetries !== 'number'
+        || !Number.isInteger(allowed.maxRetries)
+        || allowed.maxRetries < 0
+        || allowed.maxRetries > 3
+      ) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'maxRetries 必须是 0 到 3 之间的整数')
+      }
+      maxRetries = allowed.maxRetries
+    }
+    if (allowed.retryFailedOnly !== undefined && typeof allowed.retryFailedOnly !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'retryFailedOnly 必须是布尔值')
+    }
+    const retryFailedOnly = allowed.retryFailedOnly === true
+    const allowRemoteAssets = allowed.allowRemoteAssets === true
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许渲染动画故事`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'storybook') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从童话书工坊导入的，无法渲染动画故事')
+    }
+    const storybookRecord = this.repo.getProjectStorybookImport(project.id)
+    if (!storybookRecord) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该童话书导入项目缺少动画故事提取记录')
+    }
+    if (!this.storybookMotion) {
+      throw new OpenMontageApiError('STORYBOOK_MOTION_SERVICE_UNAVAILABLE', '未配置动画故事渲染服务', 503)
+    }
+    const planHash = this.storybookMotion.computePlanHash(storybookRecord.extraction, mode, variant, maxRetries, allowRemoteAssets)
+    const requestPayload = {
+      projectId,
+      planHash,
+      mode,
+      variant,
+      approvePlan: true,
+      allowRemoteAssets,
+      maxRetries,
+      retryFailedOnly,
+    }
+    return this.runIdempotentAsync('project.storybook.motion', key, requestPayload, projectId, async () => {
+      try {
+        const motion = await this.storybookMotion!.render({
+          projectId,
+          extraction: storybookRecord.extraction,
+          mode,
+          variant,
+          approved: true,
+          allowRemoteAssets,
+          maxRetries,
+          retryFailedOnly,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'storybook.motion.rendered',
+          payload: {
+            mode,
+            variant,
+            status: motion.status,
+            planHash: motion.planHash,
+            succeededPages: motion.succeededPages,
+            failedPages: motion.failedPages,
+            outputPath: motion.output?.path ?? null,
+            paidCalls: motion.paidCalls,
+            remoteCalls: motion.remoteCalls,
+            networkUsed: motion.networkUsed,
+            privateAssetsExported: motion.privateAssetsExported,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            motion: redactImportStrings(motion) as unknown as JsonObject,
+            paidCalls: motion.paidCalls,
+            remoteCalls: motion.remoteCalls,
+            networkUsed: motion.networkUsed,
+            privateAssetsExported: motion.privateAssetsExported,
+          },
+        }
+      } catch (cause) {
+        throw this.mapStorybookMotionError(cause)
+      }
+    })
+  }
+
+  getStorybookMotion(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectStorybookMotion(project.id)
+    if (!record) {
+      throw new OpenMontageApiError('STORYBOOK_MOTION_STATE_NOT_FOUND', '该视频项目尚未渲染动画故事')
+    }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        projectId,
+        motion: record.state,
+        paidCalls: record.state.paidCalls,
+        remoteCalls: record.state.remoteCalls,
+        networkUsed: record.state.networkUsed,
+        privateAssetsExported: record.state.privateAssetsExported,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  getStorybookMotionMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.storybookMotion) {
+      throw new OpenMontageApiError('STORYBOOK_MOTION_SERVICE_UNAVAILABLE', '未配置动画故事渲染服务', 503)
+    }
+    try {
+      return this.storybookMotion.getMotionMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapStorybookMotionError(cause)
+    }
+  }
+
+  private mapStorybookMotionError(cause: unknown): unknown {
+    if (cause instanceof StorybookMotionError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

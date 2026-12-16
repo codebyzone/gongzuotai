@@ -11,6 +11,8 @@ import { OpenMontageStageError } from '../../openmontage/OpenMontageStageQueue'
 import { GzhVideoImportError } from '../../openmontage/GzhVideoImport'
 import { ComicVideoImportError } from '../../openmontage/ComicVideoImport'
 import { ComicMotionError } from '../../openmontage/ComicMotionRenderer'
+import { StorybookVideoImportError } from '../../openmontage/StorybookVideoImport'
+import { StorybookMotionError } from '../../openmontage/StorybookMotionRenderer'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -39,7 +41,7 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
-  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError) {
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -235,6 +237,8 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     gzh: deps.gzh,
     comicRepo: deps.comicRepo,
     comicMotion: deps.openmontageComicMotion,
+    storybookService: deps.storybooks,
+    storybookMotion: deps.openmontageStorybookMotion,
   })
 
   const route = (
@@ -338,6 +342,40 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     const projectId = requireProjectId(url)
     const head = request.method === 'HEAD'
     const media = api.getComicMotionMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.storybook.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getStorybookImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importStorybookProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.storybook.motion', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getStorybookMotion(projectId)
+      return json(result.response, result.status)
+    }
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderStorybookMotion(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.storybook.motion.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getStorybookMotionMedia(projectId, {
       rangeHeader: request.headers.get('range'),
       download: url.searchParams.get('download') === '1',
       head,

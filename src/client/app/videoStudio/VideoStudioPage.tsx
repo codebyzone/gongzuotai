@@ -38,8 +38,10 @@ import { CostPanel } from './CostPanel'
 import { DeliveryPanel } from './DeliveryPanel'
 import { PostProductionPanel } from './PostProductionPanel'
 import { ComicImportReviewPanel } from './ComicImportReviewPanel'
+import { StorybookImportReviewPanel } from './StorybookImportReviewPanel'
 import { GzhImportReviewPanel } from './GzhImportReviewPanel'
 import comicImportReviewStyles from './comicImportReview.css?raw'
+import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import { PipelineTimelinePanel } from './PipelineTimelinePanel'
 import { StoryEditorPanel } from './StoryEditorPanel'
 import {
@@ -315,6 +317,7 @@ export function VideoStudioPage({
       <style>{deliveryPanelStyles}</style>
       <style>{gzhImportReviewStyles}</style>
       <style>{comicImportReviewStyles}</style>
+      <style>{storybookImportReviewStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -911,6 +914,7 @@ function ProjectDetailView({
           </header>
 
           <ComicImportReviewPanel snapshot={snapshot} />
+          <StorybookImportReviewPanel snapshot={snapshot} />
           <GzhImportReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
