@@ -8,6 +8,7 @@ import {
   sanitizeForOutput,
 } from '../../openmontage/OpenMontageApiService'
 import { OpenMontageStageError } from '../../openmontage/OpenMontageStageQueue'
+import { GzhVideoImportError } from '../../openmontage/GzhVideoImport'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -27,6 +28,12 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
   if (cause instanceof OpenMontageApiError) {
     return {
       status: cause.status,
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof GzhVideoImportError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
@@ -217,6 +224,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     editService: deps.openmontageEdit,
     composeService: deps.openmontageCompose,
     delivery: deps.openmontageDelivery,
+    gzh: deps.gzh,
   })
 
   const route = (
@@ -273,6 +281,17 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     }
     const body = await readJsonBody(request)
     const result = await api.importProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.gzh.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getGzhImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importGzhProject(body, requestKey(request, body))
     return json(result.response, result.status)
   })
 

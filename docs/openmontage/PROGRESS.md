@@ -7,9 +7,9 @@
 
 - 当前阶段：M5 跨工坊联动（M0–M4 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39
+- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40
 - 进行中任务：无
-- 下一可执行任务：T40（公众号文章一键转视频）
+- 下一可执行任务：T41（手绘漫画转动态漫画）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | M2 首条 AI 工作流 | 已完成 | T15–T24 全部通过 |
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
-| M5 跨工坊联动 | 进行中 | T39 已通过，T40–T44 待执行 |
+| M5 跨工坊联动 | 进行中 | T39、T40 已通过，T41–T44 待执行 |
 | M6 高级视频 AI 功能 | 未开始 | |
 | M7 测试、安装与产品化 | 未开始 | |
 
@@ -1712,3 +1712,49 @@
   - 下一可执行任务：T40（公众号文章一键转视频）
   - 未做 git push，未发布正式版本
 - Commit：已提交到本地 Git（`ffa5a61`；未 push）
+
+---
+
+## T40 — 公众号文章一键转视频（2026-12-17）
+
+- 状态：已通过
+- 目标：读取现有 gzh 已审核版本、标题/正文/真实配图/来源，提取口播、分镜与事实引用；从工坊新增“生成视频”；真实文章导入 → 生成新视频草稿 → 审核 → 真实 30–60 秒 MP4；未审核稿明确提示；不修改原文、不自动发微信。
+- 修改文件：
+  - 新增 `src/shared/openmontage/gzhImport.ts`：公众号文章口播、分镜、配图、事实、来源、提醒与导入详情/结果共享类型。
+  - 新增 `src/host/openmontage/GzhVideoImport.ts`：已审核定稿校验与明确原因、离线口播/分镜/事实/来源提取、图片快照状态（`present`/`missing`/`snapshot_only`）、来源派生研究与中文提醒，`paidCalls: false`。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v26 新建不可变 `video_project_gzh_imports` 表与触发器。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增 `saveProjectGzhImport`、`getProjectGzhImport`。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`：新增 `importGzhProject`（仅创建草稿、零阶段/产物/费用/运行/任务、幂等与显式新版本、默认 9:16/36 秒/30fps/CNY 100 预算需审批）与 `getGzhImport`。
+  - 修改 `src/host/api/routes/openmontage.ts`：新增认证路由 `GET/POST /api/paipiange.openmontage.gzh.import` 及错误映射。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增 `importOpenMontageGzhProject`、`getOpenMontageGzhImport` 与类型导出。
+  - 新增 `src/client/app/gzhStudio/gzhVideoImportModel.ts`：生成视频资格与禁用原因判断。
+  - 修改 `src/client/app/gzhStudio/GzhWorkspace.tsx`、`GzhStudioPage.tsx`、`gzhStudio.css`：交付区新增「生成视频」卡片、禁用原因提示、幂等导入与跳转。
+  - 新增 `src/client/app/videoStudio/GzhImportReviewPanel.tsx`、`gzhImportReview.css`：视频项目详情展示公众号导入提取记录（口播/分镜/配图许可/事实/来源/提醒/零付费说明/加载/错误重试/404 提示），容器查询与减少动画降级。
+  - 修改 `src/client/app/videoStudio/VideoStudioPage.tsx`：接入提取记录面板与跳转目标项目自动打开。
+  - 修改 `src/client/app/PaipiangeRoot.tsx`：公众号工坊生成视频后切换到视频工坊并打开新项目。
+  - 新增 `src/host/openmontage/GzhVideoImport.test.ts`、`src/client/app/gzhStudio/gzhVideoImportModel.test.ts`、`src/client/app/videoStudio/gzhImportReviewUi.test.tsx`；修改 `HostApi.e2e.test.ts`、`Workflow.e2e.test.ts` 增加 T40 验收用例。
+  - 新增 `docs/openmontage/evidence/T40/COMMANDS.md`、`IMPLEMENTATION.md` 勾选 T40、`docs/openmontage/PROGRESS.md` 更新总览与追加 T40。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm exec vitest run src/host/openmontage/GzhVideoImport.test.ts`
+  - `pnpm exec vitest run src/client/app/gzhStudio/gzhVideoImportModel.test.ts src/client/app/videoStudio/gzhImportReviewUi.test.tsx src/client/app/videoStudio/videoStudioUi.test.tsx src/client/app/videoStudio/projectReviewUi.test.tsx src/host/openmontage/GzhVideoImport.test.ts`
+  - `pnpm exec vitest run src/client/app/videoStudio src/client/app/gzhStudio src/host/storage/videoProjectRepository.test.ts src/host/storage/storage.test.ts`
+  - `pnpm exec vitest run src/host/openmontage/HostApi.e2e.test.ts`
+  - `pnpm exec vitest run src/host/openmontage/Workflow.e2e.test.ts -t "imports a real approved gzh article, runs the real workflow and renders a 30-60 second MP4"`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0，无类型错误。
+  - 提取单元测试：6 tests passed；UI 聚焦测试：5 files / 20 tests passed；UI 与存储回归：20 files / 100 tests passed。
+  - `HostApi.e2e.test.ts`：19 tests passed（含 T39 回归与 T40 导入用例），退出码 0；覆盖草稿零副作用、提取结果、不可变快照、来源修订新版本、未审核/缺质检/质检失败 409 原因、非法/敏感字段 422、幂等重放与冲突、原文与微信同步不变。
+  - 真实工作流 E2E：1 passed | 1 skipped，约 244.9s；真实本地引擎完成研究、方案审批、剧本、真实本地图表与 TTS 素材审批、剪辑与真实 FFmpeg 合成，产物 30–60 秒 1080×1920 H.264/AAC MP4，`qcPassed=true`、交付检查通过、所有费用 `actualMinor=0`，原文章未修改且无微信同步。
+  - `pnpm build`：退出码 0（Vite 构建成功，tsdown ESM 28 files 与 `lib/index.js`/`lib/client.js`）。
+  - `bash scripts/deploy.sh`：退出码 0；Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过；本地与部署产物 SHA-256 一致（`lib/index.js` 为 `a5180a7b251c9e10c66ca05ed897e847a6a966bab418a753949962c06f48bd42`，`lib/client.js` 为 `14437d07e8273d396c3c32f2b02960ec055360e7e7e0f70cbd2944ce0d6f85c6`）。
+  - 实机界面验收：通过真实「公众号工坊」交付页点击「生成视频」跳转至「AI 视频工坊」草稿项目；提取记录面板完整展示 5 段口播、2 个分镜、外链快照配图、1 条已核实事实、CC-BY-4.0 来源、4 条提醒与零付费说明；数据库确认视频项目为草稿且零阶段/产物/费用/运行，原 gzh 项目保持 `ready`/r1/126 字/1 修订/0 微信同步；1280×774 与 390×844 无横向溢出，外链按钮高 44px，减少动画模式下过渡为 0s 量级。验收后恢复 SQLite 备份、删除夹具并以无调试端口重启普通 Harness（5 个进程，9222 关闭）。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T40/COMMANDS.md`
+- 费用与远端任务记录：未调用付费 API、未发起远端任务；真实引擎/图表/TTS/FFmpeg 均为本机零费用；导入显式 `paidCalls: false`。
+- 已知限制与后续事项：
+  - 实机界面验收使用脱敏虚构已审核 gzh 夹具，完成后已清理并恢复备份；真实工作流成片由本地引擎 E2E 用例验证。
+  - 下一可执行任务：T41（手绘漫画转动态漫画）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T40；未 push）

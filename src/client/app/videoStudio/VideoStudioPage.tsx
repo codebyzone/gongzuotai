@@ -37,6 +37,7 @@ import { ProposalReviewPanel } from './ProposalReviewPanel'
 import { CostPanel } from './CostPanel'
 import { DeliveryPanel } from './DeliveryPanel'
 import { PostProductionPanel } from './PostProductionPanel'
+import { GzhImportReviewPanel } from './GzhImportReviewPanel'
 import { PipelineTimelinePanel } from './PipelineTimelinePanel'
 import { StoryEditorPanel } from './StoryEditorPanel'
 import {
@@ -63,6 +64,7 @@ import {
 import projectReviewStyles from './projectReview.css?raw'
 import costPanelStyles from './costPanel.css?raw'
 import deliveryPanelStyles from './deliveryPanel.css?raw'
+import gzhImportReviewStyles from './gzhImportReview.css?raw'
 import postProductionStyles from './postProduction.css?raw'
 import videoStudioStyles from './videoStudio.css?raw'
 
@@ -72,10 +74,14 @@ function errorMessage(cause: unknown, fallback: string): string {
 
 export function VideoStudioPage({
   status,
+  targetProjectId,
+  onTargetConsumed,
   onToast,
   onOpenSettings,
 }: {
   status?: OpenMontageStatus | null
+  targetProjectId?: string | null
+  onTargetConsumed?: () => void
   onToast: (message: string, tone?: ToastState['tone']) => void
   onOpenSettings?: () => void
 }) {
@@ -173,6 +179,15 @@ export function VideoStudioPage({
       if (seq === snapshotSeq.current) setSnapshotLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    if (!targetProjectId) return
+    setCreateOpen(false)
+    setQuery('')
+    setStatusFilter('')
+    void openProject(targetProjectId)
+    onTargetConsumed?.()
+  }, [targetProjectId, openProject, onTargetConsumed])
 
   const closeProject = () => {
     snapshotSeq.current += 1
@@ -296,6 +311,7 @@ export function VideoStudioPage({
       <style>{costPanelStyles}</style>
       <style>{postProductionStyles}</style>
       <style>{deliveryPanelStyles}</style>
+      <style>{gzhImportReviewStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -890,6 +906,8 @@ function ProjectDetailView({
               </p>
             </div>
           </header>
+
+          <GzhImportReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

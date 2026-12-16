@@ -1209,6 +1209,29 @@ const migrations: Migration[] = [
         ON video_project_imports(source_type, source_id, source_revision, import_version DESC);
     `,
   },
+  {
+    version: 26,
+    name: 'openmontage-gzh-video-import-extraction',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_project_gzh_imports (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        source_project_id TEXT NOT NULL CHECK(length(source_project_id) > 0),
+        source_revision INTEGER NOT NULL CHECK(source_revision >= 0),
+        extraction_json TEXT NOT NULL CHECK(json_valid(extraction_json)),
+        research_sources_json TEXT NOT NULL CHECK(json_valid(research_sources_json)),
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_gzh_imports_source
+        ON video_project_gzh_imports(source_project_id, source_revision);
+
+      CREATE TRIGGER IF NOT EXISTS video_project_gzh_imports_immutable
+      BEFORE UPDATE OF source_project_id, source_revision, extraction_json, research_sources_json
+      ON video_project_gzh_imports
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_gzh_imports_immutable');
+      END;
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

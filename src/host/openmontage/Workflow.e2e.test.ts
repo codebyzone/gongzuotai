@@ -6,6 +6,11 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GenerationQueue } from '../queue/GenerationQueue'
 import { PaipiangeDatabase } from '../storage/database'
+import { AssetRepository } from '../storage/assetRepository'
+import { GzhRepository } from '../storage/gzhRepository'
+import { GzhPipelineService, type GzhPipelineDeps } from '../gzh/GzhPipelineService'
+import type { ArticleBlock, GzhFact, GzhProjectConfig, GzhQualityReport } from '../../shared/gzh/types'
+import { OpenMontageApiService } from './OpenMontageApiService'
 import { TaskRepository } from '../storage/taskRepository'
 import { VideoProjectRepository } from '../storage/videoProjectRepository'
 import { AssetService } from './Asset'
@@ -595,6 +600,334 @@ describe('OpenMontage first Chinese knowledge video workflow', () => {
       expect((await runtime.composeService.read(projectId)).output?.sha256).toBe(finalOutputSha)
       expect(runtime.repo.getStage(projectId, 'compose', 1)?.status).toBe('succeeded')
       expect(sortedCostSnapshot(runtime.repo.listCosts(projectId))).toEqual(costsAfterAssets)
+    },
+    1_800_000,
+  )
+
+  it.skipIf(!hasRealEngine || !hasFfmpeg || process.platform !== 'win32')(
+    'imports a real approved gzh article, runs the real workflow and renders a 30-60 second MP4 without source mutation or WeChat sync',
+    async () => {
+      const root = makeTempRoot('workflow-gzh-e2e')
+      const dataRoot = join(root, 'data')
+      const projectsRoot = join(root, 'projects')
+      const runtime = await createRuntime({ dataRoot, projectsRoot })
+      const assets = new AssetRepository(runtime.storage.db, runtime.storage.paths)
+      const gzhRepo = new GzhRepository(runtime.storage.db)
+      const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+      const coverAssetId = assets.save({
+        kind: 'image',
+        name: '虚构封面：春季花园.png',
+        mimeType: 'image/png',
+        data: pngBytes,
+        tags: ['synthetic'],
+      }).id
+      const inlineAssetId = assets.save({
+        kind: 'image',
+        name: '虚构插图：修剪工具.png',
+        mimeType: 'image/png',
+        data: pngBytes,
+        tags: ['synthetic'],
+      }).id
+
+      const now = new Date().toISOString()
+      const config: GzhProjectConfig = {
+        topic: '虚构主题：社区花园的四季养护',
+        sourceUrls: [],
+        mode: 'simple',
+        styleId: 'paipiange',
+        generateImages: true,
+        imageCount: 2,
+        coverMode: 'first-image',
+        extraRequirement: '',
+        reviewMode: 'auto',
+      }
+      const sourceUrls = [
+        'https://example.org/guides/garden-pruning',
+        'https://example.org/guides/soil-moisture',
+        'https://example.org/guides/season-plan',
+        'https://example.org/guides/tool-care',
+        'https://example.org/guides/compost-basics',
+      ]
+      const gzhProject = gzhRepo.createProject({
+        title: '虚构文章：社区花园四季养护',
+        mode: 'simple',
+        config: { ...config, sourceUrls },
+      })
+      const gzhProjectId = gzhProject.id
+      gzhRepo.addSourceUrls(gzhProjectId, sourceUrls)
+      const storedSources = gzhRepo.listSources(gzhProjectId)
+      expect(storedSources).toHaveLength(5)
+      const sourceTitles = ['花木修剪指南', '土壤湿度记录', '四季养护计划', '园艺工具保养', '堆肥入门']
+      const sourceExcerpts = ['春季修剪可减少养分消耗。', '表层土壤干燥后再浇水。', '按季节轮换养护任务。', '使用后清洁并晾干工具。', '干湿材料分层堆放。']
+      storedSources.forEach((source, index) => {
+        expect(gzhRepo.updateSource(source.id, {
+          title: `虚构来源：${sourceTitles[index]}`,
+          siteName: '虚构园艺站',
+          status: 'retrieved',
+          excerpt: `虚构摘要：${sourceExcerpts[index]}`,
+          publishedAt: index === 0 ? '2026-03-01' : null,
+          license: index === 0 ? 'CC-BY-4.0' : null,
+          error: null,
+          retrievedAt: now,
+        })).toBe(true)
+      })
+      const facts: GzhFact[] = [
+        { id: 'fact-1', claim: '春季修剪可以减少养分消耗。', sourceIds: [storedSources[0].id], status: 'verified' },
+        { id: 'fact-2', claim: '表层土壤干燥后再浇水。', sourceIds: [storedSources[1].id], status: 'verified' },
+        { id: 'fact-3', claim: '按季节轮换养护任务。', sourceIds: [storedSources[2].id], status: 'verified' },
+      ]
+      gzhRepo.replaceFacts(gzhProjectId, facts)
+      const articleBlocks: ArticleBlock[] = [
+        { id: 'h1', kind: 'h2', text: '春季修剪' },
+        { id: 'p1', kind: 'p', text: '春季修剪可以减少养分消耗。园艺新手应先观察枝条状态，再决定修剪位置。' },
+        { id: 'i1', kind: 'img', assetId: inlineAssetId, alt: '虚构插图：修剪工具', caption: '修剪工具' },
+        { id: 'h2', kind: 'h2', text: '浇水与季节计划' },
+        { id: 'p2', kind: 'p', text: '表层土壤干燥后再浇水，按季节轮换养护任务。' },
+        { id: 'h3', kind: 'h2', text: '工具保养与堆肥' },
+        { id: 'p3', kind: 'p', text: '使用后清洁并晾干工具。干湿材料分层堆放，能减少病虫害。' },
+        { id: 'l1', kind: 'list', items: ['检查土壤湿度', '清洁并晾干工具'] },
+      ]
+      const articleMarkdown = '# 社区花园四季养护\n\n春季修剪可以减少养分消耗。园艺新手应先观察枝条状态，再决定修剪位置。\n\n表层土壤干燥后再浇水，按季节轮换养护任务。\n\n使用后清洁并晾干工具。干湿材料分层堆放，能减少病虫害。'
+      gzhRepo.upsertRevision(gzhProjectId, 1, {
+        title: '虚构文章：社区花园四季养护',
+        digest: '虚构摘要：从修剪、浇水到工具保养的社区花园养护方法。',
+        author: '匿名作者',
+        markdown: articleMarkdown,
+        blocks: articleBlocks,
+        themeId: 'paipiange',
+        ruleVersion: '1.0',
+        humanized: true,
+        wordCount: 150,
+      })
+      const quality: GzhQualityReport = {
+        ruleVersion: '1.0',
+        passed: true,
+        hardFails: 0,
+        warnings: 0,
+        checks: [],
+        issues: [],
+        checkedAt: now,
+      }
+      gzhRepo.saveQualityReport(gzhProjectId, 1, quality)
+      gzhRepo.updateProject(gzhProjectId, {
+        status: 'ready',
+        currentStep: 'finalize',
+        currentDetail: '',
+        errorCode: null,
+        errorMessage: null,
+        coverAssetId,
+        wordCount: 150,
+      })
+
+      const gzhService = new GzhPipelineService({ repo: gzhRepo } as unknown as GzhPipelineDeps)
+      const api = new OpenMontageApiService({
+        repo: runtime.repo,
+        tasks: new TaskRepository(runtime.storage.db),
+        stageQueue: { probeRunner: async () => null } as never,
+        assets,
+        pipeline: runtime.pipeline,
+        workspace: runtime.workspace,
+        research: runtime.research,
+        proposal: runtime.proposal,
+        script: runtime.script,
+        scenePlan: runtime.scenePlan,
+        assetService: runtime.assetService,
+        editService: runtime.editService,
+        composeService: runtime.composeService,
+        gzh: gzhService,
+      })
+      const imported = await api.importGzhProject({
+        clientRequestId: 'gzh-workflow-import',
+        gzhProjectId,
+        pipeline: 'animated-explainer',
+        retentionPolicy: 'retain_snapshot',
+      }, 'gzh-workflow-import')
+      expect(imported.status).toBe(201)
+      const importedResponse = imported.response as {
+        paidCalls: boolean
+        project: { id: string; status: string; sourceType?: string; sourceId?: string; sourceRevision?: number; settings: Record<string, any> }
+        snapshot: { stages: unknown[]; artifacts: unknown[]; costs: unknown[]; runs: unknown[]; approvals: unknown[]; activeRun: unknown }
+        import: { sourceType: string; sourceId: string; sourceRevision: number; importVersion: number; assetCount: number; missingAssetCount: number }
+        extraction: { version: string; narration: unknown[]; storyboard: unknown[]; images: Array<{ ref: string; assetState: string }>; facts: Array<{ verified: boolean }> }
+      }
+      expect(importedResponse.paidCalls).toBe(false)
+      expect(importedResponse.project).toMatchObject({
+        status: 'draft',
+        sourceType: 'gzh',
+        sourceId: gzhProjectId,
+        sourceRevision: 1,
+      })
+      expect(importedResponse.project.settings.researchSources).toHaveLength(5)
+      expect(importedResponse.snapshot.stages).toEqual([])
+      expect(importedResponse.snapshot.artifacts).toEqual([])
+      expect(importedResponse.snapshot.costs).toEqual([])
+      expect(importedResponse.snapshot.runs).toEqual([])
+      expect(importedResponse.snapshot.approvals).toEqual([])
+      expect(importedResponse.snapshot.activeRun).toBeNull()
+      expect(importedResponse.import).toMatchObject({
+        sourceType: 'gzh',
+        sourceId: gzhProjectId,
+        sourceRevision: 1,
+        importVersion: 1,
+        assetCount: 2,
+        missingAssetCount: 0,
+      })
+      expect(importedResponse.extraction.images.map((image) => [image.ref, image.assetState])).toEqual([
+        ['cover', 'present'],
+        ['inline-1', 'present'],
+      ])
+      expect(importedResponse.extraction.facts).toHaveLength(3)
+      expect(importedResponse.extraction.facts.every((fact) => fact.verified)).toBe(true)
+      const projectId = importedResponse.project.id
+
+      const importDetail = api.getGzhImport(projectId)
+      expect(importDetail.status).toBe(200)
+      const detailResponse = importDetail.response as {
+        paidCalls: boolean
+        extraction: { version: string; articleTitle: string; sourceProjectId: string; storyboard: unknown[]; sources: unknown[] }
+        snapshot: { text: { title: string }; license: { licenseStatus: string }; assets: Array<{ ref: string; referenceState: string }> }
+      }
+      expect(detailResponse.paidCalls).toBe(false)
+      expect(detailResponse.extraction).toMatchObject({
+        version: '1.0',
+        articleTitle: '虚构文章：社区花园四季养护',
+        sourceProjectId: gzhProjectId,
+      })
+      expect(detailResponse.extraction.storyboard.length).toBeGreaterThanOrEqual(2)
+      expect(detailResponse.extraction.sources).toHaveLength(5)
+      expect(detailResponse.snapshot.license.licenseStatus).toBe('not_declared')
+      expect(detailResponse.snapshot.assets.map((asset) => asset.referenceState)).toEqual(['present', 'present'])
+
+      const research = await runtime.research.generate(projectId)
+      expect(research.networkUsed).toBe(false)
+      expect(research.brief).toBeTruthy()
+
+      const pendingProposal = await runtime.proposal.generate(projectId)
+      const proposalContext = await runtime.proposal.resolveApprovalContext(projectId, 'proposal')
+      await runtime.proposal.finalizeApprovedProposal({
+        projectId,
+        stageKey: 'proposal',
+        stageRevision: 1,
+        expectedProjectRevision: runtime.repo.getProject(projectId)!.revision,
+        actor: 'reviewer',
+        comment: '批准方案（公众号导入）',
+        renderRuntime: 'remotion',
+        artifactHash: pendingProposal.artifactHash,
+        budgetHash: proposalContext.budgetHash,
+      })
+
+      const pendingScript = await runtime.script.generate(projectId)
+      const scriptContext = await runtime.script.resolveApprovalContext(projectId, 'script')
+      await runtime.script.finalizeApproval({
+        projectId,
+        stageKey: 'script',
+        stageRevision: 1,
+        expectedProjectRevision: runtime.repo.getProject(projectId)!.revision,
+        actor: 'reviewer',
+        comment: '批准剧本（公众号导入）',
+        artifactHash: pendingScript.artifactHash,
+        budgetHash: scriptContext.budgetHash,
+      })
+
+      const sceneResult = await runtime.scenePlan.generate(projectId)
+      const planClone = JSON.parse(JSON.stringify(sceneResult.scenePlan)) as Record<string, any>
+      const providers = planClone.metadata.availableAssetProviders as Record<string, string>
+      expect(providers.diagram_gen).toBeTruthy()
+      for (const scene of planClone.scenes as Array<Record<string, any>>) {
+        scene.required_assets = [{
+          type: 'diagram',
+          description: '真实本地流程图素材：展示社区花园四季养护流程',
+          source: 'generate',
+          tool: 'diagram_gen',
+          provider: providers.diagram_gen,
+        }]
+      }
+      const revisedScene = await runtime.scenePlan.revise(projectId, sceneResult.artifact.id, planClone, {
+        expectedArtifactRevision: sceneResult.scenePlanRevision,
+      })
+      const sceneContext = await runtime.scenePlan.resolveApprovalContext(projectId, 'scene_plan')
+      await runtime.scenePlan.finalizeApproval({
+        projectId,
+        stageKey: 'scene_plan',
+        stageRevision: 1,
+        expectedProjectRevision: runtime.repo.getProject(projectId)!.revision,
+        actor: 'reviewer',
+        comment: '批准分镜（公众号导入）',
+        artifactHash: revisedScene.artifactHash,
+        budgetHash: sceneContext.budgetHash,
+      })
+
+      const assetsResult = await runtime.assetService.generate(projectId)
+      expect(assetsResult.generatedCount).toBeGreaterThan(0)
+      const assetContext = await runtime.assetService.resolveApprovalContext(projectId, 'assets')
+      await runtime.assetService.finalizeApproval({
+        projectId,
+        stageKey: 'assets',
+        stageRevision: 1,
+        expectedProjectRevision: runtime.repo.getProject(projectId)!.revision,
+        actor: 'reviewer',
+        comment: '批准素材（公众号导入）',
+        artifactHash: assetContext.artifactHash,
+        budgetHash: assetContext.budgetHash,
+      })
+
+      const editResult = await runtime.editService.generate(projectId)
+      expect(editResult.artifactHash).toBeTruthy()
+      const composeResult = await runtime.composeService.generate(projectId)
+      expect(composeResult.output).not.toBeNull()
+      expect(composeResult.qcPassed).toBe(true)
+      expect(composeResult.qc.issues).toEqual([])
+      expect(composeResult.output!.width).toBe(1080)
+      expect(composeResult.output!.height).toBe(1920)
+      expect(composeResult.output!.videoCodec).toBe('h264')
+      expect(composeResult.output!.audioCodec).toBe('aac')
+      expect(composeResult.output!.hasAudio).toBe(true)
+      expect(composeResult.output!.durationSeconds).toBeGreaterThanOrEqual(30)
+      expect(composeResult.output!.durationSeconds).toBeLessThanOrEqual(60)
+      expect(composeResult.finalReview.status).toBe('pass')
+      expect(runtime.repo.getStage(projectId, 'compose', 1)?.status).toBe('succeeded')
+      const finalOutputPath = join(projectsRoot, projectId, ...composeResult.output!.path.split('/'))
+      expect(existsSync(finalOutputPath)).toBe(true)
+      expect(sha256File(finalOutputPath)).toBe(composeResult.output!.sha256)
+      const probe = JSON.parse(execFileSync('ffprobe', [
+        '-v', 'error',
+        '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height',
+        '-of', 'json',
+        finalOutputPath,
+      ], { encoding: 'utf8' })) as { format: { duration: string }; streams: Array<Record<string, unknown>> }
+      const probedDuration = Number(probe.format.duration)
+      expect(probedDuration).toBeGreaterThanOrEqual(30)
+      expect(probedDuration).toBeLessThanOrEqual(60)
+      expect(probe.streams.some((stream) => stream.codec_type === 'video' && stream.codec_name === 'h264' && stream.width === 1080 && stream.height === 1920)).toBe(true)
+      expect(probe.streams.some((stream) => stream.codec_type === 'audio' && stream.codec_name === 'aac')).toBe(true)
+
+      const costs = runtime.repo.listCosts(projectId)
+      expect(costs.every((item) => (item.actualMinor ?? 0) === 0)).toBe(true)
+      const approvals = runtime.repo.listApprovals(projectId)
+      for (const stageKey of ['proposal', 'script', 'scene_plan', 'assets']) {
+        expect(approvals).toContainEqual(expect.objectContaining({ stageKey, decision: 'approved' }))
+      }
+
+      expect(gzhRepo.getProject(gzhProjectId)).toMatchObject({
+        title: '虚构文章：社区花园四季养护',
+        status: 'ready',
+        currentRevision: 1,
+        coverAssetId,
+        wordCount: 150,
+      })
+      const unchangedRevision = gzhRepo.getRevision(gzhProjectId, 1)
+      expect(unchangedRevision?.markdown).toBe(articleMarkdown)
+      expect(unchangedRevision?.blocks).toEqual(articleBlocks)
+      expect(gzhRepo.listSources(gzhProjectId)).toHaveLength(5)
+      expect(gzhRepo.listFacts(gzhProjectId)).toHaveLength(3)
+      expect(gzhRepo.listWechatSyncs(gzhProjectId)).toEqual([])
+      expect(gzhRepo.listRevisions(gzhProjectId)).toHaveLength(1)
+
+      const preservedImport = runtime.repo.getProjectImport(projectId)
+      expect(preservedImport?.snapshot.sourceType).toBe('gzh')
+      expect(preservedImport?.snapshot.sourceId).toBe(gzhProjectId)
+      expect(preservedImport?.snapshot.sourceRevision).toBe(1)
+      expect(runtime.repo.getProjectGzhImport(projectId)?.extraction.version).toBe('1.0')
     },
     1_800_000,
   )

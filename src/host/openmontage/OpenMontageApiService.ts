@@ -18,6 +18,12 @@ import {
 } from '../storage/videoProjectRepository'
 import { redactBridgeText } from './BridgeClient'
 import {
+  GzhVideoImportError,
+  assertApprovedGzhArticle,
+  buildGzhVideoImport,
+} from './GzhVideoImport'
+import type { GzhPipelineService } from '../gzh/GzhPipelineService'
+import {
   ProjectImportError,
   buildProjectImportDetail,
   buildProjectImportSummary,
@@ -126,6 +132,12 @@ const IMPORT_SOURCE_STATUS_KEYS = new Set([
   'sourceRevision',
   'status',
 ])
+const GZH_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'gzhProjectId',
+  'newVersion',
+  'retentionPolicy',
+])
 
 export class OpenMontageApiError extends Error {
   constructor(
@@ -156,6 +168,7 @@ export interface OpenMontageApiServiceOptions {
   editService?: EditService
   composeService?: ComposeService
   delivery?: DeliveryService
+  gzh?: GzhPipelineService
 }
 
 export interface OpenMontageApiResult {
@@ -170,11 +183,11 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
-  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
+  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
   }
-  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
   if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE') return 403
   if (
     code === 'REVISION_CONFLICT'
@@ -209,6 +222,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'DELIVERY_LIBRARY_INTEGRITY'
     || code === 'IMPORT_VERSION_EXISTS'
     || code === 'SOURCE_REFERENCE_MISSING'
+    || code === 'GZH_ARTICLE_NOT_APPROVED'
   ) return 409
   if (
     code === 'RESEARCH_SOURCES_INVALID'
@@ -354,6 +368,7 @@ export class OpenMontageApiService {
   private readonly editService?: EditService
   private readonly composeService?: ComposeService
   private readonly delivery?: DeliveryService
+  private readonly gzh?: GzhPipelineService
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -373,6 +388,7 @@ export class OpenMontageApiService {
     this.editService = options.editService
     this.composeService = options.composeService
     this.delivery = options.delivery
+    this.gzh = options.gzh
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -855,6 +871,269 @@ export class OpenMontageApiService {
         },
       }
     })
+  }
+
+  async importGzhProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, GZH_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const gzhProjectId = requireNonEmptyString(allowed.gzhProjectId, 'gzhProjectId', 200)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    if (!this.gzh) {
+      throw new OpenMontageApiError('GZH_SERVICE_UNAVAILABLE', '公众号工坊服务不可用，无法读取已审核文章', 503)
+    }
+    const detail = this.gzh.getDetail(gzhProjectId)
+    let bundle: ReturnType<typeof buildGzhVideoImport>
+    try {
+      const approved = assertApprovedGzhArticle(detail)
+      bundle = buildGzhVideoImport(approved, {
+        lookupAsset: this.assets
+          ? (assetId) => {
+              const asset = this.assets!.getById(assetId)
+              if (!asset) return null
+              return {
+                id: asset.id,
+                name: asset.name,
+                mimeType: asset.mimeType,
+                contentSha256: asset.contentSha256,
+                sizeBytes: asset.sizeBytes,
+                deleted: asset.deletedAt !== null,
+                private: isPrivateAsset(asset),
+              }
+            }
+          : undefined,
+      })
+    } catch (cause) {
+      if (cause instanceof GzhVideoImportError) {
+        throw new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+      }
+      throw cause
+    }
+    let source: ReturnType<typeof normalizeProjectImportSource>
+    try {
+      source = normalizeProjectImportSource(bundle.source)
+    } catch (cause) {
+      if (cause instanceof ProjectImportError) {
+        throw new OpenMontageApiError('GZH_ARTICLE_INVALID', `文章快照校验失败：${cause.message}`, 422)
+      }
+      throw cause
+    }
+    const defaultTitle = source.title.length > 200 ? source.title.slice(0, 200) : source.title
+    const title = allowed.title === undefined
+      ? requireNonEmptyString(defaultTitle, 'title', 200)
+      : requireNonEmptyString(allowed.title, 'title', 200)
+    const defaultTopic = source.title.length > 4000 ? source.title.slice(0, 4000) : source.title
+    const defaults: JsonObject = {
+      topic: defaultTopic,
+      language: 'zh-CN',
+      durationSec: 36,
+      aspectRatio: '9:16',
+      fps: 30,
+      budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+      researchSources: bundle.researchSources,
+    }
+    const settings = {
+      ...defaults,
+      ...this.buildSettingsPatch(allowed, defaults),
+    }
+    this.validateSourceAssets(settings.sourceAssetIds)
+    const requestPayload = {
+      gzhProjectId,
+      gzhRevision: source.revision,
+      sourceHash: source.snapshotHash,
+      title,
+      pipeline,
+      newVersion,
+      retentionPolicy,
+      settings,
+    }
+    return this.runIdempotentAsync('project.gzh.import', key, requestPayload, undefined, async () => {
+      if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+        throw new OpenMontageApiError(
+          'SOURCE_REFERENCE_MISSING',
+          '来源作品已删除或引用缺失，按 require_source 策略拒绝导入；可改用 retain_snapshot 保留合法快照',
+          409,
+          {
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            retentionPolicy,
+          },
+        )
+      }
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            manifestVersion,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectGzhImport({
+            projectId: project.id,
+            sourceProjectId: source.id,
+            sourceRevision: source.revision,
+            extraction: bundle.extraction,
+            researchSources: bundle.researchSources,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+              },
+              gzhExtraction: {
+                sourceProjectId: bundle.extraction.sourceProjectId,
+                sourceRevision: bundle.extraction.sourceRevision,
+                narrationCount: bundle.extraction.narration.length,
+                sceneCount: bundle.extraction.storyboard.length,
+                imageCount: bundle.extraction.images.length,
+                factCount: bundle.extraction.facts.length,
+                sourceCount: bundle.extraction.sources.length,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // Keep original DB error; workspace cleanup is best-effort.
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (assetId) => this.repo.assetReferenceAvailability(assetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(bundle.extraction) as unknown as JsonObject,
+          paidCalls: false,
+        },
+      }
+    })
+  }
+
+  getGzhImport(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'gzh') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从公众号工坊导入的，没有公众号提取记录')
+    }
+    const gzhRecord = this.repo.getProjectGzhImport(project.id)
+    if (!gzhRecord) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该公众号导入项目缺少口播与分镜提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: gzhRecord.extraction,
+      }) as unknown as JsonObject,
+    }
   }
 
   getProjectImport(projectId: string): OpenMontageApiResult {

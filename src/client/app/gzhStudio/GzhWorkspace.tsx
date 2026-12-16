@@ -7,6 +7,7 @@ import {
   Copy,
   DownloadSimple,
   FileZip,
+  FilmSlate,
   ImageSquare,
   MagicWand,
   PaperPlaneTilt,
@@ -44,6 +45,7 @@ import {
   getGzhStyles,
   getGzhThemes,
   getWechatChannelConfig,
+  importOpenMontageGzhProject,
   patchGzhArticle,
   pauseGzhProject,
   regenerateGzhInlineImage,
@@ -60,6 +62,8 @@ import {
 } from '../hostClient'
 import type { GzhThemeInfo } from '../hostClient/gzh'
 import { formatLocalTime, type ToastState } from '../primitives'
+import { createClientRequestId } from '../videoStudio/videoStudioModel'
+import { getGzhVideoImportEligibility } from './gzhVideoImportModel'
 import { GZH_STATUS_LABELS } from './GzhStudioPage'
 import { GzhStickerPanel } from './GzhStickerPanel'
 import { GzhRewritePanel } from './GzhRewritePanel'
@@ -166,6 +170,7 @@ export function GzhWorkspace({
   onProjectDeleted,
   onOpenProject,
   onOpenSettings,
+  onVideoCreated,
 }: {
   projectId: string
   onBack: () => void
@@ -173,6 +178,7 @@ export function GzhWorkspace({
   onProjectDeleted: () => void
   onOpenProject?: (projectId: string) => void
   onOpenSettings?: () => void
+  onVideoCreated?: (projectId: string) => void
 }) {
   const [detail, setDetail] = useState<GzhProjectDetail | null>(null)
   const [tab, setTab] = useState<GzhTab>('plan')
@@ -185,6 +191,9 @@ export function GzhWorkspace({
   const [draftSyncMode, setDraftSyncMode] = useState<'new' | 'update'>('new')
   const [copyingHtml, setCopyingHtml] = useState(false)
   const [uploadingInline, setUploadingInline] = useState(false)
+  const [videoImporting, setVideoImporting] = useState(false)
+  const videoImportingRef = useRef(false)
+  const videoImportRequestRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const [replacingAssetId, setReplacingAssetId] = useState<string | null>(null)
   const [stepsExpanded, setStepsExpanded] = useState(false)
 
@@ -300,6 +309,45 @@ export function GzhWorkspace({
   const outline = detail.outline
   const steps = detail.steps
   const quality = detail.quality
+  const videoEligibility = getGzhVideoImportEligibility(detail)
+
+  const importVideo = async () => {
+    if (videoImportingRef.current) return
+    if (!videoEligibility.eligible) {
+      onToast(videoEligibility.reason, 'warning')
+      return
+    }
+    videoImportingRef.current = true
+    setVideoImporting(true)
+    try {
+      const fingerprint = `${projectId}:${detail.currentRevision}:${detail.updatedAt}`
+      if (!videoImportRequestRef.current || videoImportRequestRef.current.fingerprint !== fingerprint) {
+        videoImportRequestRef.current = { fingerprint, id: createClientRequestId() }
+      }
+      const result = await importOpenMontageGzhProject({
+        clientRequestId: videoImportRequestRef.current.id,
+        gzhProjectId: projectId,
+        pipeline: 'animated-explainer',
+        retentionPolicy: 'retain_snapshot',
+      })
+      videoImportRequestRef.current = null
+      const nextProjectId = typeof result.project.id === 'string' ? result.project.id : ''
+      if (!nextProjectId) throw new Error('Host 未返回新视频项目 ID')
+      await refresh()
+      onToast(
+        result.duplicate
+          ? '已复用之前的视频草稿，正在打开 AI 视频工坊'
+          : '已创建视频草稿，正在打开 AI 视频工坊；原文未修改，也不会自动同步微信',
+        'success',
+      )
+      if (onVideoCreated) onVideoCreated(nextProjectId)
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '生成视频失败，请稍后重试', 'warning')
+    } finally {
+      videoImportingRef.current = false
+      setVideoImporting(false)
+    }
+  }
 
   const stepState = (step: GzhStep): 'succeeded' | 'running' | 'failed' | 'pending' => {
     const row = steps.find((s) => s.step === step)
@@ -1157,6 +1205,30 @@ export function GzhWorkspace({
                     : draftSyncMode === 'update' && detail.wechatSyncs.length > 0
                       ? '直接更新草稿'
                       : '点击直接交付'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="pa-gzh__deliver-card"
+                disabled={!videoEligibility.eligible || videoImporting}
+                data-testid="gzh-video-import-card"
+                aria-describedby="gzh-video-import-hint"
+                onClick={() => void importVideo()}
+              >
+                {videoImporting ? (
+                  <CircleNotch aria-hidden="true" size={26} weight="duotone" className="pa-gzh__spin" />
+                ) : (
+                  <FilmSlate aria-hidden="true" size={26} weight="duotone" />
+                )}
+                <strong>{videoImporting ? '正在生成视频草稿…' : '生成视频'}</strong>
+                <p id="gzh-video-import-hint">
+                  {videoEligibility.eligible
+                    ? '读取已审核定稿的标题、正文、真实配图与来源，提取口播、分镜与事实引用，在 AI 视频工坊创建草稿项目；不修改原文，也不会自动同步或群发微信。'
+                    : `暂不可用：${videoEligibility.reason}。`}
+                </p>
+                <span className="pa-gzh__deliver-action">
+                  <CaretRight aria-hidden="true" size={14} />
+                  {videoImporting ? '正在创建草稿…' : videoEligibility.eligible ? '创建视频草稿' : '需先定稿并质检通过'}
                 </span>
               </button>
             </div>

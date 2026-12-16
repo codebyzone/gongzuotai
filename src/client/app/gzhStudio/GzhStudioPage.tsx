@@ -106,10 +106,12 @@ export function GzhStudioPage({
   targetProjectId,
   onOpenSettings,
   onToast,
+  onVideoCreated,
 }: {
   targetProjectId?: string | null
   onOpenSettings: () => void
   onToast: (message: string, tone?: ToastState['tone']) => void
+  onVideoCreated?: (projectId: string) => void
 }) {
   const [capabilities, setCapabilities] = useState<GzhCapabilities | null>(null)
   const [backends, setBackends] = useState<Backend[]>([])
@@ -599,6 +601,7 @@ export function GzhStudioPage({
           onProjectDeleted={() => { setOpenProjectId(null); void loadAll() }}
           onOpenProject={(pid) => setOpenProjectId(pid)}
           onOpenSettings={onOpenSettings}
+          onVideoCreated={onVideoCreated}
         />
       </div>
     )

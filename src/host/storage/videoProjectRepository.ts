@@ -8,6 +8,7 @@ import type {
   OpenMontageImportSourceType,
   OpenMontageImportTextSnapshot,
 } from '../../shared/openmontage/import'
+import type { OpenMontageGzhExtraction } from '../../shared/openmontage/gzhImport'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -300,6 +301,23 @@ export interface CreateVideoProjectImportLinkInput {
   retentionPolicy: OpenMontageImportRetentionPolicy
 }
 
+export interface VideoProjectGzhImportRecord {
+  projectId: string
+  sourceProjectId: string
+  sourceRevision: number
+  extraction: OpenMontageGzhExtraction
+  researchSources: Record<string, unknown>[]
+  createdAt: string
+}
+
+export interface SaveVideoProjectGzhImportInput {
+  projectId: string
+  sourceProjectId: string
+  sourceRevision: number
+  extraction: OpenMontageGzhExtraction
+  researchSources: Record<string, unknown>[]
+}
+
 interface ImportSnapshotRow {
   id: string
   source_type: OpenMontageImportSourceType
@@ -321,6 +339,15 @@ interface ImportLinkRow {
   snapshot_id: string
   retention_policy: OpenMontageImportRetentionPolicy
   import_version: number
+  created_at: string
+}
+
+interface GzhImportRow {
+  project_id: string
+  source_project_id: string
+  source_revision: number
+  extraction_json: string
+  research_sources_json: string
   created_at: string
 }
 
@@ -1220,6 +1247,59 @@ export class VideoProjectRepository {
       LIMIT 1
     `).get(type, id, sourceRevision) as ImportJoinedRow | undefined
     return row ? mapJoinedImport(row) : null
+  }
+
+  saveProjectGzhImport(input: SaveVideoProjectGzhImportInput): VideoProjectGzhImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const sourceProjectId = assertNonEmptyString(input.sourceProjectId, 'sourceProjectId')
+    assertNonNegativeInteger(input.sourceRevision, 'sourceRevision')
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid gzh import extraction')
+    }
+    if (!Array.isArray(input.researchSources)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid gzh import researchSources')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_gzh_imports (
+            project_id, source_project_id, source_revision, extraction_json, research_sources_json, created_at
+          ) VALUES (
+            @projectId, @sourceProjectId, @sourceRevision, @extractionJson, @researchSourcesJson, @createdAt
+          )
+        `).run({
+          projectId,
+          sourceProjectId,
+          sourceRevision: input.sourceRevision,
+          extractionJson: JSON.stringify(input.extraction),
+          researchSourcesJson: JSON.stringify(input.researchSources),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Gzh import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectGzhImport(projectId) as VideoProjectGzhImportRecord
+    })
+  }
+
+  getProjectGzhImport(projectId: string): VideoProjectGzhImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_gzh_imports WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GzhImportRow | undefined
+    if (!row) return null
+    return {
+      projectId: row.project_id,
+      sourceProjectId: row.source_project_id,
+      sourceRevision: row.source_revision,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageGzhExtraction,
+      researchSources: parseJsonValue(row.research_sources_json, []) as Record<string, unknown>[],
+      createdAt: row.created_at,
+    }
   }
 
   setImportSourceStatus(

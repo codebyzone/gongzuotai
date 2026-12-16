@@ -12,6 +12,22 @@ import type {
   OpenMontageProjectImportDetail,
   OpenMontageProjectImportSummary,
 } from '../../../shared/openmontage/import'
+import type {
+  ImportOpenMontageGzhProjectInput,
+  ImportOpenMontageGzhProjectResult,
+  OpenMontageGzhImportDetail,
+} from '../../../shared/openmontage/gzhImport'
+
+export type {
+  ImportOpenMontageGzhProjectInput,
+  ImportOpenMontageGzhProjectResult,
+  OpenMontageGzhExtraction,
+  OpenMontageGzhImageReference,
+  OpenMontageGzhImportDetail,
+  OpenMontageGzhNarrationSegment,
+  OpenMontageGzhSourceReference,
+  OpenMontageGzhStoryboardScene,
+} from '../../../shared/openmontage/gzhImport'
 
 export type OpenMontageProjectStatus =
   | 'draft'
@@ -436,6 +452,24 @@ export function importOpenMontageProject(
 
 export function getOpenMontageProjectImport(projectId: string): Promise<OpenMontageProjectImportDetail> {
   return apiFetch<OpenMontageProjectImportDetail>(`.openmontage.project.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function importOpenMontageGzhProject(
+  input: ImportOpenMontageGzhProjectInput,
+): Promise<ImportOpenMontageGzhProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageGzhProjectResult>('.openmontage.gzh.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageGzhImport(projectId: string): Promise<OpenMontageGzhImportDetail> {
+  return apiFetch<OpenMontageGzhImportDetail>(`.openmontage.gzh.import?id=${encodeURIComponent(projectId)}`)
 }
 
 export interface SyncOpenMontageImportSourceStatusInput {

@@ -57,6 +57,7 @@ export function PaipiangeRoot() {
   const [storybookVisit, setStorybookVisit] = useState(0)
   const [comicTargetProjectId, setComicTargetProjectId] = useState<string | null>(null)
   const [gzhTargetProjectId, setGzhTargetProjectId] = useState<string | null>(null)
+  const [videoTargetProjectId, setVideoTargetProjectId] = useState<string | null>(null)
   const [museResumeTask, setMuseResumeTask] = useState<TaskRecord | null>(null)
   const [museInitialPrompt, setMuseInitialPrompt] = useState<MusePromptEntry | null>(null)
   const [openMontageStatus, setOpenMontageStatus] = useState<OpenMontageStatus | null>(null)
@@ -170,6 +171,7 @@ export function PaipiangeRoot() {
 
   const navigate = (page: PageId) => {
     if (!canLeaveStorybook()) return
+    setVideoTargetProjectId(null)
     if (page === 'storybook') {
       setStorybookVisit(n => n + 1)
       setActivePage('storybook')
@@ -220,6 +222,7 @@ export function PaipiangeRoot() {
 
   const openStudio = (id: StudioId) => {
     if (!canLeaveStorybook()) return
+    setVideoTargetProjectId(null)
     setStorybookTarget(null)
     if (id === 'storybook') setStorybookVisit(n => n + 1)
     if (id === 'comic') setComicTargetProjectId(null)
@@ -237,8 +240,18 @@ export function PaipiangeRoot() {
     setMobileOpen(false)
   }
 
+  const openVideoProjectFromGzh = (projectId: string) => {
+    setGzhTargetProjectId(null)
+    setVideoTargetProjectId(projectId)
+    setStudio(null)
+    setActivePage('videoStudio')
+    setSelectedCreation(null)
+    setMobileOpen(false)
+  }
+
   const openCreation = (creation: CreationRecord) => {
     if (!canLeaveStorybook()) return
+    setVideoTargetProjectId(null)
     setActivePage('create')
     setStudio(creation.studio)
     setSelectedCreation(creation)
@@ -431,6 +444,7 @@ export function PaipiangeRoot() {
       setStorybookTarget(null)
       setComicTargetProjectId(null)
       setGzhTargetProjectId(null)
+      setVideoTargetProjectId(null)
       setMuseResumeTask(null)
       setMuseInitialPrompt(null)
       setActivePage('home')
@@ -472,8 +486,8 @@ export function PaipiangeRoot() {
             {studio === 'graphic' && <GraphicStudioPage onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null) }} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} />}
             {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
-            {studio === 'gzh' && <GzhStudioPage targetProjectId={gzhTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
-            {activePage === 'videoStudio' && !studio && <VideoStudioPage status={openMontageStatus} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
+            {studio === 'gzh' && <GzhStudioPage targetProjectId={gzhTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} onVideoCreated={openVideoProjectFromGzh} />}
+            {activePage === 'videoStudio' && !studio && <VideoStudioPage status={openMontageStatus} targetProjectId={videoTargetProjectId} onTargetConsumed={() => setVideoTargetProjectId(null)} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {studio === 'muse' && <MuseStudioPage resumeTask={museResumeTask} onResumeConsumed={() => setMuseResumeTask(null)} initialPrompt={museInitialPrompt} onInitialPromptConsumed={() => setMuseInitialPrompt(null)} onOpenSettings={() => navigate('settings')} onOpenAssets={() => navigate('assets')} onToast={showToast} />}
             {studio && studio !== 'graphic' && studio !== 'storybook' && studio !== 'comic' && studio !== 'gzh' && studio !== 'muse' && <StudioPage studio={studio} initialCreation={selectedCreation} resumeTask={studioResumeTask} initialPrompt={studioInitialPrompt ?? undefined} onResumeConsumed={() => setStudioResumeTask(null)} onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null); setStudioInitialPrompt(null) }} onSave={saveCreation} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && activePage !== 'gzh' && activePage !== 'muse' && activePage !== 'videoStudio' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} onUseMusePrompt={useMusePrompt} onOpenGzhProject={(projectId) => { setGzhTargetProjectId(projectId); setStudio('gzh'); setActivePage('gzh'); setMobileOpen(false) }} showOpenMontage={openMontageAvailable} />}

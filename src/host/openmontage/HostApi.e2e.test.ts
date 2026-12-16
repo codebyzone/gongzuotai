@@ -14,6 +14,8 @@ import type { LlmService } from '../textgen/types'
 import type { CapabilityProbe, PipelineCapabilitySnapshot } from './PipelineService'
 import { createSyntheticWorkspace } from './ProjectWorkspace.fixtures'
 import { AssetRepository } from '../storage/assetRepository'
+import { GzhRepository } from '../storage/gzhRepository'
+import type { ArticleBlock, GzhFact, GzhProjectConfig, GzhQualityReport } from '../../shared/gzh/types'
 import { AGENT_SECURITY_BOUNDARY } from './OpenMontageSecurity'
 import {
   RESEARCH_BRIEF_SYNTHETIC_SCHEMA,
@@ -138,6 +140,15 @@ async function seedData(dataRoot: string, seed: (repo: VideoProjectRepository) =
   const storage = await PaipiangeDatabase.open({ dataRoot, seedBuiltin: false })
   try {
     seed(new VideoProjectRepository(storage.db))
+  } finally {
+    storage.close()
+  }
+}
+
+async function seedGzhData(dataRoot: string, seed: (repo: GzhRepository) => void): Promise<void> {
+  const storage = await PaipiangeDatabase.open({ dataRoot, seedBuiltin: false })
+  try {
+    seed(new GzhRepository(storage.db))
   } finally {
     storage.close()
   }
@@ -1129,6 +1140,500 @@ describe('OpenMontage Host API and SSE', () => {
       snapshotRetained: true,
       missingAssetRefs: ['cover'],
     })
+  }, 30_000)
+
+  it('imports approved gzh articles into draft-only video projects with extraction, snapshots and no source mutation', async () => {
+    const dataRoot = join(tmpdir(), `paipiange-om-api-gzh-import-${randomUUID()}`)
+    roots.push(dataRoot)
+    writeDemoEngineRepo(dataRoot)
+    const coverAssetId = await seedAsset(dataRoot, '虚构封面.png')
+    const inlineAssetId = await seedAsset(dataRoot, '虚构插图.png')
+    const deletedAssetId = await seedAsset(dataRoot, '虚构已删除插图.png')
+    await softDeleteAsset(dataRoot, deletedAssetId)
+    const missingAssetId = randomUUID()
+    const NOW = '2026-12-16T08:00:00.000Z'
+    const sourceUrls = [
+      'https://example.org/guides/garden-pruning',
+      'https://example.org/guides/soil-moisture',
+      'https://example.org/guides/season-plan',
+      'https://example.org/guides/tool-care',
+      'https://example.org/guides/compost-basics',
+    ]
+    const baseConfig: GzhProjectConfig = {
+      topic: '虚构主题：社区花园的四季养护',
+      sourceUrls: [],
+      mode: 'simple',
+      styleId: 'paipiange',
+      generateImages: true,
+      imageCount: 2,
+      coverMode: 'first-image',
+      extraRequirement: '',
+      reviewMode: 'auto',
+    }
+    const passedQuality: GzhQualityReport = {
+      ruleVersion: '1.0', passed: true, hardFails: 0, warnings: 0, checks: [], issues: [], checkedAt: NOW,
+    }
+    const approvedBlocks: ArticleBlock[] = [
+      { id: 'h1', kind: 'h2', text: '春季修剪' },
+      { id: 'p1', kind: 'p', text: '春季修剪可以减少养分消耗。园艺新手应先观察枝条状态，再决定修剪位置。' },
+      { id: 'i1', kind: 'img', assetId: inlineAssetId, alt: '虚构插图：修剪工具', caption: '修剪工具' },
+      { id: 'i2', kind: 'img', assetId: deletedAssetId, alt: '虚构已删除插图' },
+      { id: 'i3', kind: 'img', assetId: missingAssetId, alt: '虚构缺失插图' },
+      { id: 'h2', kind: 'h2', text: '浇水与季节计划' },
+      { id: 'p2', kind: 'p', text: '表层土壤干燥后再浇水，按季节轮换养护任务。' },
+      { id: 'i4', kind: 'img', src: 'https://example.org/images/plan.png', alt: '虚构外链图：季节计划' },
+      { id: 'l1', kind: 'list', items: ['检查土壤湿度', '清洁并晾干工具'] },
+      { id: 'q1', kind: 'quote', text: '干湿材料分层堆放。' },
+      { id: 'c1', kind: 'code', text: 'const notNarration = true' },
+      { id: 'h3', kind: 'h3', text: '常见提醒' },
+      { id: 'p3', kind: 'callout', text: '所有植物每天都要浇水是错误说法，应观察土壤再决定。' },
+      { id: 'i5', kind: 'img', alt: '虚构缺图：无地址' },
+    ]
+    const approvedMarkdown = '# 社区花园四季养护\n\n春季修剪可以减少养分消耗。\n\n表层土壤干燥后再浇水，按季节轮换养护任务。'
+    const articlePayload = {
+      title: '虚构文章：社区花园四季养护',
+      digest: '虚构摘要：从修剪、浇水到工具保养的社区花园养护方法。',
+      author: '匿名作者',
+      markdown: approvedMarkdown,
+      blocks: approvedBlocks,
+      themeId: 'paipiange',
+      ruleVersion: '1.0',
+      humanized: true,
+      wordCount: 126,
+    }
+    const ids: Record<string, string> = {}
+    await seedGzhData(dataRoot, (gzh) => {
+      const approved = gzh.createProject({
+        title: '虚构文章：社区花园四季养护',
+        mode: 'simple',
+        config: { ...baseConfig, sourceUrls },
+      })
+      ids.approved = approved.id
+      gzh.addSourceUrls(approved.id, sourceUrls)
+      const storedSources = gzh.listSources(approved.id)
+      expect(storedSources).toHaveLength(5)
+      const sourceTitles = ['花木修剪指南', '土壤湿度记录', '四季养护计划', '园艺工具保养', '堆肥入门']
+      const sourceExcerpts = ['春季修剪可减少养分消耗。', '表层土壤干燥后再浇水。', '按季节轮换养护任务。', '使用后清洁并晾干工具。', '干湿材料分层堆放。']
+      storedSources.forEach((source, index) => {
+        expect(gzh.updateSource(source.id, {
+          title: `虚构来源：${sourceTitles[index]}`,
+          siteName: '虚构园艺站',
+          status: 'retrieved',
+          excerpt: `虚构摘要：${sourceExcerpts[index]}`,
+          publishedAt: index === 0 ? '2026-03-01' : null,
+          license: index === 0 ? 'CC-BY-4.0' : null,
+          error: null,
+          retrievedAt: NOW,
+        })).toBe(true)
+      })
+      const facts: GzhFact[] = [
+        { id: 'fact-1', claim: '春季修剪可以减少养分消耗。', sourceIds: [storedSources[0].id], status: 'verified' },
+        { id: 'fact-2', claim: '表层土壤干燥后再浇水。', sourceIds: [storedSources[1].id], status: 'verified' },
+        { id: 'fact-3', claim: '按季节轮换养护任务。', sourceIds: [storedSources[2].id], status: 'verified' },
+        { id: 'fact-4', claim: '未经核实的说法：所有植物每天都要浇水。', sourceIds: [storedSources[1].id], status: 'unverified' },
+      ]
+      gzh.replaceFacts(approved.id, facts)
+      gzh.upsertRevision(approved.id, 1, articlePayload)
+      gzh.saveQualityReport(approved.id, 1, passedQuality)
+      gzh.updateProject(approved.id, {
+        status: 'ready', currentStep: 'finalize', currentDetail: '', coverAssetId, wordCount: 126,
+        errorCode: null, errorMessage: null,
+      })
+
+      const draft = gzh.createProject({ title: '未定稿草稿', mode: 'simple', config: baseConfig })
+      ids.draft = draft.id
+
+      const awaiting = gzh.createProject({ title: '待审核稿', mode: 'simple', config: baseConfig })
+      ids.awaiting = awaiting.id
+      gzh.upsertRevision(awaiting.id, 1, articlePayload)
+      gzh.saveQualityReport(awaiting.id, 1, passedQuality)
+      gzh.updateProject(awaiting.id, { status: 'awaiting_review', currentStep: 'finalize', coverAssetId, wordCount: 126 })
+
+      const failed = gzh.createProject({ title: '质检未通过稿', mode: 'simple', config: baseConfig })
+      ids.failed = failed.id
+      gzh.upsertRevision(failed.id, 1, articlePayload)
+      gzh.saveQualityReport(failed.id, 1, { ...passedQuality, passed: false, hardFails: 2 })
+      gzh.updateProject(failed.id, { status: 'ready', currentStep: 'finalize', coverAssetId, wordCount: 126 })
+
+      const noQuality = gzh.createProject({ title: '缺少质检稿', mode: 'simple', config: baseConfig })
+      ids.noQuality = noQuality.id
+      gzh.upsertRevision(noQuality.id, 1, articlePayload)
+      gzh.updateProject(noQuality.id, { status: 'ready', currentStep: 'finalize', coverAssetId, wordCount: 126 })
+    })
+
+    const harness = createHarness()
+    cleanups.push(harness.cleanup)
+    await apply(harness.context, {
+      dataRoot,
+      openmontageWorkspace: createSyntheticWorkspace(dataRoot).workspace,
+      openmontageCapabilityProbe: mutableDemoProbe(demoSnapshot()).capabilityProbe,
+    })
+    const base = await startHarnessServer(harness.routes)
+
+    interface GzhImportExtraction {
+      version: string
+      sourceProjectId: string
+      sourceRevision: number
+      articleTitle: string
+      narration: Array<{ id: string; kind: string; text: string; estimatedDurationSec: number }>
+      storyboard: Array<{ id: string; imageRefs: string[]; segmentIds: string[]; factIds: string[] }>
+      images: Array<{ ref: string; assetState: string; assetId: string | null; externalUrl: string | null; mimeType: string | null; sha256: string | null; sizeBytes: number | null }>
+      facts: Array<{ factId: string; verified: boolean; usedInSegmentIds: string[] }>
+      sources: Array<{ sourceId: string; status: string }>
+      warnings: string[]
+      estimatedDurationSec: number
+      paidCalls: boolean
+    }
+    interface GzhImportResponse {
+      duplicate: boolean
+      paidCalls: boolean
+      project: {
+        id: string
+        title: string
+        status: string
+        revision: number
+        sourceType?: string
+        sourceId?: string
+        sourceRevision?: number
+        settings: {
+          topic?: string
+          language?: string
+          durationSec?: number
+          aspectRatio?: string
+          fps?: number
+          budget?: { currency?: string; capMinor?: number; requirePaidApproval?: boolean }
+          researchSources?: unknown[]
+        }
+      }
+      snapshot: {
+        stages: unknown[]
+        artifacts: unknown[]
+        costs: unknown[]
+        runs: unknown[]
+        approvals: unknown[]
+        activeRun: unknown
+      }
+      import: {
+        projectId: string
+        snapshotId: string
+        sourceType: string
+        sourceId: string
+        sourceRevision: number
+        snapshotHash: string
+        importVersion: number
+        retentionPolicy: string
+        sourceStatus: string
+        sourceReferenceState: string
+        snapshotRetained: boolean
+        assetCount: number
+        missingAssetCount: number
+        warnings: string[]
+      }
+      extraction: GzhImportExtraction
+    }
+    interface GzhImportDetailResponse {
+      projectId: string
+      importVersion: number
+      retentionPolicy: string
+      paidCalls: boolean
+      snapshot: {
+        title: string
+        text: { title: string; summary: string; body: string; language: string | null }
+        license: { licenseStatus: string; license: string | null; attribution: string | null; usageNotes: string | null }
+        assets: Array<{ ref: string; assetId: string | null; referenceState: string; mimeType: string | null; sha256: string | null; sizeBytes: number | null }>
+      }
+      sourceReference: { state: string; snapshotRetained: boolean; missingAssetRefs: string[]; warnings: string[] }
+      extraction: GzhImportExtraction
+    }
+
+    const importBody = {
+      clientRequestId: 'gzh-import-e2e-first',
+      gzhProjectId: ids.approved,
+      pipeline: 'demo-pipeline',
+      retentionPolicy: 'retain_snapshot',
+    }
+    const first = await api<GzhImportResponse>(base, '.openmontage.gzh.import', {
+      method: 'POST',
+      body: JSON.stringify(importBody),
+    })
+    expect(first.status).toBe(201)
+    expect(first.data.duplicate).toBe(false)
+    expect(first.data.paidCalls).toBe(false)
+    expect(first.data.project).toMatchObject({
+      title: '虚构文章：社区花园四季养护',
+      status: 'draft',
+      revision: 1,
+      sourceType: 'gzh',
+      sourceId: ids.approved,
+      sourceRevision: 1,
+      settings: {
+        topic: '虚构文章：社区花园四季养护',
+        language: 'zh-CN',
+        durationSec: 36,
+        aspectRatio: '9:16',
+        fps: 30,
+        budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+      },
+    })
+    expect(first.data.project.settings.researchSources).toHaveLength(5)
+    expect(first.data.snapshot.stages).toEqual([])
+    expect(first.data.snapshot.artifacts).toEqual([])
+    expect(first.data.snapshot.costs).toEqual([])
+    expect(first.data.snapshot.runs).toEqual([])
+    expect(first.data.snapshot.approvals).toEqual([])
+    expect(first.data.snapshot.activeRun).toBeNull()
+    expect(first.data.import).toMatchObject({
+      sourceType: 'gzh',
+      sourceId: ids.approved,
+      sourceRevision: 1,
+      importVersion: 1,
+      retentionPolicy: 'retain_snapshot',
+      sourceStatus: 'available',
+      sourceReferenceState: 'missing',
+      snapshotRetained: true,
+      assetCount: 5,
+      missingAssetCount: 2,
+    })
+    expect(first.data.import.snapshotHash).toMatch(/^[a-f0-9]{64}$/)
+    expect(first.data.import.warnings.join('\n')).toContain('来源许可未声明')
+    expect(first.data.import.warnings.join('\n')).toContain('素材引用缺失')
+
+    const extraction = first.data.extraction
+    expect(extraction).toMatchObject({
+      version: '1.0',
+      sourceProjectId: ids.approved,
+      sourceRevision: 1,
+      articleTitle: '虚构文章：社区花园四季养护',
+      paidCalls: false,
+    })
+    expect(extraction.narration.map((item) => item.kind)).toEqual(['p', 'p', 'list', 'quote', 'callout'])
+    expect(extraction.narration.map((item) => item.text)).toEqual([
+      '春季修剪可以减少养分消耗。园艺新手应先观察枝条状态，再决定修剪位置。',
+      '表层土壤干燥后再浇水，按季节轮换养护任务。',
+      '检查土壤湿度；清洁并晾干工具。',
+      '干湿材料分层堆放。',
+      '所有植物每天都要浇水是错误说法，应观察土壤再决定。',
+    ])
+    expect(extraction.storyboard.map((scene) => scene.id)).toEqual(['scene-1', 'scene-2', 'scene-3'])
+    expect(extraction.storyboard[1].imageRefs).toEqual(['inline-4'])
+    expect(extraction.storyboard[1].factIds).toEqual(expect.arrayContaining([
+      `${ids.approved}:fact-2`,
+      `${ids.approved}:fact-3`,
+    ]))
+    expect(extraction.images.map((image) => [image.ref, image.assetState])).toEqual([
+      ['cover', 'present'],
+      ['inline-1', 'present'],
+      ['inline-2', 'missing'],
+      ['inline-3', 'missing'],
+      ['inline-4', 'snapshot_only'],
+      ['inline-5', 'missing'],
+    ])
+    expect(extraction.images[0]).toMatchObject({ assetId: coverAssetId, mimeType: 'image/png', sizeBytes: 8 })
+    expect(extraction.images[0].sha256).toMatch(/^[a-f0-9]{64}$/)
+    expect(extraction.images[1]).toMatchObject({ assetId: inlineAssetId, mimeType: 'image/png', sizeBytes: 8 })
+    expect(extraction.images[3]).toMatchObject({ assetId: missingAssetId, mimeType: null, sizeBytes: null })
+    expect(extraction.images[4]).toMatchObject({ assetId: null, externalUrl: 'https://example.org/images/plan.png' })
+    expect(extraction.facts.map((fact) => [fact.factId, fact.verified])).toEqual([
+      [`${ids.approved}:fact-1`, true],
+      [`${ids.approved}:fact-2`, true],
+      [`${ids.approved}:fact-3`, true],
+      [`${ids.approved}:fact-4`, false],
+    ])
+    expect(extraction.sources).toHaveLength(5)
+    expect(extraction.sources.every((source) => source.status === 'retrieved')).toBe(true)
+    const extractionWarnings = extraction.warnings.join('\n')
+    expect(extractionWarnings).toContain('配图素材引用缺失')
+    expect(extractionWarnings).toContain('软删除')
+    expect(extractionWarnings).toContain('第 5 张配图缺少本地素材与外链地址')
+    expect(extractionWarnings).toContain('状态为 unverified')
+    expect(extractionWarnings).toContain('并非真实用户调研结论')
+    expect(extraction.estimatedDurationSec).toBeGreaterThan(0)
+    const firstProjectId = first.data.project.id
+    const firstSnapshotHash = first.data.import.snapshotHash
+
+    const detail = await api<GzhImportDetailResponse>(base, `.openmontage.gzh.import?id=${firstProjectId}`)
+    expect(detail.status).toBe(200)
+    expect(detail.data).toMatchObject({
+      projectId: firstProjectId,
+      importVersion: 1,
+      retentionPolicy: 'retain_snapshot',
+      paidCalls: false,
+    })
+    expect(detail.data.snapshot.title).toBe('虚构文章：社区花园四季养护')
+    expect(detail.data.snapshot.text.language).toBe('zh-CN')
+    expect(detail.data.snapshot.text.body).toContain('春季修剪可以减少养分消耗')
+    expect(detail.data.snapshot.license.licenseStatus).toBe('not_declared')
+    expect(detail.data.snapshot.assets.map((asset) => [asset.ref, asset.assetId, asset.referenceState])).toEqual([
+      ['cover', coverAssetId, 'present'],
+      ['inline-1', inlineAssetId, 'present'],
+      ['inline-2', deletedAssetId, 'missing'],
+      ['inline-3', missingAssetId, 'missing'],
+      ['inline-4', null, 'snapshot_only'],
+    ])
+    expect(detail.data.snapshot.assets[0]).toMatchObject({ mimeType: 'image/png', sizeBytes: 8 })
+    expect(detail.data.sourceReference).toMatchObject({
+      state: 'missing',
+      snapshotRetained: true,
+      missingAssetRefs: ['inline-2', 'inline-3'],
+    })
+    expect(detail.data.extraction.articleTitle).toBe('虚构文章：社区花园四季养护')
+    expect(detail.data.extraction.storyboard).toHaveLength(3)
+    expect(detail.data.extraction.facts).toHaveLength(4)
+
+    await seedGzhData(dataRoot, (gzh) => {
+      const current = gzh.getProject(ids.approved)
+      expect(current).toMatchObject({
+        title: '虚构文章：社区花园四季养护',
+        status: 'ready',
+        currentRevision: 1,
+        coverAssetId,
+        wordCount: 126,
+      })
+      const revision = gzh.getRevision(ids.approved, 1)
+      expect(revision?.title).toBe(articlePayload.title)
+      expect(revision?.markdown).toBe(approvedMarkdown)
+      expect(revision?.blocks).toEqual(approvedBlocks)
+      expect(gzh.listSources(ids.approved)).toHaveLength(5)
+      expect(gzh.listFacts(ids.approved)).toHaveLength(4)
+      expect(gzh.listWechatSyncs(ids.approved)).toEqual([])
+      expect(gzh.listRevisions(ids.approved)).toHaveLength(1)
+    })
+
+    const replay = await api<GzhImportResponse>(base, '.openmontage.gzh.import', {
+      method: 'POST',
+      body: JSON.stringify(importBody),
+    })
+    expect(replay.status).toBe(201)
+    expect(replay.data.duplicate).toBe(true)
+    expect(replay.data.project.id).toBe(firstProjectId)
+    expect(replay.data.import.importVersion).toBe(1)
+
+    const conflictingKey = await api<{ code: string }>(base, '.openmontage.gzh.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, title: '同 key 不同载荷' }),
+    })
+    expect(conflictingKey.status).toBe(409)
+    expect(conflictingKey.data.code).toBe('IDEMPOTENCY_CONFLICT')
+
+    const duplicateVersion = await api<{ code: string; details?: { existingProjectId?: string; existingImportVersion?: number } }>(base, '.openmontage.gzh.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, clientRequestId: 'gzh-import-e2e-second-request' }),
+    })
+    expect(duplicateVersion.status).toBe(409)
+    expect(duplicateVersion.data.code).toBe('IMPORT_VERSION_EXISTS')
+    expect(duplicateVersion.data.details).toMatchObject({
+      existingProjectId: firstProjectId,
+      existingImportVersion: 1,
+    })
+
+    const explicitVersion = await api<GzhImportResponse>(base, '.openmontage.gzh.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, clientRequestId: 'gzh-import-e2e-new-version', newVersion: true }),
+    })
+    expect(explicitVersion.status).toBe(201)
+    expect(explicitVersion.data.duplicate).toBe(false)
+    expect(explicitVersion.data.project.id).not.toBe(firstProjectId)
+    expect(explicitVersion.data.import).toMatchObject({
+      sourceRevision: 1,
+      importVersion: 2,
+      snapshotHash: firstSnapshotHash,
+    })
+
+    const missing = await api<{ code: string; error: string }>(base, '.openmontage.gzh.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, clientRequestId: 'gzh-import-e2e-missing', gzhProjectId: randomUUID() }),
+    })
+    expect(missing.status).toBe(404)
+    expect(missing.data.code).toBe('GZH_PROJECT_NOT_FOUND')
+    expect(missing.data.error).toContain('不存在')
+
+    const unapprovedCases: Array<[string, string, string]> = [
+      [ids.draft, 'missing_article', '尚未定稿'],
+      [ids.awaiting, 'not_ready', '尚未审核通过'],
+      [ids.noQuality, 'missing_quality', '缺少质检报告'],
+      [ids.failed, 'quality_not_passed', '质检未通过'],
+    ]
+    for (const [gzhProjectId, reason, message] of unapprovedCases) {
+      const rejected = await api<{ code: string; error: string; details?: { reason?: string } }>(base, '.openmontage.gzh.import', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...importBody,
+          clientRequestId: `gzh-import-e2e-unapproved-${reason}`,
+          gzhProjectId,
+        }),
+      })
+      expect(rejected.status, reason).toBe(409)
+      expect(rejected.data.code, reason).toBe('GZH_ARTICLE_NOT_APPROVED')
+      expect(rejected.data.error, reason).toContain(message)
+      expect(rejected.data.details?.reason, reason).toBe(reason)
+    }
+
+    const invalidCases: Array<[Record<string, unknown>, string]> = [
+      [{ ...importBody, clientRequestId: 'gzh-import-e2e-no-id', gzhProjectId: undefined }, 'gzhProjectId'],
+      [{ ...importBody, clientRequestId: 'gzh-import-e2e-secret', apiKey: 'should-not-pass' }, ''],
+      [{ ...importBody, clientRequestId: 'gzh-import-e2e-pipeline', pipeline: 'missing-pipeline' }, '流水线'],
+      [{ ...importBody, clientRequestId: 'gzh-import-e2e-new-version-type', newVersion: 'yes' }, 'newVersion'],
+      [{ ...importBody, clientRequestId: 'gzh-import-e2e-unknown', extraField: true }, ''],
+    ]
+    for (const [body, message] of invalidCases) {
+      const rejected = await api<{ code: string; error: string }>(base, '.openmontage.gzh.import', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      expect(rejected.status, JSON.stringify(body)).toBe(422)
+      expect(rejected.data.code, JSON.stringify(body)).toBe('VALIDATION_ERROR')
+      if (message) expect(rejected.data.error, JSON.stringify(body)).toContain(message)
+    }
+
+    await seedGzhData(dataRoot, (gzh) => {
+      expect(gzh.bumpRevision(ids.approved)).toBe(2)
+      gzh.upsertRevision(ids.approved, 2, {
+        ...articlePayload,
+        title: '虚构文章：社区花园四季养护（修订版）',
+        markdown: `${approvedMarkdown}\n\n修订版补充：夏季遮阴可降低蒸腾。`,
+        blocks: [
+          ...approvedBlocks,
+          { id: 'p4', kind: 'p', text: '修订版补充：夏季遮阴可降低蒸腾。' },
+        ],
+        wordCount: 140,
+      })
+      gzh.saveQualityReport(ids.approved, 2, passedQuality)
+    })
+    const nextRevision = await api<GzhImportResponse>(base, '.openmontage.gzh.import', {
+      method: 'POST',
+      body: JSON.stringify({ ...importBody, clientRequestId: 'gzh-import-e2e-revision-2' }),
+    })
+    expect(nextRevision.status).toBe(201)
+    expect(nextRevision.data.project.id).not.toBe(firstProjectId)
+    expect(nextRevision.data.project.sourceRevision).toBe(2)
+    expect(nextRevision.data.import).toMatchObject({
+      sourceRevision: 2,
+      importVersion: 3,
+      sourceStatus: 'available',
+    })
+    expect(nextRevision.data.import.snapshotHash).not.toBe(firstSnapshotHash)
+    expect(nextRevision.data.extraction.narration.map((item) => item.text)).toContain('修订版补充：夏季遮阴可降低蒸腾。')
+
+    const preservedDetail = await api<GzhImportDetailResponse>(base, `.openmontage.gzh.import?id=${firstProjectId}`)
+    expect(preservedDetail.status).toBe(200)
+    expect(preservedDetail.data.importVersion).toBe(1)
+    expect(preservedDetail.data.extraction.articleTitle).toBe('虚构文章：社区花园四季养护')
+    expect(preservedDetail.data.extraction.sourceRevision).toBe(1)
+    expect(preservedDetail.data.snapshot.text.body).not.toContain('夏季遮阴')
+
+    await seedGzhData(dataRoot, (gzh) => {
+      expect(gzh.listWechatSyncs(ids.approved)).toEqual([])
+      expect(gzh.getProject(ids.approved)?.status).toBe('ready')
+    })
+
+    const regular = await api<{ project: { id: string } }>(base, '.openmontage.projects', {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId: 'regular-project-for-gzh-import-check', title: '普通草稿', pipeline: 'demo-pipeline' }),
+    })
+    expect(regular.status).toBe(201)
+    const nonImportDetail = await api<{ code: string }>(base, `.openmontage.gzh.import?id=${regular.data.project.id}`)
+    expect(nonImportDetail.status).toBe(404)
+    expect(nonImportDetail.data.code).toBe('PROJECT_IMPORT_NOT_FOUND')
   }, 30_000)
 
   it('executes run, approve, reject, pause, resume, cancel, retry and cost reconciliation through authenticated routes', async () => {
