@@ -43,12 +43,15 @@ import { GzhImportReviewPanel } from './GzhImportReviewPanel'
 import { HotspotImportReviewPanel } from './HotspotImportReviewPanel'
 import { GithubPromoLauncher } from './GithubPromoLauncher'
 import { ReferenceAnalysisLauncher } from './ReferenceAnalysisLauncher'
+import { ScreenDemoLauncher } from './ScreenDemoLauncher'
 import { GithubPromoReviewPanel } from './GithubPromoReviewPanel'
 import { ReferenceAnalysisReviewPanel } from './ReferenceAnalysisReviewPanel'
+import { ScreenDemoReviewPanel } from './ScreenDemoReviewPanel'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import githubPromoStyles from './githubPromo.css?raw'
 import referenceAnalysisStyles from './referenceAnalysis.css?raw'
+import screenDemoStyles from './screenDemo.css?raw'
 import { PipelineTimelinePanel } from './PipelineTimelinePanel'
 import { StoryEditorPanel } from './StoryEditorPanel'
 import {
@@ -329,6 +332,7 @@ export function VideoStudioPage({
       <style>{storybookImportReviewStyles}</style>
       <style>{githubPromoStyles}</style>
       <style>{referenceAnalysisStyles}</style>
+      <style>{screenDemoStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -391,6 +395,18 @@ export function VideoStudioPage({
               <ReferenceAnalysisLauncher
                 pipelines={validPipelines}
                 pipelinesLoading={pipelinesLoading}
+                onImported={(projectId) => {
+                  setQuery('')
+                  if (statusFilter !== '') {
+                    setStatusFilter('')
+                  } else {
+                    void loadProjects('')
+                  }
+                  void openProject(projectId)
+                }}
+                onToast={onToast}
+              />
+              <ScreenDemoLauncher
                 onImported={(projectId) => {
                   setQuery('')
                   if (statusFilter !== '') {
@@ -958,6 +974,7 @@ function ProjectDetailView({
           <HotspotImportReviewPanel snapshot={snapshot} />
           <GithubPromoReviewPanel snapshot={snapshot} />
           <ReferenceAnalysisReviewPanel snapshot={snapshot} />
+          <ScreenDemoReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

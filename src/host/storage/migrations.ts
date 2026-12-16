@@ -1444,6 +1444,97 @@ const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 32,
+    name: 'openmontage-screen-demo-import-render',
+    foreignKeysOff: true,
+    sql: `
+      CREATE TABLE video_project_import_snapshots_new (
+        id TEXT PRIMARY KEY,
+        source_type TEXT NOT NULL CHECK(source_type IN ('gzh','comic','storybook','hotspot','github','reference','screen_demo')),
+        source_id TEXT NOT NULL CHECK(length(source_id) > 0),
+        source_revision INTEGER NOT NULL CHECK(source_revision >= 0),
+        snapshot_hash TEXT NOT NULL CHECK(length(snapshot_hash) = 64),
+        title TEXT NOT NULL CHECK(length(title) > 0),
+        text_json TEXT NOT NULL CHECK(json_valid(text_json)),
+        assets_json TEXT NOT NULL CHECK(json_valid(assets_json)),
+        license_json TEXT NOT NULL CHECK(json_valid(license_json)),
+        source_status TEXT NOT NULL DEFAULT 'available' CHECK(source_status IN ('available','deleted')),
+        captured_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(source_type, source_id, source_revision, snapshot_hash)
+      );
+      INSERT INTO video_project_import_snapshots_new (
+        id, source_type, source_id, source_revision, snapshot_hash, title, text_json, assets_json, license_json,
+        source_status, captured_at, created_at, updated_at
+      )
+      SELECT
+        id, source_type, source_id, source_revision, snapshot_hash, title, text_json, assets_json, license_json,
+        source_status, captured_at, created_at, updated_at
+      FROM video_project_import_snapshots;
+
+      CREATE TABLE video_project_imports_new (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        snapshot_id TEXT NOT NULL REFERENCES video_project_import_snapshots_new(id),
+        source_type TEXT NOT NULL CHECK(source_type IN ('gzh','comic','storybook','hotspot','github','reference','screen_demo')),
+        source_id TEXT NOT NULL CHECK(length(source_id) > 0),
+        source_revision INTEGER NOT NULL CHECK(source_revision >= 0),
+        retention_policy TEXT NOT NULL CHECK(retention_policy IN ('retain_snapshot','require_source')),
+        import_version INTEGER NOT NULL CHECK(import_version > 0),
+        created_at TEXT NOT NULL,
+        UNIQUE(source_type, source_id, import_version)
+      );
+      INSERT INTO video_project_imports_new (
+        project_id, snapshot_id, source_type, source_id, source_revision, retention_policy, import_version, created_at
+      )
+      SELECT
+        project_id, snapshot_id, source_type, source_id, source_revision, retention_policy, import_version, created_at
+      FROM video_project_imports;
+
+      DROP TABLE video_project_imports;
+      DROP TABLE video_project_import_snapshots;
+      ALTER TABLE video_project_import_snapshots_new RENAME TO video_project_import_snapshots;
+      ALTER TABLE video_project_imports_new RENAME TO video_project_imports;
+
+      CREATE INDEX IF NOT EXISTS idx_video_project_import_snapshots_source
+        ON video_project_import_snapshots(source_type, source_id, source_revision);
+
+      CREATE TRIGGER IF NOT EXISTS video_project_import_snapshots_immutable
+      BEFORE UPDATE OF source_type, source_id, source_revision, snapshot_hash, title, text_json, assets_json, license_json, captured_at
+      ON video_project_import_snapshots
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_import_snapshots_immutable');
+      END;
+
+      CREATE INDEX IF NOT EXISTS idx_video_project_imports_source
+        ON video_project_imports(source_type, source_id, source_revision, import_version DESC);
+
+      CREATE TABLE IF NOT EXISTS video_project_screen_demos (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        source_key TEXT NOT NULL CHECK(length(source_key) > 0),
+        source_hash TEXT NOT NULL CHECK(length(source_hash) = 64),
+        extraction_json TEXT NOT NULL CHECK(json_valid(extraction_json)),
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_screen_demos_source
+        ON video_project_screen_demos(source_key, source_hash);
+
+      CREATE TRIGGER IF NOT EXISTS video_project_screen_demos_immutable
+      BEFORE UPDATE OF source_key, source_hash, extraction_json
+      ON video_project_screen_demos
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_screen_demos_immutable');
+      END;
+
+      CREATE TABLE IF NOT EXISTS video_project_screen_demo_renders (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        state_json TEXT NOT NULL CHECK(json_valid(state_json)),
+        output_json TEXT,
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

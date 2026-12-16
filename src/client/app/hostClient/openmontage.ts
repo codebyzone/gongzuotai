@@ -56,6 +56,14 @@ import type {
   RenderOpenMontageReferencePreviewInput,
   RenderOpenMontageReferencePreviewResult,
 } from '../../../shared/openmontage/referenceAnalysis'
+import type {
+  ImportOpenMontageScreenDemoProjectInput,
+  ImportOpenMontageScreenDemoProjectResult,
+  OpenMontageScreenDemoImportDetail,
+  OpenMontageScreenDemoRenderState,
+  RenderOpenMontageScreenDemoInput,
+  RenderOpenMontageScreenDemoResult,
+} from '../../../shared/openmontage/screenDemo'
 
 export type {
   ImportOpenMontageGzhProjectInput,
@@ -174,6 +182,35 @@ export type {
   RenderOpenMontageReferencePreviewInput,
   RenderOpenMontageReferencePreviewResult,
 } from '../../../shared/openmontage/referenceAnalysis'
+
+export type {
+  ImportOpenMontageScreenDemoProjectInput,
+  ImportOpenMontageScreenDemoProjectResult,
+  OpenMontageScreenDemoCapture,
+  OpenMontageScreenDemoCaptureMode,
+  OpenMontageScreenDemoCaptureTool,
+  OpenMontageScreenDemoExtraction,
+  OpenMontageScreenDemoImportDetail,
+  OpenMontageScreenDemoManifestInfo,
+  OpenMontageScreenDemoManifestMode,
+  OpenMontageScreenDemoManifestStage,
+  OpenMontageScreenDemoMaskStyle,
+  OpenMontageScreenDemoNarration,
+  OpenMontageScreenDemoNarrationLanguage,
+  OpenMontageScreenDemoPrivacy,
+  OpenMontageScreenDemoRecording,
+  OpenMontageScreenDemoRedaction,
+  OpenMontageScreenDemoRedactionInput,
+  OpenMontageScreenDemoRegion,
+  OpenMontageScreenDemoRegionInput,
+  OpenMontageScreenDemoRenderOptions,
+  OpenMontageScreenDemoRenderOutput,
+  OpenMontageScreenDemoRenderState,
+  OpenMontageScreenDemoStep,
+  OpenMontageScreenDemoStepInput,
+  RenderOpenMontageScreenDemoInput,
+  RenderOpenMontageScreenDemoResult,
+} from '../../../shared/openmontage/screenDemo'
 
 export type OpenMontageProjectStatus =
   | 'draft'
@@ -824,6 +861,44 @@ export function openMontageReferencePreviewMediaUrl(projectId: string, download 
 
 export function openMontageReferenceAssetUrl(projectId: string, fileName: string): string {
   return `${BASE}.openmontage.reference.asset?id=${encodeURIComponent(projectId)}&name=${encodeURIComponent(fileName)}`
+}
+
+export function importOpenMontageScreenDemoProject(
+  input: ImportOpenMontageScreenDemoProjectInput,
+): Promise<ImportOpenMontageScreenDemoProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageScreenDemoProjectResult>('.openmontage.screen.demo.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageScreenDemoImport(projectId: string): Promise<OpenMontageScreenDemoImportDetail> {
+  return apiFetch<OpenMontageScreenDemoImportDetail>(`.openmontage.screen.demo.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageScreenDemo(
+  projectId: string,
+  input: RenderOpenMontageScreenDemoInput,
+): Promise<RenderOpenMontageScreenDemoResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RenderOpenMontageScreenDemoResult>(`.openmontage.screen.demo.render?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function openMontageScreenDemoMediaUrl(projectId: string, download = false, version?: string): string {
+  const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
+  return `${BASE}.openmontage.screen.demo.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
 }
 
 export interface SyncOpenMontageImportSourceStatusInput {

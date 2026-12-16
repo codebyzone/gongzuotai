@@ -17,6 +17,7 @@ import { StorybookMotionError } from '../../openmontage/StorybookMotionRenderer'
 import { GithubPromoImportError } from '../../openmontage/GithubPromoImport'
 import { GithubPromoError } from '../../openmontage/GithubPromoRenderer'
 import { ReferenceAnalysisError } from '../../openmontage/ReferenceAnalysisService'
+import { ScreenDemoError } from '../../openmontage/ScreenDemoImport'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -51,7 +52,7 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
-  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError) {
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError || cause instanceof ScreenDemoError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -252,6 +253,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     storybookMotion: deps.openmontageStorybookMotion,
     githubPromo: deps.openmontageGithubPromo,
     referenceAnalysis: deps.openmontageReferenceAnalysis,
+    screenDemo: deps.openmontageScreenDemo,
   })
 
   const route = (
@@ -484,6 +486,35 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
       status: asset.status,
       headers: asset.headers,
     })
+  })
+
+  route('/api/paipiange.openmontage.screen.demo.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = await api.getScreenDemoImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importScreenDemoProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.screen.demo.render', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderScreenDemo(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.screen.demo.render.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getScreenDemoMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
   })
 
   route('/api/paipiange.openmontage.project', ['GET', 'PATCH', 'DELETE'], async (request, url) => {

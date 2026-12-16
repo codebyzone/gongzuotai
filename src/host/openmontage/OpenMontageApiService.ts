@@ -35,6 +35,13 @@ import { StorybookMotionError, type StorybookMotionRenderer } from './StorybookM
 import { GithubPromoImportError, buildGithubPromoImport, type GithubPromoAssetInfo } from './GithubPromoImport'
 import { GithubPromoError, type GithubPromoRenderer } from './GithubPromoRenderer'
 import { ReferenceAnalysisError, type ReferenceAnalysisService } from './ReferenceAnalysisService'
+import { ScreenDemoError, buildScreenDemoImport, redactSensitiveText } from './ScreenDemoImport'
+import type { ScreenDemoRenderer } from './ScreenDemoRenderer'
+import {
+  OPENMONTAGE_SCREEN_DEMO_PIPELINE,
+  type OpenMontageScreenDemoRedactionInput,
+  type OpenMontageScreenDemoStepInput,
+} from '../../shared/openmontage/screenDemo'
 import {
   OPENMONTAGE_GITHUB_PROMO_ASPECT_RATIOS,
   OPENMONTAGE_GITHUB_PROMO_SUBTITLE_LANGUAGES,
@@ -223,6 +230,24 @@ const GITHUB_PROMO_RENDER_KEYS = new Set([
   'subtitleLanguage',
   'approvePlan',
 ])
+const SCREEN_DEMO_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'assetId',
+  'captureMode',
+  'captureTool',
+  'capturePermission',
+  'steps',
+  'redactions',
+  'narrationEnabled',
+  'narrationLanguage',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+])
+const SCREEN_DEMO_RENDER_KEYS = new Set([
+  'clientRequestId',
+  'approvePlan',
+])
 const REFERENCE_IMPORT_KEYS = new Set([
   ...CREATE_KEYS,
   'sourceMode',
@@ -282,6 +307,7 @@ export interface OpenMontageApiServiceOptions {
   storybookMotion?: StorybookMotionRenderer
   githubPromo?: GithubPromoRenderer
   referenceAnalysis?: ReferenceAnalysisService
+  screenDemo?: ScreenDemoRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -296,12 +322,12 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
-  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'GITHUB_PROMO_INVALID' || code === 'GITHUB_PROMO_VISUAL_REQUIRED' || code === 'REFERENCE_INVALID' || code === 'REFERENCE_SOURCE_INVALID' || code === 'GITHUB_PROMO_ASSET_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
+  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'GITHUB_PROMO_INVALID' || code === 'GITHUB_PROMO_VISUAL_REQUIRED' || code === 'REFERENCE_INVALID' || code === 'REFERENCE_SOURCE_INVALID' || code === 'SCREEN_DEMO_INVALID' || code === 'SCREEN_DEMO_MANIFEST_INVALID' || code === 'SCREEN_DEMO_ASSET_INVALID' || code === 'SCREEN_DEMO_NARRATION_UNAVAILABLE' || code === 'GITHUB_PROMO_ASSET_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
   }
-  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'HOTSPOT_TOPIC_NOT_FOUND' || code === 'HOTSPOT_IMPORT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'GITHUB_PROMO_IMPORT_NOT_FOUND' || code === 'GITHUB_PROMO_STATE_NOT_FOUND' || code === 'REFERENCE_IMPORT_NOT_FOUND' || code === 'REFERENCE_STATE_NOT_FOUND' || code === 'REFERENCE_CONCEPT_NOT_FOUND' || code === 'REFERENCE_KEYFRAME_MISSING' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
-  if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE' || code === 'REFERENCE_SOURCE_UNAUTHORIZED') return 403
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'HOTSPOT_TOPIC_NOT_FOUND' || code === 'HOTSPOT_IMPORT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'GITHUB_PROMO_IMPORT_NOT_FOUND' || code === 'GITHUB_PROMO_STATE_NOT_FOUND' || code === 'REFERENCE_IMPORT_NOT_FOUND' || code === 'REFERENCE_STATE_NOT_FOUND' || code === 'REFERENCE_CONCEPT_NOT_FOUND' || code === 'REFERENCE_KEYFRAME_MISSING' || code === 'SCREEN_DEMO_RECORDING_MISSING' || code === 'SCREEN_DEMO_STATE_NOT_FOUND' || code === 'SCREEN_DEMO_IMPORT_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
+  if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE' || code === 'REFERENCE_SOURCE_UNAUTHORIZED' || code === 'SCREEN_DEMO_CAPTURE_PERMISSION_REQUIRED') return 403
   if (
     code === 'REVISION_CONFLICT'
     || code === 'IDEMPOTENCY_CONFLICT'
@@ -351,6 +377,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'GITHUB_PROMO_VARIANT_UNAVAILABLE'
     || code === 'GITHUB_PROMO_VISUAL_MISSING'
     || code === 'REFERENCE_PLAN_NOT_APPROVED'
+    || code === 'SCREEN_DEMO_PLAN_NOT_APPROVED'
   ) return 409
   if (
     code === 'RESEARCH_SOURCES_INVALID'
@@ -482,9 +509,11 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'STORYBOOK_MUSE_UNAVAILABLE'
     || code === 'GITHUB_PROMO_SERVICE_UNAVAILABLE'
     || code === 'REFERENCE_SERVICE_UNAVAILABLE'
+    || code === 'SCREEN_DEMO_SERVICE_UNAVAILABLE'
   ) return 503
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
+  if (code === 'SCREEN_DEMO_RENDER_FAILED') return 500
   return 500
 }
 
@@ -513,6 +542,7 @@ export class OpenMontageApiService {
   private readonly storybookMotion?: StorybookMotionRenderer
   private readonly githubPromo?: GithubPromoRenderer
   private readonly referenceAnalysis?: ReferenceAnalysisService
+  private readonly screenDemo?: ScreenDemoRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -540,6 +570,7 @@ export class OpenMontageApiService {
     this.storybookMotion = options.storybookMotion
     this.githubPromo = options.githubPromo
     this.referenceAnalysis = options.referenceAnalysis
+    this.screenDemo = options.screenDemo
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -3403,6 +3434,439 @@ export class OpenMontageApiService {
 
   private mapReferenceError(cause: unknown): unknown {
     if (cause instanceof ReferenceAnalysisError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async importScreenDemoProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, SCREEN_DEMO_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    if (pipeline !== OPENMONTAGE_SCREEN_DEMO_PIPELINE) {
+      throw new OpenMontageApiError('SCREEN_DEMO_INVALID', '产品演示只能使用真实 screen-demo 流水线')
+    }
+    const assetId = requireNonEmptyString(allowed.assetId, 'assetId', 200)
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const narrationEnabled = allowed.narrationEnabled
+    if (narrationEnabled !== undefined && typeof narrationEnabled !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'narrationEnabled 必须是布尔值')
+    }
+    const narrationLanguage = requireOptionalString(allowed.narrationLanguage, 'narrationLanguage', 16)
+    if (!this.screenDemo) {
+      throw new OpenMontageApiError('SCREEN_DEMO_SERVICE_UNAVAILABLE', '未配置产品演示渲染服务', 503)
+    }
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('SCREEN_DEMO_SERVICE_UNAVAILABLE', '流水线 manifest 服务不可用，无法读取真实 screen-demo manifest', 503)
+    }
+    let loadedManifest: ReturnType<PipelineService['loadManifest']>
+    try {
+      loadedManifest = this.pipeline.loadManifest(pipeline)
+    } catch (cause) {
+      if (cause instanceof PipelineServiceError) {
+        if (cause.code === 'PIPELINE_NOT_FOUND') {
+          throw new OpenMontageApiError('SCREEN_DEMO_MANIFEST_INVALID', cause.message, 422, { reason: cause.code })
+        }
+        throw this.mapPipelineError(cause)
+      }
+      throw cause
+    }
+    const manifestVersion = typeof loadedManifest.manifest.version === 'string' ? loadedManifest.manifest.version : '0'
+    return this.runIdempotentAsync('project.screen.demo.import', key, {
+      pipeline,
+      assetId,
+      captureMode: allowed.captureMode ?? null,
+      captureTool: allowed.captureTool ?? null,
+      capturePermission: allowed.capturePermission ?? null,
+      steps: allowed.steps ?? null,
+      redactions: allowed.redactions ?? null,
+      narrationEnabled: narrationEnabled ?? null,
+      narrationLanguage: narrationLanguage ?? null,
+      notes: notes ?? null,
+      title: titleInput ?? null,
+      retentionPolicy,
+      newVersion,
+      settings: {
+        topic: allowed.topic ?? null,
+        language: allowed.language ?? null,
+        durationSec: allowed.durationSec ?? null,
+        aspectRatio: allowed.aspectRatio ?? null,
+        fps: allowed.fps ?? null,
+        budget: allowed.budget ?? null,
+        sourceAssetIds: allowed.sourceAssetIds ?? null,
+        providerPreferences: allowed.providerPreferences ?? null,
+        researchSources: allowed.researchSources ?? null,
+      },
+    }, undefined, async () => {
+      let recording: Awaited<ReturnType<ScreenDemoRenderer['probeRecording']>>
+      try {
+        recording = await this.screenDemo!.probeRecording(assetId)
+      } catch (cause) {
+        throw this.mapScreenDemoError(cause)
+      }
+      let bundle: ReturnType<typeof buildScreenDemoImport>
+      try {
+        bundle = buildScreenDemoImport(
+          {
+            pipeline,
+            title: titleInput,
+            manifest: {
+              name: loadedManifest.name,
+              version: manifestVersion,
+              manifestHash: loadedManifest.manifestHash,
+              manifest: loadedManifest.manifest,
+            },
+            assetId,
+            captureMode: typeof allowed.captureMode === 'string' ? allowed.captureMode : '',
+            captureTool: typeof allowed.captureTool === 'string' ? allowed.captureTool : null,
+            capturePermission: typeof allowed.capturePermission === 'boolean' ? allowed.capturePermission : null,
+            steps: (Array.isArray(allowed.steps) ? allowed.steps : []) as OpenMontageScreenDemoStepInput[],
+            redactions: Array.isArray(allowed.redactions)
+              ? allowed.redactions as OpenMontageScreenDemoRedactionInput[]
+              : undefined,
+            narrationEnabled: narrationEnabled as boolean | undefined,
+            narrationLanguage: narrationLanguage || undefined,
+            notes: notes || undefined,
+            recording,
+          },
+          {
+            lookupAsset: (candidateId) => {
+              if (!this.assets) return null
+              const asset = this.assets.getById(candidateId)
+              if (!asset) return null
+              const deleted = asset.deletedAt !== null
+              const readable = !deleted && this.assets.readVerifiedContent(candidateId) !== null
+              return {
+                id: asset.id,
+                name: asset.name,
+                kind: asset.kind,
+                mimeType: asset.mimeType,
+                contentSha256: asset.contentSha256,
+                sizeBytes: asset.sizeBytes,
+                deleted,
+                readable,
+              }
+            },
+          },
+        )
+      } catch (cause) {
+        throw this.mapScreenDemoError(cause)
+      }
+      const extraction = bundle.extraction
+      let source: ReturnType<typeof normalizeProjectImportSource>
+      try {
+        source = normalizeProjectImportSource(bundle.source)
+      } catch (cause) {
+        if (cause instanceof ProjectImportError) {
+          throw new OpenMontageApiError('SCREEN_DEMO_INVALID', `产品演示来源快照校验失败：${cause.message}`, 422)
+        }
+        throw cause
+      }
+      const defaultTitle = extraction.projectTitle.slice(0, 200) || '产品演示'
+      const title = (redactSensitiveText(titleInput ?? defaultTitle).text.trim().slice(0, 200)) || '产品演示'
+      const estimated = Math.max(1, Math.min(300, Math.ceil(extraction.estimatedDurationSec)))
+      const defaults: JsonObject = {
+        topic: `${title} 产品演示`.slice(0, 4000),
+        language: extraction.narration.language,
+        durationSec: estimated,
+        aspectRatio: '16:9',
+        fps: 30,
+        budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+      }
+      const settings = {
+        ...defaults,
+        ...this.buildSettingsPatch(allowed, defaults),
+      }
+      this.validateSourceAssets(settings.sourceAssetIds)
+      if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+        throw new OpenMontageApiError(
+          'SOURCE_REFERENCE_MISSING',
+          '来源录屏快照引用缺失，按 require_source 策略拒绝导入',
+          409,
+          { sourceType: source.type, sourceId: source.id, sourceRevision: source.revision, retentionPolicy },
+        )
+      }
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            manifestVersion: loadedManifest.view.version,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectScreenDemoImport({
+            projectId: project.id,
+            sourceKey: source.id,
+            sourceHash: extraction.recording.sha256,
+            extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+                aiSimulatedUiUsed: false,
+              },
+              screenDemoExtraction: {
+                manifestName: extraction.manifest.name,
+                manifestVersion: extraction.manifest.version,
+                manifestHash: extraction.manifest.manifestHash,
+                captureMode: extraction.capture.mode,
+                captureTool: extraction.capture.tool,
+                permissionGranted: extraction.capture.permissionGranted,
+                recordingSha256: extraction.recording.sha256,
+                recordingDurationSec: extraction.recording.durationSec,
+                stepCount: extraction.steps.length,
+                redactionCount: extraction.redactions.length,
+                textRedactionCount: extraction.privacy.textRedactionCount,
+                narrationEnabled: extraction.narration.enabled,
+                narrationLanguage: extraction.narration.language,
+                realUserRecordingOnly: true,
+                aiSimulatedUiUsed: false,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // best effort
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (linkedAssetId) => this.repo.assetReferenceAvailability(linkedAssetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+          aiSimulatedUiUsed: false,
+        },
+      }
+    })
+  }
+
+  async getScreenDemoImport(projectId: string): Promise<OpenMontageApiResult> {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'screen_demo') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从产品演示录屏导入的，没有演示提取记录')
+    }
+    const screenDemoRecord = this.repo.getProjectScreenDemoImport(project.id)
+    if (!screenDemoRecord) {
+      throw new OpenMontageApiError('SCREEN_DEMO_IMPORT_NOT_FOUND', '该产品演示项目缺少录屏与步骤提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const renderRecord = this.repo.getProjectScreenDemoRender(project.id)
+    const renderOptions = this.screenDemo
+      ? await this.screenDemo.getRenderOptions()
+      : {
+          rendererAvailable: false,
+          rendererReason: '产品演示渲染服务未配置',
+          narrationAvailable: false,
+          narrationReason: '产品演示渲染服务未配置',
+          narrationProvider: 'windows-sapi' as const,
+          narrationLanguages: ['zh-CN', 'en-US'],
+        }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: screenDemoRecord.extraction,
+        render: renderRecord?.state ?? null,
+        renderOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderScreenDemo(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, SCREEN_DEMO_RENDER_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('SCREEN_DEMO_PLAN_NOT_APPROVED', '需要先核对真实录屏、步骤说明、遮蔽区域与旁白方案并显式确认渲染（approvePlan: true）')
+    }
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许渲染产品演示`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'screen_demo') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从产品演示录屏导入的，无法渲染产品演示')
+    }
+    const screenDemoRecord = this.repo.getProjectScreenDemoImport(project.id)
+    if (!screenDemoRecord) {
+      throw new OpenMontageApiError('SCREEN_DEMO_IMPORT_NOT_FOUND', '该产品演示项目缺少录屏与步骤提取记录')
+    }
+    if (!this.screenDemo) {
+      throw new OpenMontageApiError('SCREEN_DEMO_SERVICE_UNAVAILABLE', '未配置产品演示渲染服务', 503)
+    }
+    const planHash = this.screenDemo.computePlanHash(screenDemoRecord.extraction)
+    return this.runIdempotentAsync('project.screen.demo.render', key, {
+      projectId,
+      planHash,
+      approvePlan: true,
+    }, projectId, async () => {
+      try {
+        const render = await this.screenDemo!.render({
+          projectId,
+          extraction: screenDemoRecord.extraction,
+          approved: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'screen.demo.rendered',
+          payload: {
+            status: render.status,
+            planHash: render.planHash,
+            stepCount: render.stepCount,
+            redactionCount: render.redactionCount,
+            outputPath: render.output?.path ?? null,
+            outputSha256: render.output?.sha256 ?? null,
+            sourcesPath: render.output?.sourcesPath ?? null,
+            durationSeconds: render.output?.durationSeconds ?? null,
+            width: render.output?.width ?? null,
+            height: render.output?.height ?? null,
+            narrationEnabled: render.output?.narrationEnabled ?? false,
+            realRecordingOnly: true,
+            aiSimulatedUiUsed: false,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+            aiSimulatedUiUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapScreenDemoError(cause)
+      }
+    })
+  }
+
+  getScreenDemoMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.screenDemo) {
+      throw new OpenMontageApiError('SCREEN_DEMO_SERVICE_UNAVAILABLE', '未配置产品演示渲染服务', 503)
+    }
+    try {
+      return this.screenDemo.getDemoMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapScreenDemoError(cause)
+    }
+  }
+
+  private mapScreenDemoError(cause: unknown): unknown {
+    if (cause instanceof ScreenDemoError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

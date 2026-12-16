@@ -5,11 +5,11 @@
 
 ## 总览
 
-- 当前阶段：M5 跨工坊联动（M0–M4 已完成）
+- 当前阶段：M6 高级视频 AI 功能（M0–M5 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41、T42、T43
+- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41、T42、T43、T44、T45、T46
 - 进行中任务：无
-- 下一可执行任务：T44（GitHub 项目宣传片模板）
+- 下一可执行任务：T47（animation / character-animation 动画）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -18,8 +18,8 @@
 | M2 首条 AI 工作流 | 已完成 | T15–T24 全部通过 |
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
-| M5 跨工坊联动 | 进行中 | T39、T40、T41、T42、T43 已通过，T44 待执行 |
-| M6 高级视频 AI 功能 | 未开始 | |
+| M5 跨工坊联动 | 已完成 | T39–T44 全部通过 |
+| M6 高级视频 AI 功能 | 进行中 | T45、T46 已通过，T47 待执行 |
 | M7 测试、安装与产品化 | 未开始 | |
 
 ---
@@ -1961,4 +1961,45 @@
   - 下一可执行任务：T46（screen-demo 产品演示）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T45；未 push）
+
+---
+
+## T46 — screen-demo 产品演示（2026-12-17）
+
+- 状态：已通过
+- 目标：接入真实 `screen-demo` manifest，允许真实用户录屏或批准的捕获工具，自动旁白、标注、放大与步骤展示；真实录屏片段与操作说明匹配，本机导出 MP4，敏感信息遮蔽，无权限时可手动上传。
+- 修改文件：
+  - 新增 `src/shared/openmontage/screenDemo.ts`：真实 `screen-demo` manifest 信息、录屏探测事实、捕获方式、步骤（旁白/zoom/highlight/文本遮蔽计数）、区域遮蔽（solid/blur）、旁白配置、隐私摘要（`sensitiveValuesStored: false`）、渲染状态/输出与导入详情共享类型。
+  - 修改 `src/shared/openmontage/import.ts`：导入来源类型新增 `screen_demo`。
+  - 新增 `src/host/openmontage/ScreenDemoImport.ts`：解析真实 `screen-demo` manifest v2.1 并仅开放 `real_capture`（明确禁用 `synthetic_terminal`）；`manual_upload` 无需权限，`approved_tool` 需为 manifest `capture_tools` 成员且显式授权，否则 403 并提示手动上传回退、不静默启动工具；校验 1–12 步时间递增不重叠且在录屏时长内、zoom/highlight/遮蔽区域归一化、最多 12 个 solid/blur 遮蔽；自动脱敏标题、步骤、旁白、备注与遮蔽理由中的密钥/令牌/邮箱/手机号/证件号/用户目录，只存计数不存原值；来源 ID `screen-demo:<录屏 SHA 前 12>:<方案哈希前 12>`。
+  - 新增 `src/host/openmontage/ScreenDemoRenderer.ts`：批准后使用本机 FFmpeg 渲染 1280×720 30fps H.264/AAC MP4，ASS 烧录步骤标题/说明，金色标注框、solid/blur 遮蔽按 zoom 坐标变换后烧录；本机 Windows SAPI 逐步骤合成 zh-CN/en-US 旁白并按步骤时间偏移混音，关闭旁白时输出静音音轨，原始录屏音频不混入；输出 `.mp4`/`.ass`/`.sources.json`/录屏输入副本/旁白 WAV，提供 Range/HEAD/416 与附件下载。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v32 重建导入快照/链接表 CHECK 允许 `screen_demo` 并保留既有数据；新增不可变 `video_project_screen_demos`（来源索引与不可变触发器）和可变 `video_project_screen_demo_renders`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增产品演示导入不可变保存/读取、渲染状态 upsert/读取（`output_json` 同步、失败清空）与级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增 `screen.demo.import` GET/POST、`.render` POST、`.render.media` GET/HEAD；草稿导入、幂等/冲突/重复版本、敏感与非法字段 422、未授权 403、未批准 409、录屏缺失/篡改 404、项目标题净化脱敏与默认服务接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增产品演示导入/详情/渲染/媒体 URL 客户端封装与类型导出。
+  - 新增 `src/client/app/videoStudio/ScreenDemoLauncher.tsx`：AI 视频工坊「产品演示」导入弹窗（录屏上传、手动上传/已批准捕获工具与权限确认、旁白语言/开关、标题、步骤、zoom/highlight、区域遮蔽、备注与中文错误提示）。
+  - 新增 `src/client/app/videoStudio/ScreenDemoReviewPanel.tsx`、`screenDemo.css`；修改 `VideoStudioPage.tsx`：仅 `screen_demo` 项目显示；展示零付费/零网络/仅真实录屏徽标、真实 manifest 与捕获工具、录屏与步骤表、遮蔽与文本遮蔽计数、自动旁白与本机语音包状态、提醒、人工确认与初始禁用渲染、渲染状态/失败重试/成片视频/下载/sources；`.pa-root` 作用域、容器查询窄屏、44px 主要控件、减少动画降级。
+  - 新增 `src/host/openmontage/ScreenDemoImport.test.ts`、`ScreenDemo.e2e.test.ts`、`src/host/storage/videoProjectScreenDemoRepository.test.ts`、`src/client/app/videoStudio/screenDemoReviewUi.test.tsx`。
+  - 修改 `src/host/storage/videoProjectGithubRepository.test.ts`、`src/host/storage/videoProjectReferenceRepository.test.ts`：schema version 断言 31→32。
+  - 新增 `docs/openmontage/evidence/T46/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T46 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/openmontage/ScreenDemoImport.test.ts src/host/storage/videoProjectScreenDemoRepository.test.ts src/host/openmontage/ScreenDemo.e2e.test.ts src/client/app/videoStudio/screenDemoReviewUi.test.tsx src/host/storage/videoProjectReferenceRepository.test.ts src/host/storage/videoProjectGithubRepository.test.ts`
+  - `pnpm vitest run src/host/openmontage/HostApi.e2e.test.ts src/host/storage/videoProjectRepository.test.ts src/client/app/videoStudio/videoStudioUi.test.tsx src/client/app/videoStudio/storybookImportReviewUi.test.tsx src/client/app/videoStudio/hotspotImportReviewUi.test.tsx src/client/app/videoStudio/githubPromoReviewUi.test.tsx src/client/app/videoStudio/referenceAnalysisReviewUi.test.tsx`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 聚焦测试 6 files / 25 tests passed：导入 7（真实 manifest 与仅 real_capture、手动上传自动旁白/放大/标注/遮蔽、批准捕获工具权限与回退、参数/录屏校验、敏感文本脱敏不存原值、关闭旁白/非法语言）、存储 4（v32 表/索引/触发器与 `screen_demo` 来源、不可变/重复拒绝/级联、渲染 upsert/失败清空、v31→v32 迁移保留既有数据）、审核 UI 6、真实 E2E 1（真实 SQLite/API/FFmpeg/FFprobe/Windows SAPI：导入/幂等/冲突/重复版本/403/422、详情、未批准 409、真实 4 秒渲染与 ffprobe/像素/音量/ASS/sources、媒体 Range/HEAD/416/下载、已批准工具静音渲染、删除录屏 404、外部请求为空）、既有 GitHub/Reference 仓库版本断言 3+4 兼容通过。
+  - 回归：7 files / 56 tests passed（HostApi.e2e.test.ts 19 tests 约 110s，其余 videoStudio 2、storybook 7、hotspot 5、github 6、reference 6、videoProjectRepository 11）。
+  - `pnpm build`：退出码 0（tsdown ESM 28 files）；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中上传本机合成的 4 秒虚构 1280×720 30fps 录屏（蓝底+白色方块/区域/条纹+sine 音轨），通过「AI 视频工坊 → 产品演示」以手动上传（无需权限）创建草稿项目 `91e92cfe…`，配置 2 个步骤（含局部放大、金色标注、自动旁白）、solid/blur 各 1 个全时段遮蔽，并在标题/备注/步骤中放入虚构密钥与邮箱；审核面板展示真实 manifest v2.1（仅 `real_capture`、`synthetic_terminal` 未接入）、捕获方式、录屏事实、步骤表、遮蔽与旁白状态；标题与步骤中的虚构密钥在项目/快照/面板/工作区替换为 `[密钥已遮蔽]`，SQLite 与项目文件无密钥/邮箱原值；勾选确认后真实渲染 `screen-demo-91e92cfe.mp4`（1280×720、4.00s、30fps、H.264/AAC，85662 bytes，SHA `82eadf3a2dcb…`），`<video>` readyState=4，旁白 zh-CN 2 段（`Microsoft Huihui Desktop`，`narrationOverflowStepIds` 如实记录两步旁白超出 2 秒）；`volumedetect` -25.3/-6.5 dB，抽帧确认实色遮蔽区 t=3 为暗色 `(10,8,6)`、放大白方块 t=1 位于 `(200,200)`；`sources.json` 声明真实录屏/AI 未模拟/零付费/零远端/遮蔽烧录/文本遮蔽/原始音频静音。同源媒体 Range 206（`bytes 0-99/85662`）、HEAD 200、非法 Range 416、下载附件名 `screen-demo-91e92cfe.mp4`。1280×774 与 390×844 无页面横向溢出（窄屏表格仅容器内局部滚动），渲染按钮与确认标签约 44px，`prefers-reduced-motion: reduce` 命中且过渡 `1e-05s`。数据库确认 v32、项目/不可变导入/渲染状态/事件正确、费用表仍 7 行无新增。验收后停止调试 Harness、删除测试项目与上传素材、恢复备份并以普通模式重启（5 进程、9222 关闭），自动迁移 v32 后新表为空、既有 5 项目/130 素材/64 事件/7 费用一致、`foreign_key_check` 为空。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T46/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；导入/渲染显式 `paidCalls: false`、`remoteCalls: 0`、`networkUsed: false`、`aiSimulatedUiUsed: false`；E2E 记录外部 fetch 为空；实机仅使用本机合成的虚构录屏与本机 FFmpeg/FFprobe/Windows SAPI。
+- 已知限制与后续事项：
+  - 自动旁白按步骤时段混音并记录 `narrationOverflowStepIds`；当某步旁白时长超过步骤时段时会在面板与 sources 如实显示超时步骤，不伪造对齐。
+  - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T47（animation / character-animation 动画）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T46；未 push）
 

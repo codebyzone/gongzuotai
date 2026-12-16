@@ -14,6 +14,7 @@ import type { OpenMontageStorybookExtraction, OpenMontageStorybookMotionState } 
 import type { OpenMontageHotspotExtraction } from '../../shared/openmontage/hotspotImport'
 import type { OpenMontageGithubPromoExtraction, OpenMontageGithubPromoRenderState } from '../../shared/openmontage/githubPromo'
 import type { OpenMontageReferenceExtraction, OpenMontageReferencePreviewState } from '../../shared/openmontage/referenceAnalysis'
+import type { OpenMontageScreenDemoExtraction, OpenMontageScreenDemoRenderState } from '../../shared/openmontage/screenDemo'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -411,6 +412,28 @@ export interface VideoProjectGithubPromoRenderRecord {
   updatedAt: string
 }
 
+export interface VideoProjectScreenDemoImportRecord {
+  projectId: string
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageScreenDemoExtraction
+  createdAt: string
+}
+
+export interface SaveVideoProjectScreenDemoImportInput {
+  projectId: string
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageScreenDemoExtraction
+}
+
+export interface VideoProjectScreenDemoRenderRecord {
+  projectId: string
+  state: OpenMontageScreenDemoRenderState
+  output: OpenMontageScreenDemoRenderState['output']
+  updatedAt: string
+}
+
 export interface VideoProjectReferenceAnalysisRecord {
   projectId: string
   sourceKey: string
@@ -522,6 +545,14 @@ interface GithubPromoRenderRow {
   state_json: string
   output_json: string | null
   updated_at: string
+}
+
+interface ScreenDemoImportRow {
+  project_id: string
+  source_key: string
+  source_hash: string
+  extraction_json: string
+  created_at: string
 }
 
 interface ReferenceAnalysisRow {
@@ -1812,6 +1843,91 @@ export class VideoProjectRepository {
     const state = parseJsonValue(row.state_json, null) as OpenMontageGithubPromoRenderState | null
     if (!state) return null
     const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageGithubPromoRenderState['output'] : null
+    return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
+  }
+
+  saveProjectScreenDemoImport(input: SaveVideoProjectScreenDemoImportInput): VideoProjectScreenDemoImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const sourceKey = assertNonEmptyString(input.sourceKey, 'sourceKey')
+    const sourceHash = assertNonEmptyString(input.sourceHash, 'sourceHash')
+    if (!/^[a-f0-9]{64}$/i.test(sourceHash)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid screen demo source hash')
+    }
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid screen demo import extraction')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_screen_demos (
+            project_id, source_key, source_hash, extraction_json, created_at
+          ) VALUES (
+            @projectId, @sourceKey, @sourceHash, @extractionJson, @createdAt
+          )
+        `).run({
+          projectId,
+          sourceKey,
+          sourceHash: sourceHash.toLowerCase(),
+          extractionJson: JSON.stringify(input.extraction),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Screen demo import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectScreenDemoImport(projectId) as VideoProjectScreenDemoImportRecord
+    })
+  }
+
+  getProjectScreenDemoImport(projectId: string): VideoProjectScreenDemoImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_screen_demos WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as ScreenDemoImportRow | undefined
+    if (!row) return null
+    return {
+      projectId: row.project_id,
+      sourceKey: row.source_key,
+      sourceHash: row.source_hash,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageScreenDemoExtraction,
+      createdAt: row.created_at,
+    }
+  }
+
+  saveProjectScreenDemoRender(projectId: string, state: OpenMontageScreenDemoRenderState): VideoProjectScreenDemoRenderRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid screen demo render state')
+    }
+    assertJsonObject(state as unknown as Record<string, unknown>, 'state')
+    if (!this.getProject(id)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    const now = new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_screen_demo_renders (project_id, state_json, output_json, updated_at)
+      VALUES (@projectId, @stateJson, @outputJson, @updatedAt)
+      ON CONFLICT(project_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        output_json = excluded.output_json,
+        updated_at = excluded.updated_at
+    `).run({
+      projectId: id,
+      stateJson: JSON.stringify(state),
+      outputJson: state.output ? JSON.stringify(state.output) : null,
+      updatedAt: now,
+    })
+    return this.getProjectScreenDemoRender(id) as VideoProjectScreenDemoRenderRecord
+  }
+
+  getProjectScreenDemoRender(projectId: string): VideoProjectScreenDemoRenderRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_screen_demo_renders WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GithubPromoRenderRow | undefined
+    if (!row) return null
+    const state = parseJsonValue(row.state_json, null) as OpenMontageScreenDemoRenderState | null
+    if (!state) return null
+    const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageScreenDemoRenderState['output'] : null
     return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
   }
 
