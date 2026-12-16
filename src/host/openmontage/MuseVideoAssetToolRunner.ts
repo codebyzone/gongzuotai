@@ -209,10 +209,24 @@ export class MuseVideoAssetToolRunner implements AssetToolRunner {
       })
     } catch (cause) {
       if (cause instanceof QueueTaskError) {
+        const details = cause.result && typeof cause.result === 'object' && !Array.isArray(cause.result)
+          ? cause.result as Record<string, unknown>
+          : {}
+        const billingUncertain = details.billingUncertain === true
+        const authRevoked = details.authRevoked === true || cause.code === 'muse_auth'
+        const remoteJobId = typeof details.remoteJobId === 'string' && details.remoteJobId.trim()
+          ? details.remoteJobId.trim()
+          : null
+        const hint = authRevoked
+          ? '（凭据被拒绝或已撤销，禁止自动重试或切换供应商，请更新 Muse 配置）'
+          : billingUncertain
+            ? '（远端任务已受理或状态未知，费用待人工对账，禁止自动重试）'
+            : ''
         throw new AssetToolError(
           'ASSET_TOOL_FAILED',
-          `Muse 视频生成失败：${redactBridgeText(cause.message)}（${MUSE_VIDEO_CANCEL_NOTE}）`,
-          cause.retryable,
+          `Muse 视频生成失败：${redactBridgeText(cause.message)}${hint}（${MUSE_VIDEO_CANCEL_NOTE}）`,
+          cause.retryable && !billingUncertain && !authRevoked,
+          { billingUncertain, authRevoked, ...(remoteJobId ? { remoteJobId } : {}) },
         )
       }
       throw new AssetToolError(
@@ -259,12 +273,16 @@ export class MuseVideoAssetToolRunner implements AssetToolRunner {
       provider,
       license: 'Muse2API remote generation; license not declared by provider',
       format: 'mp4',
+      mimeType: 'video/mp4',
+      sha256: createHash('sha256').update(data).digest('hex'),
+      sizeBytes: data.length,
       ...(resolution ? { resolution } : {}),
       generationSummary: `Muse2API 视频生成（后端 ${config.backendId}，模型 ${model}，远端任务 ${outcome.remoteTaskId ?? '未返回'}，${operation === 'image_to_video' ? '图生视频' : '文生视频'}，耗时 ${Math.round(outcome.elapsedMs)}ms，${outcome.reused ? '复用已保存素材' : '真实生成'}，费用未知；协议不支持远端取消）`,
       metadata: {
         backendId: config.backendId,
         model,
         remoteTaskId: outcome.remoteTaskId,
+        licenseStatus: 'not_declared',
         operation,
         elapsedMs: Math.round(outcome.elapsedMs),
         reused: outcome.reused,

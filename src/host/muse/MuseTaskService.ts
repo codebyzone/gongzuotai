@@ -109,7 +109,7 @@ export class MuseTaskService {
     try {
       return await this.executeImageItem(input, config)
     } catch (cause) {
-      throw toQueueError(cause)
+      throw this.decorateQueueError(cause, input.localTaskId, `image:${input.index}`)
     } finally {
       release()
     }
@@ -121,10 +121,50 @@ export class MuseTaskService {
     try {
       return await this.executeVideoItem(input, config)
     } catch (cause) {
-      throw toQueueError(cause)
+      throw this.decorateQueueError(cause, input.localTaskId, 'video:0')
     } finally {
       release()
     }
+  }
+
+  private decorateQueueError(cause: unknown, localTaskId: string, itemKey: string): QueueTaskError {
+    const base = toQueueError(cause)
+    const checkpoint = this.jobs.get(localTaskId, itemKey)
+    const details = base.result && typeof base.result === 'object' && !Array.isArray(base.result)
+      ? base.result as Record<string, unknown>
+      : {}
+    const remoteJobId = typeof details.remoteJobId === 'string' && details.remoteJobId.trim()
+      ? details.remoteJobId.trim()
+      : checkpoint?.remoteTaskId ?? null
+    const authRevoked = details.authRevoked === true || base.code === 'muse_auth'
+    const safeWithoutRemoteJob = new Set([
+      'muse_submit_refused',
+      'muse_submit_retry',
+      'muse_model_missing',
+      'muse_backend_missing',
+      'muse_config',
+      'muse_capability',
+      'muse_endpoint_changed',
+      'muse_request_changed',
+      'muse_failed_before',
+    ])
+    let billingUncertain = details.billingUncertain === true
+      || base.code === 'muse_video_unknown'
+      || base.code === 'muse_unknown'
+    if (remoteJobId && !safeWithoutRemoteJob.has(base.code)) billingUncertain = true
+    const result: Record<string, unknown> = {
+      ...details,
+      ...(remoteJobId ? { remoteJobId } : {}),
+      ...(billingUncertain ? { billingUncertain: true } : {}),
+      ...(authRevoked ? { authRevoked: true } : {}),
+    }
+    return new QueueTaskError(
+      base.message,
+      base.code,
+      base.retryable && !billingUncertain && !authRevoked,
+      result,
+      base.retryAfterMs,
+    )
   }
 
   // ---- image item ----

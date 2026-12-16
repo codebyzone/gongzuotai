@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -35,13 +36,14 @@ interface MockMuse {
   baseUrl: string
   requests: Array<{ method?: string; url?: string; body: unknown; headers: Record<string, unknown> }>
   postCount: number
+  pollCount: number
 }
 
 async function startMockMuse(
   handler: (req: { method?: string; url?: string; body: unknown }, res: ServerResponse, mock: MockMuse) => void,
   options: { models?: string[]; failPostStatus?: number } = {},
 ): Promise<MockMuse> {
-  const mock: MockMuse = { baseUrl: '', requests: [], postCount: 0 }
+  const mock: MockMuse = { baseUrl: '', requests: [], postCount: 0, pollCount: 0 }
   const server = createServer((req, res) => {
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -53,6 +55,7 @@ async function startMockMuse(
       const record = { method: req.method, url: req.url, body, headers: req.headers as Record<string, unknown> }
       mock.requests.push(record)
       if (req.method === 'POST') mock.postCount += 1
+      if (req.method === 'GET' && /\/images\/tasks\/[^/]+$/.test(req.url ?? '')) mock.pollCount += 1
       if (req.method === 'GET' && req.url?.endsWith('/models')) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ data: (options.models ?? ['muse-spark', 'muse-image']).map((id) => ({ id })) }))
@@ -141,6 +144,9 @@ describe('MuseImageAssetToolRunner', () => {
     expect(result.provider).toBe(`muse2api:${backend.id}`)
     expect(result.model).toBe('muse-image')
     expect(result.format).toBe('png')
+    expect(result.mimeType).toBe('image/png')
+    expect(result.sha256).toBe(createHash('sha256').update(PNG_BYTES).digest('hex'))
+    expect(result.sizeBytes).toBe(PNG_BYTES.length)
     expect(result.resolution).toBe('180x320')
     expect(result.costUsd).toBe(0)
     expect(result.networkUsed).toBe(true)
@@ -157,6 +163,7 @@ describe('MuseImageAssetToolRunner', () => {
       sourceResolution: '180x320',
       outputResolution: '180x320',
       costStatus: 'unknown',
+      licenseStatus: 'not_declared',
       networkUsed: true,
     })
     expect(metadata.elapsedMs).toBeGreaterThanOrEqual(0)
@@ -197,6 +204,52 @@ describe('MuseImageAssetToolRunner', () => {
     expect(readFileSync(join(projectRoot, 'assets', 'scene_1.png'))).toEqual(PNG_BYTES)
     expect(storage.db.prepare('SELECT COUNT(*) AS count FROM muse_remote_jobs').get()).toMatchObject({ count: 1 })
   })
+
+  it('maps revoked credentials to non-retryable authRevoked without retrying or switching providers', async () => {
+    const mock = await startMockMuse((_req, res) => json(res, 202, { id: 'never' }), { failPostStatus: 401 })
+    const { projectRoot, backend, runner } = await setup(mock)
+    let caught: unknown
+    try {
+      await runner.execute(imageRequest(`muse2api:${backend.id}`, projectRoot))
+    } catch (cause) {
+      caught = cause
+    }
+    expect(caught).toBeInstanceOf(AssetToolError)
+    const error = caught as AssetToolError
+    expect(error.code).toBe('ASSET_TOOL_FAILED')
+    expect(error.retryable).toBe(false)
+    expect(error.authRevoked).toBe(true)
+    expect(error.billingUncertain).toBe(false)
+    expect(error.message).toContain('禁止自动重试或切换供应商')
+    expect(error.message).not.toContain('sk-test-secret')
+    expect(mock.postCount).toBe(1)
+  })
+
+  it('does not re-POST after an interrupted poll and resumes the original remote image task', async () => {
+    const mock = await startMockMuse((req, res) => {
+      if (req.method === 'POST') json(res, 202, { id: 'remote-img-resume' })
+      else if (mock.pollCount === 1) json(res, 200, { id: 'remote-img-resume', status: 'running' })
+      else json(res, 200, { id: 'remote-img-resume', status: 'completed', data: [{ b64_json: PNG_BYTES.toString('base64') }] })
+    })
+    const { projectRoot, backend, runner } = await setup(mock)
+    const controller = new AbortController()
+    const firstRun = runner.execute(imageRequest(`muse2api:${backend.id}`, projectRoot, { signal: controller.signal }))
+    while (mock.pollCount === 0) await new Promise((resolve) => setTimeout(resolve, 10))
+    controller.abort()
+    await expect(firstRun).rejects.toMatchObject({
+      name: 'AssetToolError',
+      code: 'ASSET_TOOL_FAILED',
+      retryable: false,
+      billingUncertain: true,
+      remoteJobId: 'remote-img-resume',
+    })
+    expect(mock.postCount).toBe(1)
+
+    const resumed = await runner.execute(imageRequest(`muse2api:${backend.id}`, projectRoot))
+    expect(mock.postCount).toBe(1)
+    expect((resumed.metadata as Record<string, any>).remoteTaskId).toBe('remote-img-resume')
+    expect(readFileSync(join(projectRoot, 'assets', 'scene_1.png'))).toEqual(PNG_BYTES)
+  }, 15_000)
 
   it('discovers the image model via GET /models when the backend has none configured', async () => {
     const mock = await startMockMuse((req, res, self) => {

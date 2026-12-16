@@ -574,10 +574,11 @@ export class CustomHttpTtsProvider implements StorybookTtsProvider {
       response = await fetch(url, { method: 'POST', headers, body, signal })
     } catch (cause) {
       if (input.signal?.aborted) throw new StorybookError('朗读任务已取消', 499, 'storybook_tts_cancelled')
-      const msg = cause instanceof Error && cause.name === 'TimeoutError'
+      const timedOut = cause instanceof Error && cause.name === 'TimeoutError'
+      const msg = timedOut
         ? `TTS 服务响应超时（${this.backendName}）`
         : `无法连接 TTS 服务（${this.backendName}），请确认服务已启动且地址正确`
-      throw new StorybookError(msg, 502, 'storybook_tts_unreachable')
+      throw new StorybookError(msg, 502, timedOut ? 'storybook_tts_timeout' : 'storybook_tts_unreachable')
     }
 
     if (!response.ok) {

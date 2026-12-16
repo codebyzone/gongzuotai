@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,14 +15,33 @@ export type AssetToolErrorCode =
   | 'ASSET_TOOL_FAILED'
   | 'ASSET_TOOL_COST_REQUIRED'
 
+export interface AssetToolErrorOptions {
+  /** The upstream request may have been accepted and billed; do not auto-retry. */
+  billingUncertain?: boolean
+  /** Remote billing job/task identifier when known. */
+  remoteJobId?: string | null
+  /** Provider credentials were rejected/revoked; never silently switch providers. */
+  authRevoked?: boolean
+}
+
 export class AssetToolError extends Error {
+  readonly billingUncertain: boolean
+  readonly remoteJobId: string | null
+  readonly authRevoked: boolean
+
   constructor(
     readonly code: AssetToolErrorCode,
     message: string,
     readonly retryable = false,
+    options: AssetToolErrorOptions = {},
   ) {
     super(message)
     this.name = 'AssetToolError'
+    this.billingUncertain = options.billingUncertain === true
+    this.remoteJobId = typeof options.remoteJobId === 'string' && options.remoteJobId.trim()
+      ? options.remoteJobId.trim().slice(0, 256)
+      : null
+    this.authRevoked = options.authRevoked === true
   }
 }
 
@@ -57,6 +76,9 @@ export interface AssetToolResult {
   generationSummary?: string
   resolution?: string
   format?: string
+  mimeType?: string
+  sha256?: string
+  sizeBytes?: number
   metadata?: Record<string, unknown>
 }
 
@@ -200,6 +222,9 @@ export class LocalSapiAssetToolRunner implements AssetToolRunner {
       provider: WINDOWS_SAPI_PROVIDER_ID,
       license: 'Local OS speech synthesis (Windows SAPI); generated locally',
       format: 'wav',
+      mimeType: 'audio/wav',
+      sha256: createHash('sha256').update(synthesized.data).digest('hex'),
+      sizeBytes: synthesized.data.length,
       generationSummary: `本地 Windows SAPI 合成旁白（音色 ${voice.id}，语速 ${rate}）`,
       metadata: {
         voiceId: voice.id,
@@ -207,6 +232,9 @@ export class LocalSapiAssetToolRunner implements AssetToolRunner {
         rate,
         pace,
         isLocal: true,
+        networkUsed: false,
+        costStatus: 'local-zero',
+        costNote: '本机 Windows SAPI 语音合成，工作台不产生付费 API 账单',
       },
     }
   }
@@ -518,6 +546,20 @@ export class BridgeAssetToolRunner implements AssetToolRunner {
         canvasAdaptedFrom = `${original.width}x${original.height}`
       }
     }
+    const outputBytes = readFileSync(safeProjectFile(request.projectRoot, outputPath))
+    const extension = outputPath.toLowerCase().includes('.') ? outputPath.slice(outputPath.lastIndexOf('.') + 1) : ''
+    const mimeType = extension === 'png' ? 'image/png'
+      : extension === 'wav' ? 'audio/wav'
+        : extension === 'mp4' ? 'video/mp4'
+          : extension === 'mp3' ? 'audio/mpeg'
+            : undefined
+    const costMetadata = {
+      networkUsed: false,
+      costStatus: costUsd > 0 ? 'known' : 'local-zero',
+      costNote: costUsd > 0
+        ? 'OpenMontage Bridge 工具声明了费用，按声明金额入账'
+        : '本机 OpenMontage Bridge 工具执行，工作台不产生付费 API 账单',
+    }
     return {
       outputPath,
       artifacts: rawArtifacts,
@@ -530,19 +572,20 @@ export class BridgeAssetToolRunner implements AssetToolRunner {
       fromCache: raw.fromCache === true,
       generationSummary: `${request.toolName} executed via OpenMontage bridge (${request.provider})${canvasAdaptedFrom && requestedTarget ? `；画布由 ${canvasAdaptedFrom} 等比适配到 ${requestedTarget.width}x${requestedTarget.height}` : ''}`,
       ...(resolution ? { resolution } : {}),
-      ...(typeof data.method === 'string' || canvasAdaptedFrom
-        ? {
-            metadata: {
-              ...(typeof data.method === 'string' ? { method: data.method } : {}),
-              ...(canvasAdaptedFrom
-                ? {
-                    canvasAdaptedFrom,
-                    canvasTarget: `${requestedTarget!.width}x${requestedTarget!.height}`,
-                  }
-                : {}),
-            },
-          }
-        : {}),
+      ...(extension ? { format: extension } : {}),
+      ...(mimeType ? { mimeType } : {}),
+      sha256: createHash('sha256').update(outputBytes).digest('hex'),
+      sizeBytes: outputBytes.length,
+      metadata: {
+        ...(typeof data.method === 'string' ? { method: data.method } : {}),
+        ...(canvasAdaptedFrom && requestedTarget
+          ? {
+              canvasAdaptedFrom,
+              canvasTarget: `${requestedTarget.width}x${requestedTarget.height}`,
+            }
+          : {}),
+        ...costMetadata,
+      },
     }
   }
 

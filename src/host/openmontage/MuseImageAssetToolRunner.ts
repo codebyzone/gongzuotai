@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { AssetRepository } from '../storage/assetRepository'
 import { MuseApiClient } from '../muse/MuseApiClient'
 import { probeMuseCapabilities } from '../muse/MuseCapabilities'
@@ -6,7 +7,7 @@ import { aspectRatioFromRequest } from '../muse/MuseImageProvider'
 import type { MuseTaskService } from '../muse/MuseTaskService'
 import { QueueTaskError } from '../queue/GenerationQueue'
 import { redactBridgeText } from './BridgeClient'
-import { AssetToolError, writeMappedPng, type AssetToolRequest, type AssetToolResult, type AssetToolRunner } from './AssetTools'
+import { AssetToolError, safeProjectFile, writeMappedPng, type AssetToolRequest, type AssetToolResult, type AssetToolRunner } from './AssetTools'
 import { parseMuseImageProviderId, resolveMuseImageConfig, type MuseBackendSettingsSource } from './MuseImageCapabilityProbe'
 
 export interface MuseImageAssetToolRunnerOptions {
@@ -133,10 +134,24 @@ export class MuseImageAssetToolRunner implements AssetToolRunner {
       })
     } catch (cause) {
       if (cause instanceof QueueTaskError) {
+        const details = cause.result && typeof cause.result === 'object' && !Array.isArray(cause.result)
+          ? cause.result as Record<string, unknown>
+          : {}
+        const billingUncertain = details.billingUncertain === true
+        const authRevoked = details.authRevoked === true || cause.code === 'muse_auth'
+        const remoteJobId = typeof details.remoteJobId === 'string' && details.remoteJobId.trim()
+          ? details.remoteJobId.trim()
+          : null
+        const hint = authRevoked
+          ? '（凭据被拒绝或已撤销，禁止自动重试或切换供应商，请更新 Muse 配置）'
+          : billingUncertain
+            ? '（远端任务已受理或状态未知，费用待人工对账，禁止自动重试）'
+            : ''
         throw new AssetToolError(
           'ASSET_TOOL_FAILED',
-          `Muse 图片生成失败：${redactBridgeText(cause.message)}`,
-          cause.retryable,
+          `Muse 图片生成失败：${redactBridgeText(cause.message)}${hint}`,
+          cause.retryable && !billingUncertain && !authRevoked,
+          { billingUncertain, authRevoked, ...(remoteJobId ? { remoteJobId } : {}) },
         )
       }
       throw new AssetToolError(
@@ -175,6 +190,7 @@ export class MuseImageAssetToolRunner implements AssetToolRunner {
     }
     const provider = `muse2api:${config.backendId}`
     const resolution = `${mapped.width}x${mapped.height}`
+    const outputBytes = readFileSync(safeProjectFile(request.projectRoot, request.outputPath))
     return {
       outputPath: request.outputPath,
       artifacts: [request.outputPath],
@@ -184,12 +200,16 @@ export class MuseImageAssetToolRunner implements AssetToolRunner {
       provider,
       license: 'Muse2API remote generation; license not declared by provider',
       format: 'png',
+      mimeType: 'image/png',
+      sha256: createHash('sha256').update(outputBytes).digest('hex'),
+      sizeBytes: outputBytes.length,
       resolution,
       generationSummary: `Muse2API 图片生成（后端 ${config.backendId}，模型 ${model}，远端任务 ${outcome.remoteTaskId ?? '未返回'}，耗时 ${Math.round(outcome.elapsedMs)}ms，费用未知）`,
       metadata: {
         backendId: config.backendId,
         model,
         remoteTaskId: outcome.remoteTaskId,
+        licenseStatus: 'not_declared',
         elapsedMs: Math.round(outcome.elapsedMs),
         reused: outcome.reused,
         assetLibraryAssetId: libraryAsset.id,

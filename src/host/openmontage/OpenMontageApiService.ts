@@ -927,6 +927,103 @@ export class OpenMontageApiService {
     })
   }
 
+  async reconcileProjectCost(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedRevision',
+      'operationId',
+      'actualMinor',
+      'remoteJobId',
+      'note',
+    ]), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const operationId = requireNonEmptyString(allowed.operationId, 'operationId', 500)
+    if (typeof allowed.actualMinor !== 'number' || !Number.isInteger(allowed.actualMinor) || allowed.actualMinor < 0) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'actualMinor 必须是非负整数最小货币单位')
+    }
+    const actualMinor = allowed.actualMinor
+    const remoteJobId = allowed.remoteJobId === undefined || allowed.remoteJobId === null
+      ? undefined
+      : requireNonEmptyString(allowed.remoteJobId, 'remoteJobId', 256)
+    const note = requireOptionalString(allowed.note, 'note', 1000)
+    const requestPayload = {
+      projectId,
+      expectedRevision,
+      operationId,
+      actualMinor,
+      remoteJobId: remoteJobId ?? null,
+      note,
+    }
+    return this.runIdempotentAsync('project.cost.reconcile', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      const cost = this.repo.getCostByOperationId(operationId)
+      if (!cost || cost.projectId !== projectId) {
+        throw new OpenMontageApiError('COST_NOT_FOUND', '费用记录不存在或不属于当前项目', 404, { operationId })
+      }
+      if (cost.status !== 'unknown' && cost.status !== 'submitted') {
+        throw new OpenMontageApiError(
+          'INVALID_STATE',
+          `费用记录状态为 ${cost.status}，仅 unknown 或 submitted 状态可人工对账`,
+          409,
+          { operationId, status: cost.status },
+        )
+      }
+      let settled
+      try {
+        settled = this.repo.settleCost(operationId, {
+          status: 'reconciled',
+          actualMinor,
+          ...(remoteJobId !== undefined ? { remoteJobId } : {}),
+        })
+      } catch (cause) {
+        if (cause instanceof VideoProjectRepositoryError) {
+          throw new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), { operationId })
+        }
+        throw cause
+      }
+      const latest = this.repo.runInTransaction(() => {
+        const remaining = this.repo.listCosts(projectId)
+          .filter((item) => item.status === 'unknown' || item.status === 'submitted')
+        let latestProject = this.repo.getProject(projectId) ?? project
+        if (remaining.length === 0 && latestProject.status === 'needs_reconciliation') {
+          latestProject = this.repo.updateProject(projectId, latestProject.revision, { status: 'paused' })
+        }
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'project.cost_reconciled',
+          payload: {
+            costId: settled.id,
+            operationId,
+            actualMinor,
+            remoteJobId: settled.remoteJobId,
+            note: note || null,
+            remainingUnreconciled: remaining.length,
+            projectStatus: latestProject.status,
+            projectRevision: latestProject.revision,
+          },
+        })
+        return { remaining, project: latestProject }
+      })
+      return {
+        status: 200,
+        projectId,
+        response: {
+          reconciled: true,
+          operationId,
+          cost: sanitizeForOutput(settled),
+          remainingUnreconciled: latest.remaining.length,
+          projectStatus: latest.project.status,
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    })
+  }
+
   async approveProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
     const allowed = assertAllowedObject(body, new Set([
       'clientRequestId',

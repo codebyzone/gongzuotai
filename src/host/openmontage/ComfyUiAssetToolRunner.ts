@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -637,6 +638,7 @@ export class ComfyUiAssetToolRunner implements AssetToolRunner {
     const resolution = `${mapped.width}x${mapped.height}`
     const models = modelNamesOf(workflow.workflow)
     const model = models.length > 0 ? models.join(', ') : workflow.name
+    const outputBytes = readFileSync(safeProjectFile(request.projectRoot, request.outputPath))
     return {
       outputPath: request.outputPath,
       artifacts: [request.outputPath],
@@ -647,6 +649,9 @@ export class ComfyUiAssetToolRunner implements AssetToolRunner {
       provider,
       license: `Local user-configured ComfyUI workflow (${workflow.name}); workflow/model license terms not declared`,
       format: 'png',
+      mimeType: 'image/png',
+      sha256: createHash('sha256').update(outputBytes).digest('hex'),
+      sizeBytes: outputBytes.length,
       resolution,
       generationSummary: `ComfyUI 本地图片生成（后端 ${backend.name}，工作流「${workflow.name}」，prompt_id ${meta.promptId}，输出 ${sourceMimeType} 映射为 PNG，耗时 ${meta.elapsedMs}ms）`,
       metadata: {
@@ -666,6 +671,7 @@ export class ComfyUiAssetToolRunner implements AssetToolRunner {
         networkUsed: false,
         costStatus: 'local-zero',
         costNote: '本机/局域网 ComfyUI 计算，工作台不产生付费 API 账单',
+        licenseStatus: 'not_declared',
         cancelSupported: COMFYUI_CANCEL_SUPPORTED,
         cancelNote: COMFYUI_CANCEL_NOTE,
       },
@@ -766,6 +772,9 @@ export class ComfyUiAssetToolRunner implements AssetToolRunner {
       provider,
       license: `Local user-configured ComfyUI workflow (${workflow.name}); workflow/model license terms not declared`,
       format: 'mp4',
+      mimeType: 'video/mp4',
+      sha256: createHash('sha256').update(mp4).digest('hex'),
+      sizeBytes: mp4.length,
       resolution,
       generationSummary: `ComfyUI 本地视频生成（后端 ${backend.name}，工作流「${workflow.name}」，prompt_id ${meta.promptId}，${outputSource === 'frames' ? `帧序列 ${outputs.length} 帧 @${meta.fps}fps 合成 MP4` : '直接输出 MP4'}，耗时 ${meta.elapsedMs}ms）`,
       metadata: {
@@ -790,6 +799,7 @@ export class ComfyUiAssetToolRunner implements AssetToolRunner {
         networkUsed: false,
         costStatus: 'local-zero',
         costNote: '本机/局域网 ComfyUI 计算，工作台不产生付费 API 账单',
+        licenseStatus: 'not_declared',
         cancelSupported: COMFYUI_CANCEL_SUPPORTED,
         cancelNote: COMFYUI_CANCEL_NOTE,
       },

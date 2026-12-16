@@ -293,6 +293,13 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     return json(result.response, result.status)
   })
 
+  route('/api/paipiange.openmontage.project.cost.reconcile', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.reconcileProjectCost(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
   route('/api/paipiange.openmontage.project.reject', ['POST'], async (request, url) => {
     const projectId = requireProjectId(url)
     const body = await readJsonBody(request)

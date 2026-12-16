@@ -5,11 +5,11 @@
 
 ## 总览
 
-- 当前阶段：M4 复用现有后端（M0–M3 已完成）
+- 当前阶段：M5 跨工坊联动（M0–M4 已完成）
 - 最近更新：2026-12-16
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37
+- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38
 - 进行中任务：无
-- 下一可执行任务：T38（统一 provider 成本与素材契约）
+- 下一可执行任务：T39（统一作品导入契约）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | M1 基础设施 | 已完成 | T07–T14 全部通过 |
 | M2 首条 AI 工作流 | 已完成 | T15–T24 全部通过 |
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
-| M4 复用现有后端 | 进行中 | T33–T37 已通过；下一可执行 T38 |
+| M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
 | M5 跨工坊联动 | 未开始 | |
 | M6 高级视频 AI 功能 | 未开始 | |
 | M7 测试、安装与产品化 | 未开始 | |
@@ -1625,3 +1625,48 @@
   - T38（统一 provider 成本与素材契约）是下一可执行任务
   - 未做 git push，未发布正式版本
 - Commit：已提交到本地 Git（T01–T37 整体提交；未 push）
+
+---
+
+## T38 — 统一 provider 成本与素材契约（2026-12-16）
+
+- 状态：已通过
+- 目标：统一 operation ID、计费授权、缓存语义、远端状态、输出 MIME/hash/尺寸、许可元数据；处理未知账单与密钥撤销，禁止静默换供应商；未知价格不按 `$0` 计。
+- 修改文件：
+  - 新增 `src/host/openmontage/ProviderContract.ts`：统一 operation ID（项目/阶段/stage revision/asset ID/provider/规范化输入 hash，先剔除密钥字段，不含密钥）、成本归类（`known`/`local-zero`/`unknown`，未知价格/非有限数值/远端任务未确认不记 `$0`）、输出 MIME/格式映射、输出契约校验（format/MIME/SHA-256/size/分辨率/时长/许可状态）、错误契约（`billingUncertain`/`remoteJobId`/`authRevoked` 一律不可自动重试）。
+  - 修改 `src/host/openmontage/Asset.ts`：素材 operation ID 改用统一构造；缓存/清单记录 `mimeType`、`licenseStatus`、`costStatus`、`remoteJobId`；网络中断/未知成本失败记为 `unknown` 并保留 `remoteJobId`，不再按失败零元处理；成本未知的成功素材仍产出本地清单（`partial_unknown`）但阻止重试与审批；`generate`/`regenerateScene`/审批上下文前置拦截未对账费用（`ASSET_COST_RECONCILIATION_REQUIRED`，调用任何工具前失败）；输出契约不符时记失败且不入成功账；auth revoked 不切换 provider、不记未知费用；生成统计加入本机零成本/远端未知 TTS。
+  - 修改 `src/host/openmontage/AssetTools.ts`：`AssetToolError` 增加 `billingUncertain`/`remoteJobId`/`authRevoked` 选项；`LocalSapiAssetToolRunner` 与 `BridgeAssetToolRunner` 返回真实 `format`/`mimeType`/`sha256`/`sizeBytes` 与成本/许可/网络元数据。
+  - 修改 `src/host/openmontage/HostTtsProvider.ts`、`src/host/storybook/StorybookNarrationService.ts`：`HostTtsError` 增加 `authRevoked`/`billingUncertain`；401/403 凭据撤销不可重试；非本地网络超时/不可达视为计费不确定不可重试；本机/回环自定义 HTTP TTS 为 `local-zero`、`networkUsed: false`、许可 `declared`，远端 TTS 为未知成本、许可 `not_declared`；结果带真实 `mimeType`/`sha256`/`sizeBytes`；区分 TTS 超时与不可达错误码。
+  - 修改 `src/host/openmontage/MuseImageAssetToolRunner.ts`、`MuseVideoAssetToolRunner.ts`、`src/host/muse/MuseTaskService.ts`：图片/视频结果返回真实 MIME/hash/size 与 `licenseStatus: 'not_declared'`；`muse_auth`/401/403 归一化为 `authRevoked` 且不可重试；提交中断/远端状态未知/带远端任务 ID 的队列错误归一化为 `billingUncertain` + `remoteJobId` 且不可重试。
+  - 修改 `src/host/openmontage/ComfyUiAssetToolRunner.ts`：结果带真实 MIME/hash/size 与 `licenseStatus: 'not_declared'`，保持 `local-zero`。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/client/app/hostClient/openmontage.ts`：新增认证路由 `POST /api/paipiange.openmontage.project.cost.reconcile` 与客户端 `reconcileOpenMontageCost`，仅允许 `unknown`/`submitted` 费用按 `actualMinor` 对账为 `reconciled`，校验项目归属、revision、非负整数金额，幂等回放返回 `duplicate: true`，无剩余未对账费用时将项目从 `needs_reconciliation` 恢复为 `paused` 并写事件。
+  - 新增 `src/host/openmontage/ProviderContract.test.ts`（10 tests）；修改 `src/host/openmontage/Asset.test.ts`、`HostApi.e2e.test.ts`、`HostTtsProvider.test.ts`、`MuseImageAssetToolRunner.test.ts`、`MuseVideoAssetToolRunner.test.ts`、`ComfyUiAssetToolRunner.test.ts` 覆盖输出契约、未知成本、凭据撤销、网络中断无重复请求与人工对账接口。
+  - 新增 `docs/openmontage/evidence/T38/COMMANDS.md`
+  - 修改 `docs/openmontage/PROGRESS.md`：更新总览并追加 T38 记录
+  - 修改 `IMPLEMENTATION.md`：仅将 T38 复选框 `[ ]` 改为 `[x]`
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm exec vitest run src/host/openmontage/ProviderContract.test.ts`
+  - `pnpm exec vitest run src/host/openmontage/MuseImageAssetToolRunner.test.ts src/host/openmontage/MuseVideoAssetToolRunner.test.ts src/host/openmontage/ComfyUiAssetToolRunner.test.ts`
+  - `pnpm exec vitest run src/host/openmontage/Asset.test.ts -t "generates a real local asset manifest"`
+  - `pnpm exec vitest run src/host/openmontage`（回归）
+  - `pnpm exec vitest run src/host/muse src/host/comicgen src/host/imagegen src/host/storybook`
+  - `pnpm exec vitest run src/host/openmontage src/host/muse src/host/comicgen src/host/imagegen src/host/storybook --maxWorkers 2 --retry 0 --reporter=dot`
+  - `pnpm build`
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0，无类型错误
+  - 聚焦测试：`ProviderContract.test.ts` 10 tests passed；Muse/ComfyUI 3 files / 26 tests passed；资产契约/对账测试通过
+  - 真实本机 P0 provider 验收：`Asset.test.ts > generates a real local asset manifest with real upstream schema, real Pillow diagram and real SAPI narration` 1 passed（31.3s），真实 OpenMontage bridge 生成真实 Pillow 流程图 PNG、真实本机 Windows SAPI 合成 RIFF/WAV 旁白并进入 `asset_manifest`；`networkUsed=false`、`paidCalls=false`、`totalCostUsd=0`，真实哈希（64 位十六进制）、PNG 魔数/尺寸、WAV 头与时长断言全部通过；未调用付费 API
+  - 回归测试：`src/host/openmontage` 32 files passed / 1 skipped，289 tests passed / 1 skipped；`src/host/muse src/host/comicgen src/host/imagegen src/host/storybook` 14 files / 170 tests passed，退出码 0
+  - 稳定复跑（`--maxWorkers 2 --retry 0`）：46 files passed / 1 skipped，459 tests passed / 1 skipped，耗时约 573s，退出码 0；期间出现 1 次既有 vitest worker 通信 `Timeout calling "onTaskUpdate"` 告警，无用例失败
+  - `pnpm build`：退出码 0（Vite 构建成功，tsdown ESM 28 files、`lib/client.js`）
+  - 部署：`bash scripts/deploy.sh` 退出码 0；Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过；本地与部署产物 SHA-256 一致（`lib/index.js` 为 `774ca56c1c40f64bf499d1eb504bd125d34cfe07984c1a27c40bc7c39afa5d8b`，`lib/client.js` 为 `6bf0d8ae3a3488ffdc938bec57c833094911860ce616097601d5cd23004f4e90`）；`restart-dsh.ps1` 通过桌面快捷方式未在 40s 内拉起，随后按快捷方式目标路径与工作目录直接启动成功，确认 5 个 dsh 进程运行中
+- 真实产物/截图/报告相对路径：
+  - `docs/openmontage/evidence/T38/COMMANDS.md`
+- 费用与远端任务记录：验收期间未调用付费 API、未发起远端生成请求；故障场景全部由本地回环 mock HTTP 服务协议级模拟；真实本机 provider 为本机零费用推理/系统语音
+- 已知限制与后续事项：
+  - 人工对账目前完成 API/服务/客户端最小闭环，专门的前端对账操作界面留待后续 UI 任务
+  - 远端 Muse 图像/视频的付费真实 provider 未在 T38 发起付费生成；其网络中断、鉴权撤销与契约由本地协议级 mock 服务覆盖
+  - 下一可执行任务：T39（统一作品导入契约）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T01–T38 提交链；未 push）

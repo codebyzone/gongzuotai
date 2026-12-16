@@ -469,6 +469,36 @@ describe('AssetService', () => {
     const read = await fixture.assetService.read(projectId)
     expect(read.networkUsed).toBe(true)
     expect(read.paidCalls).toBe(true)
+    const assetCosts = fixture.repo.listCosts(projectId).filter((item) => item.operationId.startsWith('asset:'))
+    expect(assetCosts.length).toBeGreaterThan(1)
+    const unknownCosts = assetCosts.filter((item) => item.status === 'unknown')
+    expect(unknownCosts).toHaveLength(1)
+    expect(unknownCosts[0]).toMatchObject({
+      actualMinor: null,
+      remoteJobId: 'remote-job-1',
+    })
+    const blockedContext = await expectAssetError(
+      fixture.assetService.resolveApprovalContext(projectId, 'assets'),
+      'ASSET_COST_RECONCILIATION_REQUIRED',
+    )
+    expect(blockedContext.retryable).toBe(false)
+    const blocked = await expectAssetError(fixture.assetService.finalizeApproval({
+      projectId,
+      stageKey: 'assets',
+      stageRevision: 1,
+      expectedProjectRevision: fixture.repo.getProject(projectId)!.revision,
+      actor: 'reviewer',
+      comment: '批准素材清单',
+      artifactHash: generated.artifactHash,
+    }), 'ASSET_COST_RECONCILIATION_REQUIRED')
+    expect(blocked.retryable).toBe(false)
+    const reconciled = fixture.repo.settleCost(unknownCosts[0].operationId, {
+      status: 'reconciled',
+      actualMinor: 120,
+      remoteJobId: 'remote-job-1',
+    })
+    expect(reconciled.status).toBe('reconciled')
+    const context = await fixture.assetService.resolveApprovalContext(projectId, 'assets')
     const approved = await fixture.assetService.finalizeApproval({
       projectId,
       stageKey: 'assets',
@@ -477,7 +507,7 @@ describe('AssetService', () => {
       actor: 'reviewer',
       comment: '批准素材清单',
       artifactHash: generated.artifactHash,
-      budgetHash: (await fixture.assetService.resolveApprovalContext(projectId, 'assets')).budgetHash,
+      budgetHash: context.budgetHash,
     })
     expect(approved.networkUsed).toBe(true)
     expect(approved.paidCalls).toBe(true)
@@ -660,6 +690,132 @@ describe('AssetService', () => {
     ])
     const successfulAfter = await fixture.assetService.read(projectId)
     expect(successfulAfter.approvalStatus).toBe('pending')
+  })
+
+  it('settles billing-uncertain failures as unknown costs and blocks automatic re-pay', async () => {
+    const fixture = await createFixture()
+    await approveScene(fixture)
+    const projectId = fixture.project.id
+    let failedOnce = false
+    fixture.runner.setFailWith((request) => {
+      if (request.toolName === 'tts_selector' || failedOnce) return null
+      failedOnce = true
+      return new AssetToolError('ASSET_TOOL_FAILED', '模拟远端网络中断', true, {
+        billingUncertain: true,
+        remoteJobId: 'remote-job-uncertain',
+      })
+    })
+    const failure = await expectAssetError(fixture.assetService.generate(projectId), 'ASSET_GENERATION_FAILED')
+    const failedAssets = failure.details?.failedAssets as Array<Record<string, unknown>>
+    expect(failedAssets).toHaveLength(1)
+    expect(failedAssets[0]).toMatchObject({
+      code: 'ASSET_COST_RECONCILIATION_REQUIRED',
+      retryable: false,
+      billingUncertain: true,
+      remoteJobId: 'remote-job-uncertain',
+    })
+    expect(String(failedAssets[0].message)).toContain('禁止自动重试')
+
+    const assetCosts = fixture.repo.listCosts(projectId).filter((item) => item.operationId.startsWith('asset:'))
+    const unknownCosts = assetCosts.filter((item) => item.status === 'unknown')
+    expect(unknownCosts).toHaveLength(1)
+    expect(unknownCosts[0]).toMatchObject({
+      actualMinor: null,
+      remoteJobId: 'remote-job-uncertain',
+    })
+    expect(assetCosts.some((item) => item.status === 'succeeded')).toBe(true)
+
+    fixture.runner.setFailWith(undefined)
+    fixture.runner.resetCalls()
+    await expectAssetError(fixture.assetService.generate(projectId), 'ASSET_COST_RECONCILIATION_REQUIRED')
+    expect(fixture.runner.calls).toHaveLength(0)
+
+    const reconciled = fixture.repo.settleCost(unknownCosts[0].operationId, {
+      status: 'reconciled',
+      actualMinor: 50,
+      remoteJobId: 'remote-job-uncertain',
+    })
+    expect(reconciled.status).toBe('reconciled')
+    fixture.runner.resetCalls()
+    const afterReconcile = await expectAssetError(fixture.assetService.generate(projectId), 'ASSET_GENERATION_FAILED')
+    const stillBlocked = afterReconcile.details?.failedAssets as Array<Record<string, unknown>>
+    expect(stillBlocked).toHaveLength(1)
+    expect(stillBlocked[0]).toMatchObject({
+      code: 'ASSET_COST_RECONCILIATION_REQUIRED',
+      retryable: false,
+    })
+    expect(fixture.runner.calls).toHaveLength(0)
+  })
+
+  it('maps auth-revoked failures to non-retryable errors without switching providers or charging unknown', async () => {
+    const fixture = await createFixture()
+    await approveScene(fixture)
+    const projectId = fixture.project.id
+    fixture.runner.setFailWith(() => new AssetToolError('ASSET_TOOL_FAILED', 'Muse 凭据被拒绝', true, { authRevoked: true }))
+    const failure = await expectAssetError(fixture.assetService.generate(projectId), 'ASSET_GENERATION_FAILED')
+    const failedAssets = failure.details?.failedAssets as Array<Record<string, unknown>>
+    expect(failedAssets.length).toBeGreaterThan(0)
+    expect(failedAssets.length).toBe(fixture.runner.calls.length)
+    for (const item of failedAssets) {
+      expect(item).toMatchObject({
+        code: 'ASSET_TOOL_FAILED',
+        retryable: false,
+        authRevoked: true,
+      })
+      expect(String(item.message)).toContain('禁止自动重试或切换供应商')
+    }
+    const assetCosts = fixture.repo.listCosts(projectId).filter((item) => item.operationId.startsWith('asset:'))
+    expect(assetCosts).toHaveLength(fixture.runner.calls.length)
+    expect(assetCosts.every((item) => item.status === 'failed' && item.actualMinor === 0)).toBe(true)
+  })
+
+  it('rejects runner results whose declared hash or resolution contradicts the real output contract', async () => {
+    for (const variant of ['sha256', 'resolution'] as const) {
+      const fixture = await createFixture()
+      await approveScene(fixture)
+      const projectId = fixture.project.id
+      let mutated = false
+      const customRunner = {
+        id: 'contract-check-runner',
+        supports: (toolName: string, provider?: string) => (
+          fixture.runner.supports ? fixture.runner.supports(toolName, provider) : true
+        ),
+        execute: async (request: Parameters<typeof fixture.runner.execute>[0]) => {
+          const result = await fixture.runner.execute(request)
+          if (!mutated && request.toolName !== 'tts_selector') {
+            mutated = true
+            if (variant === 'sha256') return { ...result, sha256: '0'.repeat(64) }
+            return { ...result, resolution: '4096x4096' }
+          }
+          return result
+        },
+      }
+      const service = new AssetService({
+        repo: fixture.repo,
+        pipeline: fixture.pipeline,
+        workspace: fixture.workspace,
+        proposal: fixture.proposal,
+        script: fixture.script,
+        scenePlan: fixture.scenePlan,
+        assetToolRunner: customRunner,
+        narrationRunner: fixture.runner,
+        now: () => FIXED_NOW,
+      })
+      const failure = await expectAssetError(service.generate(projectId), 'ASSET_GENERATION_FAILED')
+      const failedAssets = failure.details?.failedAssets as Array<Record<string, unknown>>
+      expect(failedAssets).toHaveLength(1)
+      expect(failedAssets[0]).toMatchObject({ code: 'ASSET_TOOL_FAILED', retryable: false })
+      expect(String(failedAssets[0].message)).toContain('素材输出契约校验失败')
+      expect(String(failedAssets[0].message)).toContain(variant === 'sha256' ? 'SHA-256' : '分辨率')
+      const failedAssetId = String(failedAssets[0].assetId)
+      const failedCost = fixture.repo.listCosts(projectId)
+        .find((item) => item.operationId.startsWith('asset:') && item.operationId.includes(`:${failedAssetId}:`))
+      expect(failedCost).toBeTruthy()
+      expect(failedCost!.status).toBe('failed')
+      expect(fixture.repo.listCosts(projectId).some((item) => (
+        item.operationId.includes(`:${failedAssetId}:`) && item.status === 'succeeded'
+      ))).toBe(false)
+    }
   })
 
   it('rejects tampered or missing asset files on read, approval and downstream guards', async () => {

@@ -1019,6 +1019,39 @@ export function cancelOpenMontageProject(
   })
 }
 
+export interface ReconcileOpenMontageCostInput {
+  clientRequestId: string
+  expectedRevision: number
+  operationId: string
+  actualMinor: number
+  remoteJobId?: string
+  note?: string
+}
+
+export interface ReconcileOpenMontageCostResult {
+  reconciled: boolean
+  operationId: string
+  cost: OpenMontageCostRecord
+  remainingUnreconciled: number
+  projectStatus: string
+  duplicate?: boolean
+  snapshot: OpenMontageSnapshot
+}
+
+export function reconcileOpenMontageCost(
+  projectId: string,
+  input: ReconcileOpenMontageCostInput,
+): Promise<ReconcileOpenMontageCostResult> {
+  const { clientRequestId, expectedRevision, operationId, actualMinor, remoteJobId, note } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision, operationId, actualMinor }
+  if (remoteJobId !== undefined) body.remoteJobId = remoteJobId
+  if (note !== undefined) body.note = note
+  return apiFetch<ReconcileOpenMontageCostResult>(`.openmontage.project.cost.reconcile?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
 export interface RetryOpenMontageProjectInput {
   clientRequestId: string
   expectedRevision: number

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -118,6 +119,7 @@ function serveCompletedVideo(remoteId: string) {
 async function setup(mock: MockMuse, options: {
   videoModel?: string
   videoCapability?: boolean
+  requestTimeoutMs?: number
 } = {}) {
   const root = join(tmpdir(), `paipiange-muse-video-runner-test-${crypto.randomUUID()}`)
   temporaryRoots.push(root)
@@ -136,7 +138,7 @@ async function setup(mock: MockMuse, options: {
       ...(options.videoModel !== undefined ? { videoModel: options.videoModel } : { videoModel: 'muse-video' }),
       capabilities: { image: false, video: options.videoCapability ?? true, chat: false },
       concurrency: 1,
-      requestTimeoutMs: 5000,
+      requestTimeoutMs: options.requestTimeoutMs ?? 5000,
       imageDeadlineMs: 60_000,
       videoDeadlineMs: 60_000,
     },
@@ -176,6 +178,9 @@ describe('MuseVideoAssetToolRunner', () => {
     expect(result.provider).toBe(`muse2api:${backend.id}`)
     expect(result.model).toBe('muse-video')
     expect(result.format).toBe('mp4')
+    expect(result.mimeType).toBe('video/mp4')
+    expect(result.sha256).toBe(createHash('sha256').update(VIDEO_BYTES).digest('hex'))
+    expect(result.sizeBytes).toBe(VIDEO_BYTES.length)
     expect(result.resolution).toBe('720x1280')
     expect(result.durationSeconds).toBe(5)
     expect(result.costUsd).toBe(0)
@@ -202,6 +207,7 @@ describe('MuseVideoAssetToolRunner', () => {
       cancelSupported: false,
       cancelNote: MUSE_VIDEO_CANCEL_NOTE,
       costStatus: 'unknown',
+      licenseStatus: 'not_declared',
       networkUsed: true,
     })
     expect(metadata.elapsedMs).toBeGreaterThanOrEqual(0)
@@ -281,6 +287,48 @@ describe('MuseVideoAssetToolRunner', () => {
     expect(phases).not.toContain('submitting')
     expect(phases).toEqual(expect.arrayContaining(['polling', 'downloading', 'saved']))
     expect(readFileSync(join(projectRoot, 'assets', 'videos', 'scene_1.mp4'))).toEqual(VIDEO_BYTES)
+  }, 15_000)
+
+  it('maps revoked credentials to non-retryable authRevoked without retrying or switching providers', async () => {
+    const mock = await startMockMuse((_req, res) => json(res, 202, { id: 'never' }), { failPostStatus: 401 })
+    const { projectRoot, backend, runner } = await setup(mock)
+    let caught: unknown
+    try {
+      await runner.execute(videoRequest(`muse2api:${backend.id}`, projectRoot))
+    } catch (cause) {
+      caught = cause
+    }
+    expect(caught).toBeInstanceOf(AssetToolError)
+    const error = caught as AssetToolError
+    expect(error.code).toBe('ASSET_TOOL_FAILED')
+    expect(error.retryable).toBe(false)
+    expect(error.authRevoked).toBe(true)
+    expect(error.billingUncertain).toBe(false)
+    expect(error.message).toContain('禁止自动重试或切换供应商')
+    expect(error.message).not.toContain('sk-test-secret')
+    expect(mock.postCount).toBe(1)
+  })
+
+  it('treats an interrupted video submission as billing-uncertain and never re-POSTs', async () => {
+    const mock = await startMockMuse((req, res) => {
+      if (req.method === 'POST') return
+      json(res, 202, { id: 'never' })
+    })
+    const { projectRoot, backend, runner } = await setup(mock, { requestTimeoutMs: 80 })
+    await expect(runner.execute(videoRequest(`muse2api:${backend.id}`, projectRoot))).rejects.toMatchObject({
+      name: 'AssetToolError',
+      code: 'ASSET_TOOL_FAILED',
+      retryable: false,
+      billingUncertain: true,
+    })
+    expect(mock.postCount).toBe(1)
+    await expect(runner.execute(videoRequest(`muse2api:${backend.id}`, projectRoot))).rejects.toMatchObject({
+      name: 'AssetToolError',
+      code: 'ASSET_TOOL_FAILED',
+      retryable: false,
+      billingUncertain: true,
+    })
+    expect(mock.postCount).toBe(1)
   }, 15_000)
 
   it('discovers the video model via GET /models when the backend has none configured', async () => {

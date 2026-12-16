@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,6 +60,7 @@ export interface HostTtsBackendConfig {
 export const HOST_TTS_RUNTIME = 'host-tts-gateway'
 export const HOST_TTS_CONSENT_NOTE = '远程 TTS 服务会将旁白文本发送至外部服务，需在项目设置中显式设置 ttsRemoteConsent=true 才能使用'
 export const HOST_TTS_UNKNOWN_COST_NOTE = '自定义 HTTP TTS 未返回价格与用量，真实费用未知，未计入总额，不得视为 $0'
+export const HOST_TTS_LOCAL_ZERO_COST_NOTE = '本机/回环自定义 HTTP TTS 在本机运行，工作台不产生付费 API 账单'
 
 type HostTtsErrorCode =
   | 'TTS_UNAVAILABLE'
@@ -69,13 +71,19 @@ type HostTtsErrorCode =
   | 'TTS_FORMAT_UNSUPPORTED'
 
 export class HostTtsError extends Error {
+  readonly authRevoked: boolean
+  readonly billingUncertain: boolean
+
   constructor(
     readonly code: HostTtsErrorCode,
     message: string,
     readonly retryable = false,
+    options: { authRevoked?: boolean; billingUncertain?: boolean } = {},
   ) {
     super(message)
     this.name = 'HostTtsError'
+    this.authRevoked = options.authRevoked === true
+    this.billingUncertain = options.billingUncertain === true
   }
 }
 
@@ -377,9 +385,30 @@ async function synthesizeConfigToWav(input: {
       ...(input.signal ? { signal: input.signal } : {}),
     })
   } catch (cause) {
-    const status = cause instanceof StorybookError ? cause.status : 502
+    const story = cause instanceof StorybookError ? cause : null
+    const authRevoked = story?.code === 'storybook_tts_auth' || story?.status === 401 || story?.status === 403
+    const networkInterrupted = story?.code === 'storybook_tts_timeout' || story?.code === 'storybook_tts_unreachable'
+    const billingUncertain = !config.isLocal && networkInterrupted
+    const baseMessage = `TTS 合成失败（${config.providerId}）：${ttsErrorMessage(cause)}`
+    if (authRevoked) {
+      throw new HostTtsError(
+        'TTS_FAILED',
+        `${baseMessage}（凭据被拒绝或已撤销，禁止自动重试或切换供应商，请更新 TTS 配置）`,
+        false,
+        { authRevoked: true },
+      )
+    }
+    if (billingUncertain) {
+      throw new HostTtsError(
+        'TTS_FAILED',
+        `${baseMessage}（远端 TTS 请求网络中断或超时，无法确认上游是否已受理，禁止自动重试）`,
+        false,
+        { billingUncertain: true },
+      )
+    }
+    const status = story ? story.status : 502
     const retryable = status >= 500 || status === 499
-    throw new HostTtsError('TTS_FAILED', `TTS 合成失败（${config.providerId}）：${ttsErrorMessage(cause)}`, retryable)
+    throw new HostTtsError('TTS_FAILED', baseMessage, retryable)
   }
   const normalized = normalizeTtsAudioToWav({
     data: synthesized.data,
@@ -468,7 +497,16 @@ function mapTtsErrorToAsset(cause: unknown): AssetToolError {
   if (cause instanceof AssetToolError) return cause
   if (cause instanceof HostTtsError) {
     const unavailable = cause.code === 'TTS_UNAVAILABLE' || cause.code === 'TTS_VOICE_UNSUPPORTED' || cause.code === 'TTS_LANGUAGE_UNSUPPORTED' || cause.code === 'TTS_CONSENT_REQUIRED'
-    return new AssetToolError(unavailable ? 'ASSET_TOOL_UNAVAILABLE' : 'ASSET_TOOL_FAILED', cause.message, cause.retryable)
+    const retryable = cause.retryable && !cause.authRevoked && !cause.billingUncertain
+    return new AssetToolError(
+      unavailable ? 'ASSET_TOOL_UNAVAILABLE' : 'ASSET_TOOL_FAILED',
+      cause.message,
+      retryable,
+      {
+        ...(cause.authRevoked ? { authRevoked: true } : {}),
+        ...(cause.billingUncertain ? { billingUncertain: true } : {}),
+      },
+    )
   }
   return new AssetToolError('ASSET_TOOL_FAILED', `旁白合成失败：${ttsErrorMessage(cause)}`, true)
 }
@@ -540,6 +578,9 @@ export class HostTtsAssetToolRunner implements AssetToolRunner {
       throw new AssetToolError('ASSET_TOOL_FAILED', `写入旁白音频失败：${ttsErrorMessage(cause)}`)
     }
     const modeLabel = config.isLocal ? '本机 TTS 后端' : '远程 TTS 后端'
+    const costStatus = config.isLocal ? 'local-zero' : 'unknown'
+    const costNote = config.isLocal ? HOST_TTS_LOCAL_ZERO_COST_NOTE : HOST_TTS_UNKNOWN_COST_NOTE
+    const licenseStatus = config.isLocal ? 'declared' : 'not_declared'
     return {
       outputPath: request.outputPath,
       artifacts: [request.outputPath],
@@ -552,6 +593,9 @@ export class HostTtsAssetToolRunner implements AssetToolRunner {
         ? `Local user-configured TTS backend (${config.providerId}); generated on this machine`
         : `User-configured remote TTS backend (${config.providerId}); provider license terms apply`,
       format: 'wav',
+      mimeType: 'audio/wav',
+      sha256: createHash('sha256').update(synthesized.wav).digest('hex'),
+      sizeBytes: synthesized.wav.length,
       generationSummary: `${modeLabel}合成旁白（${config.protocol}/${config.model ?? 'default'}，音色 ${synthesized.voice.id}，语速 ${rate}，${synthesized.converted ? `${synthesized.sourceFormat.toUpperCase()} 统一转码为 WAV` : 'WAV'}）`,
       metadata: {
         voiceId: synthesized.voice.id,
@@ -565,8 +609,10 @@ export class HostTtsAssetToolRunner implements AssetToolRunner {
         sourceFormat: synthesized.sourceFormat,
         outputFormat: 'wav',
         convertedToWav: synthesized.converted,
-        costStatus: 'unknown',
-        costNote: HOST_TTS_UNKNOWN_COST_NOTE,
+        costStatus,
+        costNote,
+        licenseStatus,
+        networkUsed: !config.isLocal,
         ...(config.isLocal ? {} : { requiresConsent: true }),
       },
     }

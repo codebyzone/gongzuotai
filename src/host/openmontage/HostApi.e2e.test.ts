@@ -1224,6 +1224,144 @@ describe('OpenMontage Host API and SSE', () => {
     expect(duplicateDetail.data.costSummary.protections.issues.map((issue) => issue.code)).toContain('COST_DUPLICATE_RETRY')
   }, 30_000)
 
+  it('reconciles unknown and submitted costs through the authenticated route idempotently and restores project state', async () => {
+    const dataRoot = join(tmpdir(), `paipiange-om-api-reconcile-${randomUUID()}`)
+    roots.push(dataRoot)
+    writeDemoEngineRepo(dataRoot)
+    let unknownId = ''
+    let submittedId = ''
+    await seedData(dataRoot, (repo) => {
+      const unknown = repo.createProject(baseProject({ title: '待对账未知费用项目', status: 'needs_reconciliation' }))
+      repo.ensureStage(unknown.id, 'script', 1)
+      repo.reserveCost({ projectId: unknown.id, operationId: 'op-unknown', provider: 'remote-video', currency: 'USD', estimatedMinor: 100, reservedMinor: 100 })
+      repo.settleCost('op-unknown', { status: 'unknown', remoteJobId: 'remote-job-unknown' })
+      unknownId = unknown.id
+
+      const submitted = repo.createProject(baseProject({ title: '待对账已提交项目', status: 'needs_reconciliation' }))
+      repo.ensureStage(submitted.id, 'script', 1)
+      repo.reserveCost({ projectId: submitted.id, operationId: 'op-submitted', provider: 'remote-image', currency: 'USD', estimatedMinor: 60, reservedMinor: 60 })
+      repo.markCostSubmitted('op-submitted', 'remote-job-submitted')
+      submittedId = submitted.id
+    })
+    const harness = createHarness()
+    cleanups.push(harness.cleanup)
+    await apply(harness.context, {
+      dataRoot,
+      openmontageWorkspace: createSyntheticWorkspace(dataRoot).workspace,
+      openmontageCapabilityProbe: mutableDemoProbe(demoSnapshot()).capabilityProbe,
+    })
+    const base = await startHarnessServer(harness.routes)
+
+    const invalid = await api<{ code: string }>(base, `.openmontage.project.cost.reconcile?id=${unknownId}`, {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId: 'rec-invalid', expectedRevision: 1, operationId: 'op-unknown', actualMinor: -1 }),
+    })
+    expect(invalid.status).toBe(422)
+    expect(invalid.data.code).toBe('VALIDATION_ERROR')
+
+    const missing = await api<{ code: string }>(base, `.openmontage.project.cost.reconcile?id=${unknownId}`, {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId: 'rec-missing', expectedRevision: 1, operationId: 'missing-op', actualMinor: 10 }),
+    })
+    expect(missing.status).toBe(404)
+    expect(missing.data.code).toBe('COST_NOT_FOUND')
+
+    const foreign = await api<{ code: string }>(base, `.openmontage.project.cost.reconcile?id=${submittedId}`, {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId: 'rec-foreign', expectedRevision: 1, operationId: 'op-unknown', actualMinor: 10 }),
+    })
+    expect(foreign.status).toBe(404)
+    expect(foreign.data.code).toBe('COST_NOT_FOUND')
+
+    const reconcileBody = {
+      clientRequestId: 'rec-unknown-1',
+      expectedRevision: 1,
+      operationId: 'op-unknown',
+      actualMinor: 70,
+      remoteJobId: 'remote-job-reconciled',
+      note: '人工核对账单',
+    }
+    const reconciled = await api<{
+      reconciled: boolean
+      duplicate: boolean
+      operationId: string
+      remainingUnreconciled: number
+      projectStatus: string
+      cost: { status: string; actualMinor: number; remoteJobId: string | null }
+      snapshot: { project: { status: string; revision: number }; costs: Array<{ operationId: string; status: string; actualMinor: number }> }
+    }>(base, `.openmontage.project.cost.reconcile?id=${unknownId}`, {
+      method: 'POST',
+      body: JSON.stringify(reconcileBody),
+    })
+    expect(reconciled.status).toBe(200)
+    expect(reconciled.data).toMatchObject({
+      reconciled: true,
+      duplicate: false,
+      operationId: 'op-unknown',
+      remainingUnreconciled: 0,
+      projectStatus: 'paused',
+      cost: { status: 'reconciled', actualMinor: 70, remoteJobId: 'remote-job-reconciled' },
+    })
+    expect(reconciled.data.snapshot.project.status).toBe('paused')
+    expect(reconciled.data.snapshot.project.revision).toBeGreaterThan(1)
+    expect(reconciled.data.snapshot.costs.find((cost) => cost.operationId === 'op-unknown')).toMatchObject({
+      status: 'reconciled',
+      actualMinor: 70,
+    })
+    const reconciledRevision = reconciled.data.snapshot.project.revision
+
+    const duplicate = await api<typeof reconciled.data>(base, `.openmontage.project.cost.reconcile?id=${unknownId}`, {
+      method: 'POST',
+      body: JSON.stringify(reconcileBody),
+    })
+    expect(duplicate.status).toBe(200)
+    expect(duplicate.data).toMatchObject({ duplicate: true, reconciled: true, remainingUnreconciled: 0, projectStatus: 'paused' })
+    expect(duplicate.data.snapshot.project.revision).toBe(reconciledRevision)
+
+    const terminal = await api<{ code: string; details: { status: string } }>(base, `.openmontage.project.cost.reconcile?id=${unknownId}`, {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId: 'rec-terminal-2', expectedRevision: reconciledRevision, operationId: 'op-unknown', actualMinor: 90 }),
+    })
+    expect(terminal.status).toBe(409)
+    expect(terminal.data.code).toBe('INVALID_STATE')
+    expect(terminal.data.details.status).toBe('reconciled')
+
+    const detailAfter = await api<{
+      costSummary: {
+        operations: Array<{ operationId: string; status: string; remoteUnreconciled: boolean }>
+        protections: { blocked: boolean }
+      }
+    }>(base, `.openmontage.project?id=${unknownId}`)
+    expect(detailAfter.status).toBe(200)
+    expect(detailAfter.data.costSummary.operations.find((item) => item.operationId === 'op-unknown')).toMatchObject({
+      status: 'reconciled',
+      remoteUnreconciled: false,
+    })
+    expect(detailAfter.data.costSummary.protections.blocked).toBe(false)
+
+    const submitted = await api<{
+      reconciled: boolean
+      remainingUnreconciled: number
+      projectStatus: string
+      cost: { status: string; actualMinor: number; remoteJobId: string | null }
+    }>(base, `.openmontage.project.cost.reconcile?id=${submittedId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        clientRequestId: 'rec-submitted-1',
+        expectedRevision: 1,
+        operationId: 'op-submitted',
+        actualMinor: 55,
+      }),
+    })
+    expect(submitted.status).toBe(200)
+    expect(submitted.data).toMatchObject({
+      reconciled: true,
+      remainingUnreconciled: 0,
+      projectStatus: 'paused',
+      cost: { status: 'reconciled', actualMinor: 55, remoteJobId: 'remote-job-submitted' },
+    })
+  }, 30_000)
+
   it('lists real manifests with preflight diagnostics and blocks run until required capabilities refresh', async () => {
     const dataRoot = join(tmpdir(), `paipiange-om-api-preflight-${randomUUID()}`)
     roots.push(dataRoot)

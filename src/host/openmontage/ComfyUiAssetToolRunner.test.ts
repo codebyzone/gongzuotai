@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
 import { createServer, type Server, type ServerResponse } from 'node:http'
@@ -375,6 +376,9 @@ describe('ComfyUiAssetToolRunner', () => {
     expect(result).toMatchObject({
       outputPath: 'assets/scene_1.png',
       format: 'png',
+      mimeType: 'image/png',
+      sha256: createHash('sha256').update(PNG_BYTES).digest('hex'),
+      sizeBytes: PNG_BYTES.length,
       resolution: '180x320',
       costUsd: 0,
       networkUsed: false,
@@ -399,6 +403,7 @@ describe('ComfyUiAssetToolRunner', () => {
       isLocal: true,
       networkUsed: false,
       costStatus: 'local-zero',
+      licenseStatus: 'not_declared',
       cancelSupported: false,
     })
     expect(readFileSync(join(projectRoot, 'assets', 'scene_1.png'))).toEqual(PNG_BYTES)
@@ -577,6 +582,9 @@ describe('ComfyUiAssetToolRunner', () => {
     const result = await runner.execute(requestFor(comfyUiProviderId(backend.id, workflow.id), projectRoot, 'video_selector'))
 
     expect(result.format).toBe('mp4')
+    expect(result.mimeType).toBe('video/mp4')
+    expect(result.sha256).toBe(createHash('sha256').update(video).digest('hex'))
+    expect(result.sizeBytes).toBe(video.length)
     expect(result.resolution).toBe('64x48')
     expect(result.durationSeconds).toBeGreaterThan(0.35)
     expect(result.metadata).toMatchObject({ outputKind: 'video', outputSource: 'mp4', outputMappedTo: 'mp4' })

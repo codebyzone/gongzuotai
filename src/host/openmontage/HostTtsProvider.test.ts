@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,8 +12,8 @@ import { parseWavDurationMs } from '../storybook/StorybookNarrationService'
 import type { AssetToolRequest, AssetToolResult, AssetToolRunner } from './AssetTools'
 import {
   HOST_TTS_CONSENT_NOTE,
+  HOST_TTS_LOCAL_ZERO_COST_NOTE,
   HOST_TTS_RUNTIME,
-  HOST_TTS_UNKNOWN_COST_NOTE,
   HostTtsAssetToolRunner,
   HostTtsCapabilityProbe,
   HostTtsNarrationMeasurer,
@@ -354,7 +355,7 @@ describe('HostTtsCapabilityProbe', () => {
 })
 
 describe('HostTtsAssetToolRunner', () => {
-  it('synthesizes local custom HTTP TTS into WAV with host secret, unified voice/language/rate and unknown cost metadata', async () => {
+  it('synthesizes local custom HTTP TTS into WAV with host secret, unified voice/language/rate and local-zero cost metadata', async () => {
     let postBody: Record<string, unknown> | null = null
     let authHeader: string | undefined
     const server = await simpleVoiceServer({
@@ -401,8 +402,10 @@ describe('HostTtsAssetToolRunner', () => {
       sourceFormat: 'wav',
       outputFormat: 'wav',
       convertedToWav: false,
-      costStatus: 'unknown',
-      costNote: HOST_TTS_UNKNOWN_COST_NOTE,
+      costStatus: 'local-zero',
+      costNote: HOST_TTS_LOCAL_ZERO_COST_NOTE,
+      licenseStatus: 'declared',
+      networkUsed: false,
     })
     expect(result.metadata?.requiresConsent).toBeUndefined()
     expect(JSON.stringify(result)).not.toContain('host-secret-tts-key')
@@ -410,6 +413,12 @@ describe('HostTtsAssetToolRunner', () => {
     const bytes = readFileSync(join(projectRoot, 'assets/narration/narration-1.wav'))
     expect(bytes.subarray(0, 4).toString('ascii')).toBe('RIFF')
     expect(parseWavDurationMs(bytes)).toBe(1200)
+    expect(result).toMatchObject({
+      format: 'wav',
+      mimeType: 'audio/wav',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sizeBytes: bytes.length,
+    })
   })
 
   it('delegates windows-sapi requests to the local SAPI runner', async () => {
@@ -551,7 +560,8 @@ describe('HostTtsAssetToolRunner', () => {
       sourceFormat: 'mp3',
       outputFormat: 'wav',
       convertedToWav: true,
-      costStatus: 'unknown',
+      costStatus: 'local-zero',
+      costNote: HOST_TTS_LOCAL_ZERO_COST_NOTE,
     })
     expect(result.durationSeconds).toBeGreaterThan(0.6)
     expect(result.durationSeconds).toBeLessThan(1.6)
@@ -608,7 +618,7 @@ describe('HostTtsAssetToolRunner', () => {
     expect(result.metadata).toMatchObject({
       sourceFormat: 'mp3',
       convertedToWav: true,
-      costStatus: 'unknown',
+      costStatus: 'local-zero',
       rate: 1.14,
     })
   })
@@ -624,6 +634,47 @@ describe('HostTtsAssetToolRunner', () => {
     }))).rejects.toMatchObject({
       code: 'ASSET_TOOL_FAILED',
       retryable: true,
+    })
+  })
+
+  it('maps 401/403 TTS auth failures to nonretryable authRevoked without switching providers', async () => {
+    const server = await simpleVoiceServer({ status: 401 })
+    const runner = new HostTtsAssetToolRunner(settingsWith(
+      ttsBackend('backend-auth', server.baseUrl, { voices: ['paipian'], apiKey: 'secret-auth-key' }),
+    ))
+    await expect(runner.execute(assetRequest({
+      provider: hostTtsProviderId('backend-auth'),
+      inputs: { text: '认证失败文本', language: 'zh-CN', pace: 'conversational', voice_id: 'paipian' },
+    }))).rejects.toMatchObject({
+      code: 'ASSET_TOOL_FAILED',
+      retryable: false,
+      authRevoked: true,
+      billingUncertain: false,
+      message: expect.stringContaining('禁止自动重试或切换供应商'),
+    })
+    expect(server.requests.filter((item) => item.method === 'POST')).toHaveLength(1)
+  })
+
+  it('marks remote TTS network interruption as billingUncertain and nonretryable', async () => {
+    const backend = ttsBackend('backend-remote-down', 'https://tts.example.invalid', {
+      voicesUrl: undefined,
+      voices: ['paipian'],
+    })
+    const runner = new HostTtsAssetToolRunner(settingsWith(backend))
+    await expect(runner.execute(assetRequest({
+      provider: hostTtsProviderId('backend-remote-down'),
+      inputs: {
+        text: '远端网络中断',
+        language: 'zh-CN',
+        pace: 'conversational',
+        voice_id: 'paipian',
+        remote_tts_consent: true,
+      },
+    }))).rejects.toMatchObject({
+      code: 'ASSET_TOOL_FAILED',
+      retryable: false,
+      billingUncertain: true,
+      message: expect.stringContaining('禁止自动重试'),
     })
   })
 })

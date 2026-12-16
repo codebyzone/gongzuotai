@@ -24,6 +24,18 @@ import { ScriptError, type ScriptService } from './Script'
 import { ScenePlanError, type ScenePlanService } from './ScenePlan'
 import { normalizeScriptTtsLanguage } from './ScriptTts'
 import { parseWavDurationMs } from '../storybook/StorybookNarrationService'
+import { probeMp4 } from '../muse/MuseMediaService'
+import {
+  ProviderContractViolation,
+  buildProviderOperationId,
+  normalizeMimeType,
+  providerInputHash,
+  providerOutputMime,
+  resolveProviderCost,
+  resolveProviderErrorContract,
+  validateProviderOutputContract,
+  type ProviderCostStatus,
+} from './ProviderContract'
 import type {
   SettleVideoCostInput,
   VideoApprovalRecord,
@@ -296,6 +308,10 @@ interface CompletedTask {
   sha256: string
   sizeBytes: number
   format: AssetFormat
+  mimeType: string
+  licenseStatus: 'declared' | 'not_declared'
+  costStatus: ProviderCostStatus
+  remoteJobId?: string | null
   durationSeconds?: number
   resolution?: string
   seed?: number
@@ -317,6 +333,9 @@ interface TaskFailure {
   code: string
   message: string
   retryable: boolean
+  billingUncertain?: boolean
+  remoteJobId?: string | null
+  authRevoked?: boolean
 }
 
 interface CostLedgerEntry {
@@ -326,6 +345,8 @@ interface CostLedgerEntry {
   currency: string
   costUsd: number
   actualMinor: number
+  costStatus?: ProviderCostStatus
+  remoteJobId?: string | null
 }
 
 interface SampleInfo extends JsonObject {
@@ -364,6 +385,10 @@ interface AssetCacheEntry extends JsonObject {
   sha256: string
   sizeBytes: number
   format: AssetFormat
+  mimeType?: string
+  licenseStatus?: 'declared' | 'not_declared'
+  costStatus?: ProviderCostStatus
+  remoteJobId?: string | null
   provider: string
   license: string
   generationSummary: string
@@ -409,6 +434,7 @@ export class AssetService {
   async generate(projectId: string): Promise<AssetGenerateResult> {
     const project = this.requireProject(projectId)
     if (project.archivedAt) throw new AssetError('ASSET_BLOCKED', '视频项目已归档，不能生成素材')
+    this.assertNoUnreconciledProjectCosts(projectId)
     if (['running', 'cancelling', 'succeeded'].includes(project.status)) {
       throw new AssetError('ASSET_BLOCKED', `项目状态 ${project.status} 不能生成新素材清单`)
     }
@@ -575,6 +601,17 @@ export class AssetService {
     }
   }
 
+  private assertNoUnreconciledProjectCosts(projectId: string): void {
+    try {
+      assertNoUnreconciledCosts(this.repo.listCosts(projectId))
+    } catch (cause) {
+      if (cause instanceof CostProtectionError) {
+        throw new AssetError('ASSET_COST_RECONCILIATION_REQUIRED', cause.message, false, cause.details)
+      }
+      throw cause
+    }
+  }
+
   private assertCostGuards(ctx: AssetContextData, tasks: PlannedTask[]): void {
     const costs = this.repo.listCosts(ctx.project.id)
     try {
@@ -697,20 +734,44 @@ export class AssetService {
       try {
         result = await runner.execute(request)
       } catch (cause) {
-        this.safeSettleCost(operationId, { status: 'failed', actualMinor: 0 })
+        const contract = resolveProviderErrorContract(cause)
+        const uncertain = contract.billingUncertain || contract.remoteJobId !== null
+        if (uncertain) {
+          this.safeSettleCost(operationId, {
+            status: 'unknown',
+            ...(contract.remoteJobId ? { remoteJobId: contract.remoteJobId } : {}),
+          })
+        } else {
+          this.safeSettleCost(operationId, { status: 'failed', actualMinor: 0 })
+        }
         failures.push(this.failureFromToolError(task, cause))
         continue
       }
       try {
         const verified = await this.verifyAndBuildCompleted(task, result, projectDir, runner.id)
         const built: CompletedTask = { ...verified, operationId }
-        const actualMinor = Math.round(built.costUsd * 100)
-        this.safeSettleCost(operationId, { status: 'succeeded', actualMinor })
+        const actualMinor = built.costStatus === 'unknown' ? 0 : Math.round(built.costUsd * 100)
+        if (built.costStatus === 'unknown') {
+          this.safeSettleCost(operationId, {
+            status: 'unknown',
+            ...(built.remoteJobId ? { remoteJobId: built.remoteJobId } : {}),
+          })
+        } else {
+          this.safeSettleCost(operationId, {
+            status: 'succeeded',
+            actualMinor,
+            ...(built.remoteJobId ? { remoteJobId: built.remoteJobId } : {}),
+          })
+        }
         const cacheEntryNext: AssetCacheEntry = {
           path: built.task.outputPath,
           sha256: built.sha256,
           sizeBytes: built.sizeBytes,
           format: built.format,
+          mimeType: built.mimeType,
+          licenseStatus: built.licenseStatus,
+          costStatus: built.costStatus,
+          ...(built.remoteJobId ? { remoteJobId: built.remoteJobId } : {}),
           provider: built.provider,
           license: built.license,
           generationSummary: built.generationSummary,
@@ -734,10 +795,25 @@ export class AssetService {
           currency: ctx.budget.currency,
           costUsd: roundUsd(built.costUsd),
           actualMinor,
+          costStatus: built.costStatus,
+          ...(built.remoteJobId ? { remoteJobId: built.remoteJobId } : {}),
         })
       } catch (cause) {
-        this.safeSettleCost(operationId, { status: 'failed', actualMinor: 0 })
-        failures.push(this.failureFromVerification(task, cause))
+        const normalized = resolveProviderCost(result)
+        const errorContract = resolveProviderErrorContract(cause)
+        const remoteJobId = normalized.remoteJobId ?? errorContract.remoteJobId
+        const uncertain = normalized.costStatus === 'unknown' || remoteJobId !== null || errorContract.billingUncertain
+        if (uncertain) {
+          this.safeSettleCost(operationId, {
+            status: 'unknown',
+            ...(remoteJobId ? { remoteJobId } : {}),
+          })
+        } else if (normalized.costStatus === 'known' && normalized.actualMinor !== null) {
+          this.safeSettleCost(operationId, { status: 'failed', actualMinor: normalized.actualMinor })
+        } else {
+          this.safeSettleCost(operationId, { status: 'failed', actualMinor: 0 })
+        }
+        failures.push(this.failureFromVerification(task, cause, uncertain ? 'unknown' : normalized.costStatus === 'known' ? 'known' : 'local'))
       }
     }
     return { completed, failures, costLedger }
@@ -750,6 +826,7 @@ export class AssetService {
   ): Promise<AssetSceneRegenerateResult> {
     const project = this.requireProject(projectId)
     if (project.archivedAt) throw new AssetError('ASSET_BLOCKED', '视频项目已归档，不能重新生成镜头素材')
+    this.assertNoUnreconciledProjectCosts(projectId)
     if (['running', 'cancelling', 'succeeded'].includes(project.status)) {
       throw new AssetError('ASSET_BLOCKED', `项目状态 ${project.status} 不能重新生成镜头素材`)
     }
@@ -963,6 +1040,7 @@ export class AssetService {
         path: task.outputPath,
         sha256: item.sha256,
         sizeBytes: item.sizeBytes,
+        mimeType: item.mimeType,
       }
       assetDetails[task.assetId] = this.buildAssetDetail(item)
     }
@@ -1204,6 +1282,7 @@ export class AssetService {
   async resolveApprovalContext(projectId: string, stageKey: string): Promise<AssetApprovalContext> {
     if (stageKey !== STAGE_KEY) throw new AssetError('ASSET_APPROVAL_INVALID', '当前阶段不是素材清单审批阶段')
     const project = this.requireProject(projectId)
+    this.assertNoUnreconciledProjectCosts(projectId)
     await this.assertAssetStage(project)
     const latest = this.findAssetArtifact(projectId)
     if (!latest) throw new AssetError('ASSET_ARTIFACT_NOT_FOUND', '尚未生成可审批的素材清单')
@@ -2015,40 +2094,76 @@ export class AssetService {
   }
 
   private failureFromToolError(task: PlannedTask, cause: unknown): TaskFailure {
+    const contract = resolveProviderErrorContract(cause)
+    const uncertain = contract.billingUncertain || contract.remoteJobId !== null
+    const message = redactBridgeText(cause instanceof Error ? cause.message : String(cause))
+    const flags: Pick<TaskFailure, 'billingUncertain' | 'remoteJobId' | 'authRevoked'> = {
+      ...(uncertain ? { billingUncertain: true } : {}),
+      ...(contract.remoteJobId ? { remoteJobId: contract.remoteJobId } : {}),
+      ...(contract.authRevoked ? { authRevoked: true } : {}),
+    }
+    if (uncertain) {
+      return {
+        assetId: task.assetId,
+        toolName: task.toolName,
+        code: 'ASSET_COST_RECONCILIATION_REQUIRED',
+        message: `${message}（远端任务费用状态未知，需人工对账，禁止自动重试）`,
+        retryable: false,
+        ...flags,
+      }
+    }
     if (cause instanceof AssetToolError) {
       return {
         assetId: task.assetId,
         toolName: task.toolName,
         code: cause.code,
-        message: redactBridgeText(cause.message),
-        retryable: cause.retryable,
+        message: contract.authRevoked
+          ? `${message}（凭据被拒绝或已撤销，禁止自动重试或切换供应商，请更新配置）`
+          : message,
+        retryable: cause.retryable && !contract.authRevoked,
+        ...flags,
       }
     }
     return {
       assetId: task.assetId,
       toolName: task.toolName,
       code: 'ASSET_TOOL_FAILED',
-      message: redactBridgeText(cause instanceof Error ? cause.message : String(cause)),
-      retryable: true,
+      message: contract.authRevoked
+        ? `${message}（凭据被拒绝或已撤销，禁止自动重试或切换供应商，请更新配置）`
+        : message,
+      retryable: !contract.authRevoked && !contract.billingUncertain,
+      ...flags,
     }
   }
 
-  private failureFromVerification(task: PlannedTask, cause: unknown): TaskFailure {
+  private failureFromVerification(
+    task: PlannedTask,
+    cause: unknown,
+    billingSettlement: 'unknown' | 'known' | 'local' = 'local',
+  ): TaskFailure {
+    const suffix = billingSettlement === 'unknown'
+      ? '（远端任务费用状态未知，需人工对账，禁止自动重试）'
+      : billingSettlement === 'known'
+        ? '（远端已产生确认费用，禁止自动重试）'
+        : ''
+    const flags = billingSettlement === 'unknown' ? { billingUncertain: true } : {}
     if (cause instanceof AssetError) {
       return {
         assetId: task.assetId,
         toolName: task.toolName,
         code: cause.code,
-        message: redactBridgeText(cause.message),
-        retryable: cause.retryable,
+        message: `${redactBridgeText(cause.message)}${suffix}`,
+        retryable: billingSettlement === 'local' ? cause.retryable : false,
+        ...flags,
       }
     }
     return {
       assetId: task.assetId,
       toolName: task.toolName,
       code: 'ASSET_TOOL_FAILED',
-      message: redactBridgeText(cause instanceof Error ? cause.message : String(cause)),
-      retryable: true,
+      message: `${redactBridgeText(cause instanceof Error ? cause.message : String(cause))}${suffix}`,
+      retryable: billingSettlement === 'local',
+      ...flags,
     }
   }
 
@@ -2104,38 +2219,71 @@ export class AssetService {
       const dims = parsePngDimensions(raw)
       if (!dims) throw new AssetError('ASSET_TOOL_FAILED', `图片素材 ${task.outputPath} 尺寸无效`)
       resolution = `${dims.width}x${dims.height}`
-    } else if (task.format === 'mp4' || task.format === 'mp3') {
+    } else if (task.format === 'mp4') {
+      const probe = probeMp4(raw)
+      if (!probe.width || !probe.height) {
+        throw new AssetError('ASSET_TOOL_FAILED', `视频素材 ${task.outputPath} 尺寸无效`)
+      }
+      if (!probe.durationSec || !Number.isFinite(probe.durationSec) || probe.durationSec <= 0) {
+        throw new AssetError('ASSET_TOOL_FAILED', `视频素材 ${task.outputPath} 时长无效`)
+      }
+      resolution = `${probe.width}x${probe.height}`
+      durationSeconds = round3(probe.durationSec)
+    } else if (task.format === 'mp3') {
       if (typeof result.durationSeconds === 'number' && Number.isFinite(result.durationSeconds) && result.durationSeconds >= 0) {
         durationSeconds = round3(result.durationSeconds)
       }
-      if (typeof result.resolution === 'string' && result.resolution.trim()) resolution = result.resolution.trim()
     }
-    const costRaw = Number(result.costUsd)
-    const costUsd = Number.isFinite(costRaw) && costRaw >= 0 ? roundUsd(costRaw) : 0
     const provider = typeof result.provider === 'string' && result.provider.trim() ? result.provider.trim() : task.provider
-    const license = typeof result.license === 'string' && result.license.trim()
-      ? result.license.trim()
-      : `Output generated locally by ${runnerId} for ${task.toolName}; license not declared by runner`
+    const fallbackLicense = `Output generated locally by ${runnerId} for ${task.toolName}; license not declared by runner`
+    let outputContract: ReturnType<typeof validateProviderOutputContract>
+    try {
+      outputContract = validateProviderOutputContract({
+        format: task.format,
+        actualSha256: sha256,
+        actualSizeBytes: sizeBytes,
+        ...(resolution ? { actualResolution: resolution } : {}),
+        ...(durationSeconds !== undefined ? { actualDurationSeconds: durationSeconds } : {}),
+        result,
+        fallbackLicense,
+      })
+    } catch (cause) {
+      if (cause instanceof ProviderContractViolation) {
+        throw new AssetError('ASSET_TOOL_FAILED', `素材输出契约校验失败：${cause.message}`, false, {
+          reason: `provider_contract_${cause.reason}`,
+          assetId: task.assetId,
+          provider,
+        })
+      }
+      throw cause
+    }
+    const normalizedCost = resolveProviderCost(result)
+    const costUsd = normalizedCost.costStatus === 'unknown' ? 0 : roundUsd(normalizedCost.costUsd)
     const generationSummary = typeof result.generationSummary === 'string' && result.generationSummary.trim()
       ? result.generationSummary.trim()
       : `${task.toolName} generated via ${runnerId}`
     const model = typeof result.model === 'string' && result.model.trim() ? result.model.trim() : undefined
     const seed = typeof result.seed === 'number' && Number.isInteger(result.seed) ? result.seed : undefined
     const runnerMetadata = isPlainObject(result.metadata) ? deepClone(result.metadata) : undefined
+    const networkUsed = result.networkUsed === true || normalizedCost.networkUsed
     return {
       task,
       sha256,
       sizeBytes,
       format: task.format,
+      mimeType: outputContract.mimeType,
+      licenseStatus: outputContract.licenseStatus,
+      costStatus: normalizedCost.costStatus,
+      ...(normalizedCost.remoteJobId ? { remoteJobId: normalizedCost.remoteJobId } : {}),
       ...(durationSeconds !== undefined ? { durationSeconds } : {}),
       ...(resolution ? { resolution } : {}),
       ...(seed !== undefined ? { seed } : {}),
       ...(model ? { model } : {}),
       provider,
-      license,
+      license: outputContract.license,
       generationSummary,
       ...(runnerMetadata ? { runnerMetadata } : {}),
-      ...(result.networkUsed === true ? { networkUsed: true } : {}),
+      ...(networkUsed ? { networkUsed: true } : {}),
       costUsd,
       cached: false,
       cacheKey: task.cacheKey,
@@ -2201,6 +2349,11 @@ export class AssetService {
     if (typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(entry.sha256)) return false
     if (!Number.isInteger(entry.sizeBytes) || entry.sizeBytes < 0) return false
     if (entry.format !== task.format) return false
+    const expectedMime = providerOutputMime(task.format)
+    if (expectedMime && entry.mimeType !== undefined
+      && (typeof entry.mimeType !== 'string' || normalizeMimeType(entry.mimeType) !== expectedMime)) return false
+    if (entry.licenseStatus !== undefined && entry.licenseStatus !== 'declared' && entry.licenseStatus !== 'not_declared') return false
+    if (entry.costStatus !== undefined && entry.costStatus !== 'known' && entry.costStatus !== 'local-zero' && entry.costStatus !== 'unknown') return false
     if (typeof entry.provider !== 'string' || !entry.provider.trim()) return false
     if (typeof entry.license !== 'string' || !entry.license.trim()) return false
     if (typeof entry.generationSummary !== 'string' || !entry.generationSummary.trim()) return false
@@ -2224,6 +2377,11 @@ export class AssetService {
       const dims = parsePngDimensions(raw)
       if (!dims) return false
       if (entry.resolution && entry.resolution !== `${dims.width}x${dims.height}`) return false
+    } else if (task.format === 'mp4') {
+      const probe = probeMp4(raw)
+      if (!probe.width || !probe.height || !probe.durationSec || !Number.isFinite(probe.durationSec) || probe.durationSec <= 0) return false
+      if (entry.resolution && entry.resolution !== `${probe.width}x${probe.height}`) return false
+      if (typeof entry.durationSeconds === 'number' && Math.abs(entry.durationSeconds - probe.durationSec) > 0.1) return false
     }
     return true
   }
@@ -2233,7 +2391,14 @@ export class AssetService {
     stageRevision: number,
     task: PlannedTask,
   ): { ok: true; operationId: string } | { ok: false; existing: { status: string } } {
-    const base = buildAssetOperationId(projectId, stageRevision, task)
+    const base = buildProviderOperationId({
+      projectId,
+      stageKey: STAGE_KEY,
+      stageRevision,
+      assetId: task.assetId,
+      provider: task.provider || task.toolName,
+      inputHash: task.cacheKey,
+    })
     const existing = this.repo.getCostByOperationId(base)
     if (!existing) return { ok: true, operationId: base }
     if (!canRetryAssetCost(existing)) return { ok: false, existing }
@@ -2249,11 +2414,33 @@ export class AssetService {
   }
 
   private completedFromCache(task: PlannedTask, entry: AssetCacheEntry): CompletedTask {
+    const metadata = isPlainObject(entry.metadata) ? entry.metadata : undefined
+    const declaredCost = metadata && (metadata.costStatus === 'unknown' || metadata.costStatus === 'local-zero' || metadata.costStatus === 'known')
+      ? metadata.costStatus as ProviderCostStatus
+      : undefined
+    const costStatus: ProviderCostStatus = entry.costStatus === 'known' || entry.costStatus === 'local-zero' || entry.costStatus === 'unknown'
+      ? entry.costStatus
+      : declaredCost ?? (entry.costUsd > 0 ? 'known' : entry.networkUsed === true ? 'unknown' : 'local-zero')
+    const remoteJobId = typeof entry.remoteJobId === 'string' && entry.remoteJobId.trim()
+      ? entry.remoteJobId.trim()
+      : metadata && typeof metadata.remoteJobId === 'string' && metadata.remoteJobId.trim()
+        ? metadata.remoteJobId.trim()
+        : metadata && typeof metadata.remoteTaskId === 'string' && metadata.remoteTaskId.trim()
+          ? metadata.remoteTaskId.trim()
+          : undefined
     return {
       task,
       sha256: entry.sha256.toLowerCase(),
       sizeBytes: entry.sizeBytes,
       format: task.format,
+      mimeType: typeof entry.mimeType === 'string' && entry.mimeType.trim()
+        ? entry.mimeType.trim()
+        : (providerOutputMime(task.format) ?? 'application/octet-stream'),
+      licenseStatus: entry.licenseStatus === 'declared' || entry.licenseStatus === 'not_declared'
+        ? entry.licenseStatus
+        : 'not_declared',
+      costStatus,
+      ...(remoteJobId ? { remoteJobId } : {}),
       ...(typeof entry.durationSeconds === 'number' ? { durationSeconds: round3(entry.durationSeconds) } : {}),
       ...(typeof entry.resolution === 'string' && entry.resolution ? { resolution: entry.resolution } : {}),
       ...(typeof entry.seed === 'number' && Number.isInteger(entry.seed) ? { seed: entry.seed } : {}),
@@ -2261,9 +2448,9 @@ export class AssetService {
       provider: entry.provider,
       license: entry.license,
       generationSummary: entry.generationSummary,
-      ...(isPlainObject(entry.metadata) ? { runnerMetadata: deepClone(entry.metadata) } : {}),
-      ...(entry.networkUsed === true ? { networkUsed: true } : {}),
-      costUsd: roundUsd(entry.costUsd),
+      ...(metadata ? { runnerMetadata: deepClone(metadata) } : {}),
+      ...(entry.networkUsed === true || costStatus === 'unknown' ? { networkUsed: true } : {}),
+      costUsd: costStatus === 'unknown' ? 0 : roundUsd(entry.costUsd),
       cached: true,
       cacheKey: task.cacheKey,
       ...(typeof entry.operationId === 'string' && entry.operationId.trim() ? { operationId: entry.operationId } : {}),
@@ -2384,6 +2571,15 @@ export class AssetService {
       ...(task.sectionId ? { sourceSectionId: task.sectionId } : {}),
       promptTriplet: task.promptTriplet,
       costUsd: roundUsd(item.costUsd),
+      costStatus: item.costStatus,
+      ...(item.remoteJobId ? { remoteJobId: item.remoteJobId } : {}),
+      mimeType: item.mimeType,
+      sha256: item.sha256,
+      sizeBytes: item.sizeBytes,
+      license: item.license,
+      licenseStatus: item.licenseStatus,
+      ...(item.resolution ? { resolution: item.resolution } : {}),
+      ...(item.durationSeconds !== undefined ? { durationSeconds: item.durationSeconds } : {}),
       ...(item.networkUsed ? { networkUsed: true } : {}),
       ...(item.runnerMetadata ? { runnerMetadata: deepClone(item.runnerMetadata) } : {}),
       ...(task.expectedSpeechSeconds !== undefined ? { expectedSpeechSeconds: task.expectedSpeechSeconds } : {}),
@@ -2436,9 +2632,9 @@ export class AssetService {
     const unknownCostAssetIds: string[] = []
     let networkUsed = false
     for (const item of completed) {
-      if (item.networkUsed === true) networkUsed = true
+      if (item.networkUsed === true || item.costStatus === 'unknown') networkUsed = true
       const metadata = isPlainObject(item.runnerMetadata) ? item.runnerMetadata : null
-      if (metadata && metadata.costStatus === 'unknown') unknownCostAssetIds.push(item.task.assetId)
+      if (item.costStatus === 'unknown' || (metadata && metadata.costStatus === 'unknown')) unknownCostAssetIds.push(item.task.assetId)
     }
     return { networkUsed, unknownCostAssetIds }
   }
@@ -2469,6 +2665,7 @@ export class AssetService {
         path: task.outputPath,
         sha256: item.sha256,
         sizeBytes: item.sizeBytes,
+        mimeType: item.mimeType,
       }
       assetDetails[task.assetId] = this.buildAssetDetail(item)
     }
@@ -2651,6 +2848,11 @@ export class AssetService {
         || !Number.isInteger(hashEntry.sizeBytes) || (hashEntry.sizeBytes as number) < 0) {
         qualityFail('asset_hash_entry_invalid', `素材 ${id} 缺少有效的哈希记录`, { assetId: id })
       }
+      const expectedMime = providerOutputMime(format)
+      if (expectedMime && hashEntry.mimeType !== undefined
+        && (typeof hashEntry.mimeType !== 'string' || normalizeMimeType(hashEntry.mimeType) !== expectedMime)) {
+        qualityFail('asset_mime_mismatch', `素材 ${id} 的 MIME 类型与输出格式不一致`, { assetId: id, format })
+      }
       if (options.verifyFiles) {
         const raw = this.readSafeAssetFile(
           projectDir.projectRoot,
@@ -2671,6 +2873,27 @@ export class AssetService {
           if (!dims || (typeof asset.resolution === 'string' && asset.resolution !== `${dims.width}x${dims.height}`)) {
             throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 图片尺寸与清单不一致`, false, {
               reason: 'asset_resolution_mismatch',
+              assetId: id,
+            })
+          }
+        }
+        if (format === 'mp4') {
+          const probe = probeMp4(raw)
+          if (!probe.width || !probe.height || !probe.durationSec || !Number.isFinite(probe.durationSec) || probe.durationSec <= 0) {
+            throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 视频元数据无效`, false, {
+              reason: 'asset_video_metadata_invalid',
+              assetId: id,
+            })
+          }
+          if (typeof asset.resolution === 'string' && asset.resolution !== `${probe.width}x${probe.height}`) {
+            throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 视频尺寸与清单不一致`, false, {
+              reason: 'asset_resolution_mismatch',
+              assetId: id,
+            })
+          }
+          if (typeof asset.duration_seconds === 'number' && Math.abs(asset.duration_seconds - probe.durationSec) > 0.15) {
+            throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 视频时长与清单不一致`, false, {
+              reason: 'asset_duration_mismatch',
               assetId: id,
             })
           }
@@ -2867,6 +3090,18 @@ export class AssetService {
           throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 图片尺寸与清单不一致`)
         }
       }
+      if (format === 'mp4') {
+        const probe = probeMp4(raw)
+        if (!probe.width || !probe.height || !probe.durationSec || !Number.isFinite(probe.durationSec) || probe.durationSec <= 0) {
+          throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 视频元数据无效`)
+        }
+        if (typeof asset.resolution === 'string' && asset.resolution !== `${probe.width}x${probe.height}`) {
+          throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 视频尺寸与清单不一致`)
+        }
+        if (typeof asset.duration_seconds === 'number' && Math.abs(asset.duration_seconds - probe.durationSec) > 0.15) {
+          throw new AssetError('ASSET_ARTIFACT_INVALID', `素材 ${id} 视频时长与清单不一致`)
+        }
+      }
       if (format === 'wav') {
         const durationSeconds = round3(parseWavDurationMs(raw) / 1000)
         if (!Number.isFinite(durationSeconds) || durationSeconds <= 0
@@ -2935,7 +3170,7 @@ export class AssetService {
             cachedHits: completed.filter((item) => item.cached).length,
             errorCode: 'ASSET_GENERATION_FAILED',
             networkUsed: completed.some((item) => item.networkUsed === true),
-            paidCalls: completed.some((item) => item.costUsd > 0 || (isPlainObject(item.runnerMetadata) && item.runnerMetadata.costStatus === 'unknown')),
+            paidCalls: completed.some((item) => item.costUsd > 0 || item.costStatus === 'unknown' || (isPlainObject(item.runnerMetadata) && item.runnerMetadata.costStatus === 'unknown')),
           },
         })
       })
@@ -3459,7 +3694,7 @@ function computeTaskCacheKey(input: {
   namespace?: string | null
   targetResolution?: { width: number; height: number } | null
 }): string {
-  return sha256Hex(canonicalJson({
+  return providerInputHash({
     toolName: input.toolName,
     provider: input.provider,
     assetType: input.assetType,
@@ -3471,7 +3706,7 @@ function computeTaskCacheKey(input: {
     expectedSpeechSeconds: input.expectedSpeechSeconds,
     ...(input.namespace ? { namespace: input.namespace } : {}),
     ...(input.targetResolution ? { targetResolution: input.targetResolution } : {}),
-  }))
+  })
 }
 
 function parseBudget(settings: JsonObject): BudgetInfo {
@@ -3516,11 +3751,6 @@ function resolutionForAspect(aspect: string): { width: number; height: number } 
 function asciiLabel(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9._ -]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').trim()
   return (cleaned || 'Node').slice(0, 32)
-}
-
-function buildAssetOperationId(projectId: string, stageRevision: number, task: PlannedTask): string {
-  const provider = task.provider || task.toolName
-  return `asset:${safeSegment(projectId)}:${STAGE_KEY}:r${stageRevision}:${safeSegment(task.assetId)}:${safeSegment(provider)}:${task.cacheKey}`
 }
 
 function canRetryAssetCost(record: { status: string; actualMinor?: number | null }): boolean {
