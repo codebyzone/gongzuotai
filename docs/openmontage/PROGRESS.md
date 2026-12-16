@@ -2045,3 +2045,50 @@
   - 下一可执行任务：T48（cinematic / hybrid / documentary-montage）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T47；未 push）
+
+---
+
+## T48 — cinematic / hybrid / documentary-montage（2026-12-17）
+
+- 状态：已通过
+- 目标：分开启用电影短片、混合素材、纪录片；管理真实素材、故事结构、视频 provider、镜头连续性与音乐许可；每个开放模板有真实短样片、预算和许可记录；无可用工具时仅展示禁用理由。
+- 修改文件：
+  - 新增 `src/shared/openmontage/mediaPipeline.ts`：三种流水线、真实 manifest 信息、素材/镜头/连续性/音乐许可/预算/provider 状态、模板可用性、导入详情与渲染状态共享类型；远端工具前缀包含 `music_gen`。
+  - 修改 `src/shared/openmontage/import.ts`：导入来源类型新增 `media_pipeline`。
+  - 新增 `src/host/openmontage/MediaPipelineImport.ts`：解析真实上游 manifest 的 `required_tools`/`optional_tools`/`tools_available`/`sub_stages`，生成模板禁用理由；校验素材角色与 ffprobe、真实许可、音乐方案、镜头/hero/连续性、provider、playbook、比例、fps、预算与脱敏；来源键 `media-pipeline:<pipeline>:<hash12>`；镜头引用兼容 `assetId` 与 `mat-xx` 并规范为 `mat-xx`。
+  - 新增 `src/host/openmontage/MediaPipelineRenderer.ts`：本机 FFmpeg/FFprobe 真实素材逐镜头裁剪/拼接/转场/ASS 字幕/音乐混音或显式静音，输出 `sample.mp4`、`story.json`、`licenses.json`、`budget.json`、`media-pipeline.sources.json` 等；支持媒体 Range/HEAD/416/下载。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v34 重建导入快照/链接表 CHECK 允许 `media_pipeline` 并保留既有数据；新增不可变 `video_project_media_pipelines`（索引与触发器）和可变 `video_project_media_pipeline_renders`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：素材短片导入不可变保存/读取、渲染 upsert/读取（`output_json` 同步、失败清空）、级联删除与重复/哈希校验。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增 `.openmontage.media.templates`、`.media.import`、`.media.render`、`.media.render.media` 路由；幂等/冲突/未批准门禁、错误码映射、事件与默认渲染器接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增素材短片模板/导入/详情/渲染/媒体 URL 客户端封装与类型导出。
+  - 新增 `src/client/app/videoStudio/MediaPipelineLauncher.tsx`、`MediaPipelineReviewPanel.tsx`、`mediaPipeline.css`；修改 `VideoStudioPage.tsx`：素材短片导入弹窗（三模板、素材与许可、故事镜头/连续性/Hero、音乐方案、禁用理由）、审核面板（manifest/provider/素材/镜头/连续性/许可/预算/人工确认/渲染/成片/下载）与 `.pa-root` 容器查询/窄屏/减少动画样式。
+  - 新增 `src/host/openmontage/MediaPipelineImport.test.ts`、`src/host/storage/videoProjectMediaPipelineRepository.test.ts`、`src/client/app/videoStudio/mediaPipelineReviewUi.test.tsx`、`src/host/openmontage/MediaPipeline.e2e.test.ts`。
+  - 修改 `src/host/storage/videoProjectAnimationRepository.test.ts`、`videoProjectGithubRepository.test.ts`、`videoProjectReferenceRepository.test.ts`、`videoProjectScreenDemoRepository.test.ts`：schema version 断言更新至 34。
+  - 新增 `docs/openmontage/evidence/T48/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T48 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/openmontage/MediaPipelineImport.test.ts src/host/openmontage/MediaPipeline.e2e.test.ts src/host/storage/videoProjectMediaPipelineRepository.test.ts src/client/app/videoStudio/mediaPipelineReviewUi.test.tsx src/host/storage/videoProjectAnimationRepository.test.ts src/host/storage/videoProjectGithubRepository.test.ts src/host/storage/videoProjectReferenceRepository.test.ts src/host/storage/videoProjectScreenDemoRepository.test.ts src/host/storage/videoProjectRepository.test.ts src/host/openmontage/OpenMontageSecurity.test.ts src/host/openmontage/PipelineService.test.ts src/client/app/videoStudio/videoStudioUi.test.tsx src/host/openmontage/HostApi.e2e.test.ts`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 回归聚焦测试 13 files / 91 tests passed：素材短片导入 7（真实 manifest 工具解析/禁用理由/导入提取与脱敏/assetId 引用/拒绝矩阵）、存储 4（v34 表/索引/触发器与 `media_pipeline`、不可变/重复/级联、渲染 upsert/失败清空、v33→v34 迁移保留数据）、审核 UI 4、真实 E2E 2（三模板真实 SQLite/路由/FFmpeg 渲染/交付 JSON/媒体 Range/HEAD/416/下载/外部 fetch）、既有存储/仓库 26、安全 18、流水线服务 9、视频工坊 UI 2、Host API E2E 19。
+  - `pnpm build`：退出码 0（tsdown ESM 28 files，3771.47 kB）；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中通过「拍片哥工作台 → AI 视频工坊 → 电影短片/混合/纪录片」用本机合成的虚构 `clip.mp4`/`still.png`/`bgm.wav` 完成三模板：
+    - cinematic `1479c7af…`：2 镜头 2.40s、flat-motion-graphics（recommended）、CNY 预算上限 1000、3 素材/3 许可（含 CC-BY-4.0 音乐）、音乐已混音；真实渲染 1280×720 12fps 2.40s H.264/AAC 236320 B，SHA `ba9776bfa4fd2d27…`；`project.created` + `media.pipeline.rendered`。
+    - hybrid `527d6206…`：1 镜头 1.50s、clean-professional、1:1、显式静音 opt-out、CNY 预算上限 500；真实渲染 1080×1080 12fps 1.50s H.264/AAC 190842 B，SHA `078a63bccaee1949…`，`musicMixed: false`。
+    - documentary-montage `138d6936…`：3 镜头 2.80s（2 hero）、9:16、custom playbook、CNY 预算上限 1000、3 素材含已声明许可音乐；真实渲染 720×1280 12fps 2.80s H.264/AAC 220059 B，SHA `8432ce196e23125b…`，`musicMixed: true`。
+    - 三个项目数据库均为 `source_type=media_pipeline`、草稿/r1、不可变提取与 `succeeded`/`approved` 渲染状态（付费/远端/网络均 false/0/false）；`renders/media-pipeline/` 包含成片、story/licenses/budget/sources JSON，文件 SHA 与 DB 一致；`sources.json` 声明本机真实素材/用户上传/无远端 provider/零付费；`licenses.json` 逐项 `declared: true`；`budget.json` `actualCostMinor: 0` 与预算上限一致。
+    - 媒体路由：完整 GET 200（220059 B、`video/mp4`、`Accept-Ranges: bytes`）、Range 206 `bytes 0-99/220059`、HEAD 200、非法 Range 416 `bytes */220059`、下载附件名 `documentary-montage-138d6936.mp4`。
+    - 禁用模板：临时移走本机 `hybrid.yaml` 后弹窗显示「模板不可用：未找到流水线 manifest：hybrid」且提交按钮禁用；已恢复 manifest。
+    - 响应式/减少动画：1280×774 截图正常；390×844 文档/`.pa-root`/审核面板/弹窗面板均无页面级横向溢出（弹窗 373/373）；`prefers-reduced-motion: reduce` 命中。
+  - 清理与恢复：删除 3 个测试项目目录与 10 个合成上传素材，恢复验收前 SQLite 备份并普通模式重启 Harness；`user_version=34`、`foreign_key_check` 为空、既有 5 项目保留、素材短片表为空、验收时间窗上传素材 0。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T48/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；导入/渲染显式 `paidCalls: false`、`remoteCalls: 0`、`networkUsed: false`；自动化 E2E 外部 fetch 仅模板封面静态资源；实机仅使用本机合成虚构素材与本机 FFmpeg/FFprobe。
+- 已知限制与后续事项：
+  - 本地仅开放 FFmpeg 真实上传素材合成；远端检索/生成 provider 与付费调用均禁用并在界面/交付清单中逐项展示禁用理由。
+  - 修复了真实 UI 镜头素材引用 `assetId` 与宿主规范化 `mat-xx` 不一致的集成问题，并补充回归测试。
+  - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T49（clip-factory / podcast-repurpose）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T48；未 push）

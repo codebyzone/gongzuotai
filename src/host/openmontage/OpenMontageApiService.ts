@@ -39,6 +39,22 @@ import { ScreenDemoError, buildScreenDemoImport, redactSensitiveText } from './S
 import type { ScreenDemoRenderer } from './ScreenDemoRenderer'
 import { AnimationError, buildAnimationImport, computeAnimationSourceHash } from './AnimationImport'
 import type { AnimationRenderer } from './AnimationRenderer'
+import {
+  MediaPipelineError,
+  buildMediaPipelineImport,
+  buildMediaTemplateAvailability,
+  computeMediaSourceHash,
+  isOpenMontageMediaPipeline,
+  type ResolvedMediaMaterialInput,
+} from './MediaPipelineImport'
+import type { MediaPipelineRenderer } from './MediaPipelineRenderer'
+import {
+  OPENMONTAGE_MEDIA_PIPELINES,
+  OPENMONTAGE_MEDIA_PIPELINE_SOURCE_TYPE,
+  type OpenMontageMediaBeatInput,
+  type OpenMontageMediaMusicPlanInput,
+  type OpenMontageMediaPipeline,
+} from '../../shared/openmontage/mediaPipeline'
 import type {
   OpenMontageAnimationCharacterInput,
   OpenMontageAnimationSceneInput,
@@ -277,6 +293,22 @@ const ANIMATION_SHOT_REDO_KEYS = new Set([
   'characterTweaks',
   'actionOverrides',
 ])
+const MEDIA_PIPELINE_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'brief',
+  'playbook',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+  'requestedProvider',
+  'materials',
+  'beats',
+  'musicPlan',
+])
+const MEDIA_PIPELINE_RENDER_KEYS = new Set([
+  'clientRequestId',
+  'approvePlan',
+])
 const REFERENCE_IMPORT_KEYS = new Set([
   ...CREATE_KEYS,
   'sourceMode',
@@ -338,6 +370,7 @@ export interface OpenMontageApiServiceOptions {
   referenceAnalysis?: ReferenceAnalysisService
   screenDemo?: ScreenDemoRenderer
   animation?: AnimationRenderer
+  mediaPipeline?: MediaPipelineRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -546,6 +579,11 @@ export function httpStatusForOpenMontageCode(code: string): number {
   if (code === 'ANIMATION_PLAN_NOT_APPROVED') return 409
   if (code === 'ANIMATION_SERVICE_UNAVAILABLE') return 503
   if (code === 'ANIMATION_RENDER_FAILED' || code === 'ANIMATION_QA_FAILED') return 500
+  if (code === 'MEDIA_PIPELINE_INVALID' || code === 'MEDIA_PIPELINE_MANIFEST_INVALID' || code === 'MEDIA_PIPELINE_TEMPLATE_UNAVAILABLE' || code === 'MEDIA_PIPELINE_PROVIDER_UNAVAILABLE' || code === 'MEDIA_PIPELINE_MATERIAL_INVALID' || code === 'MEDIA_PIPELINE_LICENSE_REQUIRED' || code === 'MEDIA_PIPELINE_MUSIC_REQUIRED') return 422
+  if (code === 'MEDIA_PIPELINE_IMPORT_NOT_FOUND' || code === 'MEDIA_PIPELINE_STATE_NOT_FOUND') return 404
+  if (code === 'MEDIA_PIPELINE_PLAN_NOT_APPROVED') return 409
+  if (code === 'MEDIA_PIPELINE_SERVICE_UNAVAILABLE') return 503
+  if (code === 'MEDIA_PIPELINE_RENDER_FAILED') return 500
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
   if (code === 'SCREEN_DEMO_RENDER_FAILED') return 500
@@ -579,6 +617,7 @@ export class OpenMontageApiService {
   private readonly referenceAnalysis?: ReferenceAnalysisService
   private readonly screenDemo?: ScreenDemoRenderer
   private readonly animation?: AnimationRenderer
+  private readonly mediaPipeline?: MediaPipelineRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -608,6 +647,7 @@ export class OpenMontageApiService {
     this.referenceAnalysis = options.referenceAnalysis
     this.screenDemo = options.screenDemo
     this.animation = options.animation
+    this.mediaPipeline = options.mediaPipeline
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -4418,6 +4458,506 @@ export class OpenMontageApiService {
 
   private mapAnimationError(cause: unknown): unknown {
     if (cause instanceof AnimationError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async getMediaPipelineTemplates(): Promise<OpenMontageApiResult> {
+    const mediaPipeline = this.mediaPipeline
+    const capabilities = mediaPipeline
+      ? await mediaPipeline.getCapabilities()
+      : {
+          localRenderAvailable: false,
+          localRenderReason: '素材短片渲染服务未配置',
+          ffmpegPath: 'ffmpeg',
+          ffprobePath: 'ffprobe',
+        }
+    const templates = OPENMONTAGE_MEDIA_PIPELINES.map((pipeline) => {
+      let manifest: { name: string; version: string; manifestHash: string; manifest: Record<string, unknown> } | null = null
+      let manifestError: string | null = null
+      if (!this.pipeline) {
+        manifestError = '流水线 manifest 服务不可用，无法读取真实模板 manifest'
+      } else {
+        try {
+          const loaded = this.pipeline.loadManifest(pipeline)
+          manifest = {
+            name: loaded.name,
+            version: typeof loaded.manifest.version === 'string' ? loaded.manifest.version : '0',
+            manifestHash: loaded.manifestHash,
+            manifest: loaded.manifest,
+          }
+        } catch (cause) {
+          manifestError = cause instanceof Error
+            ? redactBridgeText(cause.message)
+            : `无法读取真实 ${pipeline} manifest`
+        }
+      }
+      return buildMediaTemplateAvailability({
+        pipeline,
+        manifest,
+        manifestError,
+        capabilities,
+      })
+    })
+    return {
+      status: 200,
+      response: {
+        templates,
+        paidCalls: false,
+        remoteCalls: 0,
+        networkUsed: false,
+      },
+    }
+  }
+
+  async importMediaPipelineProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, MEDIA_PIPELINE_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!isOpenMontageMediaPipeline(pipeline)) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_INVALID', '仅支持 cinematic、hybrid、documentary-montage 三种素材流水线', 422)
+    }
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    const brief = requireOptionalString(allowed.brief, 'brief', 4000)
+    const playbook = requireOptionalString(allowed.playbook, 'playbook', 80)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const requestedProvider = requireOptionalString(allowed.requestedProvider, 'requestedProvider', 80)
+    const aspectRatio = requireOptionalString(allowed.aspectRatio, 'aspectRatio', 16)
+    const fps = allowed.fps === undefined ? undefined : Number(allowed.fps)
+    if (fps !== undefined && (!Number.isFinite(fps) || fps < 12 || fps > 30)) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_INVALID', 'fps 必须在 12–30 之间', 422)
+    }
+    if (!Array.isArray(allowed.materials) || allowed.materials.length === 0) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_MATERIAL_INVALID', '至少需要上传 1 个真实素材（footage/still/music）', 422)
+    }
+    if (allowed.materials.length > 12) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_MATERIAL_INVALID', '素材数量不能超过 12 个', 422)
+    }
+    if (!Array.isArray(allowed.beats) || allowed.beats.length === 0) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_INVALID', '故事结构至少需要 1 个镜头', 422)
+    }
+    if (!this.mediaPipeline) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_SERVICE_UNAVAILABLE', '未配置素材短片渲染服务', 503)
+    }
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_SERVICE_UNAVAILABLE', '流水线 manifest 服务不可用，无法读取真实素材模板 manifest', 503)
+    }
+    let loadedManifest: ReturnType<PipelineService['loadManifest']>
+    try {
+      loadedManifest = this.pipeline.loadManifest(pipeline)
+    } catch (cause) {
+      if (cause instanceof PipelineServiceError) {
+        if (cause.code === 'PIPELINE_NOT_FOUND') {
+          throw new OpenMontageApiError('MEDIA_PIPELINE_MANIFEST_INVALID', cause.message, 422, { reason: cause.code })
+        }
+        throw this.mapPipelineError(cause)
+      }
+      throw cause
+    }
+    const manifestVersion = typeof loadedManifest.manifest.version === 'string' ? loadedManifest.manifest.version : '0'
+    const manifestInput = {
+      name: loadedManifest.name,
+      version: manifestVersion,
+      manifestHash: loadedManifest.manifestHash,
+      manifest: loadedManifest.manifest,
+    }
+    const capabilities = await this.mediaPipeline.getCapabilities()
+    const availability = buildMediaTemplateAvailability({
+      pipeline,
+      manifest: manifestInput,
+      manifestError: null,
+      capabilities,
+    })
+    if (!availability.available) {
+      throw new OpenMontageApiError(
+        'MEDIA_PIPELINE_TEMPLATE_UNAVAILABLE',
+        `模板 ${pipeline} 当前不可用：${availability.disabledReasons.join('；')}`,
+        422,
+        { disabledReasons: availability.disabledReasons },
+      )
+    }
+    return this.runIdempotentAsync('project.media.pipeline.import', key, {
+      pipeline,
+      title: titleInput ?? null,
+      brief: brief || null,
+      playbook: playbook || null,
+      aspectRatio: aspectRatio || null,
+      fps: fps ?? null,
+      notes: notes || null,
+      requestedProvider: requestedProvider || null,
+      materials: allowed.materials,
+      beats: allowed.beats,
+      musicPlan: allowed.musicPlan ?? null,
+      budget: allowed.budget ?? null,
+      retentionPolicy,
+      newVersion,
+      settings: {
+        sourceAssetIds: allowed.sourceAssetIds ?? null,
+      },
+    }, undefined, async () => {
+      const resolvedMaterials: ResolvedMediaMaterialInput[] = []
+      const rawMaterials = allowed.materials as Array<Record<string, unknown>>
+      for (let index = 0; index < rawMaterials.length; index += 1) {
+        const raw = rawMaterials[index]
+        if (!isPlainObject(raw)) {
+          throw new OpenMontageApiError('MEDIA_PIPELINE_MATERIAL_INVALID', `materials[${index}] 必须是对象`, 422)
+        }
+        const assetId = requireNonEmptyString(raw.assetId, `materials[${index}].assetId`, 200)
+        let probed: Awaited<ReturnType<MediaPipelineRenderer['probeMaterial']>>
+        try {
+          probed = await this.mediaPipeline!.probeMaterial(assetId)
+        } catch (cause) {
+          throw this.mapMediaPipelineError(cause)
+        }
+        resolvedMaterials.push({
+          assetId,
+          role: typeof raw.role === 'string' ? raw.role : '',
+          sourceKind: typeof raw.sourceKind === 'string' ? raw.sourceKind : undefined,
+          author: typeof raw.author === 'string' ? raw.author : undefined,
+          license: typeof raw.license === 'string' ? raw.license : '',
+          licenseUrl: typeof raw.licenseUrl === 'string' ? raw.licenseUrl : undefined,
+          usageNotes: typeof raw.usageNotes === 'string' ? raw.usageNotes : undefined,
+          probe: probed.probe,
+          resolved: probed.resolved,
+        } satisfies ResolvedMediaMaterialInput)
+      }
+      let bundle: ReturnType<typeof buildMediaPipelineImport>
+      try {
+        const rawBudget = isPlainObject(allowed.budget) ? allowed.budget : undefined
+        const rawMusicPlan = isPlainObject(allowed.musicPlan) ? allowed.musicPlan as OpenMontageMediaMusicPlanInput : undefined
+        bundle = buildMediaPipelineImport({
+          pipeline: pipeline as OpenMontageMediaPipeline,
+          title: titleInput,
+          brief: brief || undefined,
+          playbook: playbook || undefined,
+          aspectRatio: aspectRatio || undefined,
+          fps,
+          notes: notes || undefined,
+          requestedProvider: requestedProvider || undefined,
+          manifest: manifestInput,
+          materials: resolvedMaterials,
+          beats: allowed.beats as OpenMontageMediaBeatInput[],
+          musicPlan: rawMusicPlan,
+          budget: rawBudget
+            ? {
+                currency: typeof rawBudget.currency === 'string' ? rawBudget.currency : undefined,
+                capMinor: rawBudget.capMinor === undefined ? undefined : Number(rawBudget.capMinor),
+              }
+            : undefined,
+          capabilities,
+        })
+      } catch (cause) {
+        throw this.mapMediaPipelineError(cause)
+      }
+      const extraction = bundle.extraction
+      let source: ReturnType<typeof normalizeProjectImportSource>
+      try {
+        source = normalizeProjectImportSource(bundle.source)
+      } catch (cause) {
+        if (cause instanceof ProjectImportError) {
+          throw new OpenMontageApiError('MEDIA_PIPELINE_INVALID', `素材短片来源快照校验失败：${cause.message}`, 422)
+        }
+        throw cause
+      }
+      const defaultTitle = extraction.projectTitle.slice(0, 200) || '真实素材短片'
+      const title = (redactSensitiveText(titleInput ?? defaultTitle).text.trim().slice(0, 200)) || '真实素材短片'
+      const estimated = Math.max(1, Math.min(120, Math.ceil(extraction.story.totalDurationSec)))
+      const defaults: JsonObject = {
+        topic: `${title} 真实素材短片`.slice(0, 4000),
+        language: 'zh-CN',
+        durationSec: estimated,
+        aspectRatio: extraction.aspectRatio,
+        fps: extraction.fps,
+        budget: { currency: extraction.budget.currency, capMinor: extraction.budget.capMinor, requirePaidApproval: true },
+      }
+      const settings = {
+        ...defaults,
+        ...this.buildSettingsPatch(allowed, defaults),
+      }
+      this.validateSourceAssets(settings.sourceAssetIds)
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            manifestVersion: loadedManifest.view.version,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectMediaPipelineImport({
+            projectId: project.id,
+            pipeline: extraction.pipeline,
+            sourceKey: source.id,
+            sourceHash: computeMediaSourceHash(extraction),
+            extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+              mediaPipelineExtraction: {
+                template: extraction.pipeline,
+                manifestName: extraction.manifest.name,
+                manifestVersion: extraction.manifest.version,
+                manifestHash: extraction.manifest.manifestHash,
+                playbook: extraction.playbook,
+                materialCount: extraction.materials.length,
+                licenseCount: extraction.licenses.length,
+                beatCount: extraction.story.beats.length,
+                heroBeatCount: extraction.story.heroBeatCount,
+                totalDurationSec: extraction.story.totalDurationSec,
+                musicMode: extraction.musicPlan.mode,
+                provider: extraction.provider.activeProvider,
+                budgetCapMinor: extraction.budget.capMinor,
+                estimatedCostMinor: 0,
+                redactionCount: extraction.redactionCount,
+                disabledTools: extraction.provider.tools.filter((tool) => !tool.available).map((tool) => tool.name),
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // best effort
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (linkedAssetId) => this.repo.assetReferenceAvailability(linkedAssetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+        },
+      }
+    })
+  }
+
+  async getMediaPipelineImport(projectId: string): Promise<OpenMontageApiResult> {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_MEDIA_PIPELINE_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从电影短片/混合素材/纪录片流水线导入的，没有素材提取记录')
+    }
+    const mediaRecord = this.repo.getProjectMediaPipelineImport(project.id)
+    if (!mediaRecord) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_IMPORT_NOT_FOUND', '该素材短片项目缺少 manifest、素材、故事结构与许可提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const renderRecord = this.repo.getProjectMediaPipelineRender(project.id)
+    const renderOptions = this.mediaPipeline
+      ? await this.mediaPipeline.getRenderOptions()
+      : {
+          rendererAvailable: false,
+          rendererReason: '素材短片渲染服务未配置',
+          ffmpegStageNote: '素材短片渲染服务未配置',
+        }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: mediaRecord.extraction,
+        render: renderRecord?.state ?? null,
+        renderOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderMediaPipeline(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, MEDIA_PIPELINE_RENDER_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_PLAN_NOT_APPROVED', '需要先核对真实素材、故事结构、视频 provider、许可与预算并显式确认渲染（approvePlan: true）')
+    }
+    const project = this.requireMediaPipelineProject(projectId, '渲染素材短片')
+    if (!this.mediaPipeline) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_SERVICE_UNAVAILABLE', '未配置素材短片渲染服务', 503)
+    }
+    const mediaRecord = this.repo.getProjectMediaPipelineImport(project.id)
+    if (!mediaRecord) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_IMPORT_NOT_FOUND', '该素材短片项目缺少 manifest、素材、故事结构与许可提取记录')
+    }
+    const planHash = this.mediaPipeline.computePlanHash(mediaRecord.extraction)
+    return this.runIdempotentAsync('project.media.pipeline.render', key, {
+      projectId,
+      planHash,
+      approvePlan: true,
+    }, projectId, async () => {
+      try {
+        const render = await this.mediaPipeline!.render({
+          projectId,
+          extraction: mediaRecord.extraction,
+          approved: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'media.pipeline.rendered',
+          payload: {
+            status: render.status,
+            pipeline: render.pipeline,
+            planHash: render.planHash,
+            outputPath: render.output?.path ?? null,
+            outputSha256: render.output?.sha256 ?? null,
+            outputDurationSeconds: render.output?.durationSeconds ?? null,
+            outputWidth: render.output?.width ?? null,
+            outputHeight: render.output?.height ?? null,
+            beatCount: render.output?.beatCount ?? null,
+            licenseCount: render.output?.licenseCount ?? null,
+            musicMode: render.output?.musicMode ?? null,
+            musicMixed: render.output?.musicMixed ?? null,
+            budgetCostMinor: 0,
+            sourcesPath: render.output?.sourcesPath ?? null,
+            manifestPath: render.output?.manifestPath ?? null,
+            licensesPath: render.output?.licensesPath ?? null,
+            budgetPath: render.output?.budgetPath ?? null,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapMediaPipelineError(cause)
+      }
+    })
+  }
+
+  getMediaPipelineMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.mediaPipeline) {
+      throw new OpenMontageApiError('MEDIA_PIPELINE_SERVICE_UNAVAILABLE', '未配置素材短片渲染服务', 503)
+    }
+    try {
+      return this.mediaPipeline.getMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapMediaPipelineError(cause)
+    }
+  }
+
+  private requireMediaPipelineProject(projectId: string, actionLabel: string): VideoProjectRecord {
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许${actionLabel}`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_MEDIA_PIPELINE_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', `该项目不是从电影短片/混合素材/纪录片流水线导入的，无法${actionLabel}`)
+    }
+    return project
+  }
+
+  private mapMediaPipelineError(cause: unknown): unknown {
+    if (cause instanceof MediaPipelineError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

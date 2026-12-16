@@ -75,6 +75,41 @@ import type {
   RenderOpenMontageAnimationInput,
   RenderOpenMontageAnimationResult,
 } from '../../../shared/openmontage/animation'
+import type {
+  ImportOpenMontageMediaPipelineProjectInput,
+  ImportOpenMontageMediaPipelineResult,
+  OpenMontageMediaPipelineImportDetail,
+  OpenMontageMediaPipelineRenderState,
+  RenderOpenMontageMediaPipelineInput,
+  RenderOpenMontageMediaPipelineResult,
+} from '../../../shared/openmontage/mediaPipeline'
+
+export type {
+  ImportOpenMontageMediaPipelineProjectInput,
+  ImportOpenMontageMediaPipelineResult,
+  OpenMontageMediaBeat,
+  OpenMontageMediaBeatInput,
+  OpenMontageMediaBudgetPlan,
+  OpenMontageMediaLicenseRecord,
+  OpenMontageMediaManifestInfo,
+  OpenMontageMediaMaterial,
+  OpenMontageMediaMaterialInput,
+  OpenMontageMediaMaterialRole,
+  OpenMontageMediaMusicPlan,
+  OpenMontageMediaMusicPlanInput,
+  OpenMontageMediaPipeline,
+  OpenMontageMediaPipelineCapabilities,
+  OpenMontageMediaPipelineExtraction,
+  OpenMontageMediaPipelineImportDetail,
+  OpenMontageMediaPipelineRenderOutput,
+  OpenMontageMediaPipelineRenderState,
+  OpenMontageMediaProviderStatus,
+  OpenMontageMediaRenderOptions,
+  OpenMontageMediaStory,
+  OpenMontageMediaTemplateAvailability,
+  RenderOpenMontageMediaPipelineInput,
+  RenderOpenMontageMediaPipelineResult,
+} from '../../../shared/openmontage/mediaPipeline'
 
 export type {
   ImportOpenMontageAnimationProjectInput,
@@ -960,6 +995,48 @@ export function redoOpenMontageAnimationShot(
 export function openMontageAnimationMediaUrl(projectId: string, download = false, version?: string): string {
   const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
   return `${BASE}.openmontage.animation.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
+}
+
+export function getOpenMontageMediaPipelineTemplates(): Promise<{
+  templates: import('../../../shared/openmontage/mediaPipeline').OpenMontageMediaTemplateAvailability[]
+  paidCalls: false
+  remoteCalls: 0
+  networkUsed: false
+}> {
+  return apiFetch('.openmontage.media.templates')
+}
+
+export function importOpenMontageMediaPipelineProject(
+  input: ImportOpenMontageMediaPipelineProjectInput,
+): Promise<ImportOpenMontageMediaPipelineResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageMediaPipelineResult>('.openmontage.media.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageMediaPipelineImport(projectId: string): Promise<OpenMontageMediaPipelineImportDetail> {
+  return apiFetch<OpenMontageMediaPipelineImportDetail>(`.openmontage.media.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageMediaPipeline(
+  projectId: string,
+  input: RenderOpenMontageMediaPipelineInput,
+): Promise<RenderOpenMontageMediaPipelineResult> {
+  return apiFetch<RenderOpenMontageMediaPipelineResult>(`.openmontage.media.render?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId: input.clientRequestId, approvePlan: input.approvePlan }),
+  })
+}
+
+export function openMontageMediaPipelineMediaUrl(projectId: string, download = false, version?: string): string {
+  const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
+  return `${BASE}.openmontage.media.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
 }
 
 export function importOpenMontageScreenDemoProject(

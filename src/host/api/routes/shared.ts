@@ -37,6 +37,7 @@ import type { StorybookMotionRenderer } from '../../openmontage/StorybookMotionR
 import type { GithubPromoRenderer } from '../../openmontage/GithubPromoRenderer'
 import type { ScreenDemoRenderer } from '../../openmontage/ScreenDemoRenderer'
 import type { AnimationRenderer } from '../../openmontage/AnimationRenderer'
+import type { MediaPipelineRenderer } from '../../openmontage/MediaPipelineRenderer'
 import type { ReferenceAnalysisService } from '../../openmontage/ReferenceAnalysisService'
 import type { VideoProjectRepository } from '../../storage/videoProjectRepository'
 
@@ -104,6 +105,7 @@ export type ApiDeps = {
   openmontageGithubPromo?: GithubPromoRenderer
   openmontageScreenDemo?: ScreenDemoRenderer
   openmontageAnimation?: AnimationRenderer
+  openmontageMediaPipeline?: MediaPipelineRenderer
   /** OpenMontage reference video analysis service (authorized local/remote source, local FFmpeg). */
   openmontageReferenceAnalysis?: ReferenceAnalysisService
   /** OpenMontage text-step LLM adapter (text-only capability probe and decision log). */

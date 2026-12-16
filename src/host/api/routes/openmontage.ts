@@ -256,6 +256,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     referenceAnalysis: deps.openmontageReferenceAnalysis,
     screenDemo: deps.openmontageScreenDemo,
     animation: deps.openmontageAnimation,
+    mediaPipeline: deps.openmontageMediaPipeline,
   })
 
   const route = (
@@ -548,6 +549,40 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     const projectId = requireProjectId(url)
     const head = request.method === 'HEAD'
     const media = api.getAnimationMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.media.templates', ['GET'], async () => {
+    const result = await api.getMediaPipelineTemplates()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.media.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = await api.getMediaPipelineImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importMediaPipelineProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.media.render', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderMediaPipeline(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.media.render.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getMediaPipelineMedia(projectId, {
       rangeHeader: request.headers.get('range'),
       download: url.searchParams.get('download') === '1',
       head,

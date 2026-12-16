@@ -570,7 +570,7 @@ stateDiagram-v2
 - [x] **T47｜animation / character-animation 动画**（P1；T41/T15）
   - 实施：动态识别两种 manifest、角色 spec/参考图、镜头动作、风格 playbook 与可用工具；区分 2D/3D 实际能力。
   - 验收：每开放一种流水线至少一部真实动画样片并通过上游质检；角色不一致可单镜头重做。
-- [ ] **T48｜cinematic / hybrid / documentary-montage**（P1；T34/T45）
+- [x] **T48｜cinematic / hybrid / documentary-montage**（P1；T34/T45）
   - 实施：分开启用电影短片、混合素材、纪录片；管理真实素材、故事结构、视频 provider、镜头连续性与音乐许可。
   - 验收：每个开放模板有真实短样片、预算和许可记录；无可用工具时仅展示禁用理由。
 - [ ] **T49｜clip-factory / podcast-repurpose**（P1；T15/T31/T45）
