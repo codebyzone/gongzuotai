@@ -249,6 +249,15 @@ export function PaipiangeRoot() {
     setMobileOpen(false)
   }
 
+  const openVideoProjectFromComic = (projectId: string) => {
+    setComicTargetProjectId(null)
+    setVideoTargetProjectId(projectId)
+    setStudio(null)
+    setActivePage('videoStudio')
+    setSelectedCreation(null)
+    setMobileOpen(false)
+  }
+
   const openCreation = (creation: CreationRecord) => {
     if (!canLeaveStorybook()) return
     setVideoTargetProjectId(null)
@@ -485,7 +494,7 @@ export function PaipiangeRoot() {
             {activePage === 'create' && !studio && <CreateHub onOpenStudio={openStudio} />}
             {studio === 'graphic' && <GraphicStudioPage onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null) }} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} />}
-            {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
+            {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} onVideoCreated={openVideoProjectFromComic} />}
             {studio === 'gzh' && <GzhStudioPage targetProjectId={gzhTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} onVideoCreated={openVideoProjectFromGzh} />}
             {activePage === 'videoStudio' && !studio && <VideoStudioPage status={openMontageStatus} targetProjectId={videoTargetProjectId} onTargetConsumed={() => setVideoTargetProjectId(null)} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {studio === 'muse' && <MuseStudioPage resumeTask={museResumeTask} onResumeConsumed={() => setMuseResumeTask(null)} initialPrompt={museInitialPrompt} onInitialPromptConsumed={() => setMuseInitialPrompt(null)} onOpenSettings={() => navigate('settings')} onOpenAssets={() => navigate('assets')} onToast={showToast} />}

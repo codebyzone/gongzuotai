@@ -77,10 +77,12 @@ export function ComicStudioPage({
   targetProjectId,
   onOpenSettings,
   onToast,
+  onVideoCreated,
 }: {
   targetProjectId?: string | null
   onOpenSettings: () => void
   onToast: ComicToast
+  onVideoCreated?: (projectId: string) => void
 }) {
   // 输入状态
   const [textValue, setTextValue] = useState('')
@@ -830,6 +832,7 @@ export function ComicStudioPage({
               }}
               onEditPanel={setEditingPanel}
               onToast={onToast}
+              onVideoCreated={onVideoCreated}
             />
           </div>
         </div>

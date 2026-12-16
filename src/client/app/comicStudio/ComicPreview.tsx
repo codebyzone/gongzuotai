@@ -2,11 +2,13 @@ import {
   ArrowClockwise,
   ArrowLeft,
   ArrowRight,
+  CircleNotch,
   Copy,
   DownloadSimple,
   Eye,
   FilePdf,
   FileZip,
+  FilmSlate,
   FloppyDisk,
   ImageSquare,
   PaperPlaneTilt,
@@ -15,18 +17,21 @@ import {
   StopCircle,
   WarningCircle,
 } from '@phosphor-icons/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   assetUrl,
   cancelTask,
   comicExportDownloadUrl,
   exportComicProject,
+  importOpenMontageComicProject,
   patchComicProject,
   regenerateComic,
   startComicRendering,
   syncComicToWechat,
 } from '../hostClient'
+import { createClientRequestId } from '../videoStudio/videoStudioModel'
 import { Lightbox } from '../Lightbox'
+import { getComicVideoImportEligibility } from './comicVideoImportModel'
 import type { ComicPanelRecord, ComicProjectRecord, ComicStage, ComicToast } from './types'
 
 const STAGE_STEPS: Array<{ key: ComicStage; label: string }> = [
@@ -49,17 +54,22 @@ export function ComicPreview({
   onProjectChange,
   onEditPanel,
   onToast,
+  onVideoCreated,
 }: {
   project: ComicProjectRecord | null
   onProjectChange: (next: ComicProjectRecord) => void
   onEditPanel: (panel: ComicPanelRecord) => void
   onToast: ComicToast
+  onVideoCreated?: (projectId: string) => void
 }) {
   const [title, setTitle] = useState(project?.title ?? '')
   const [description, setDescription] = useState(project?.description ?? '')
   const [tagsText, setTagsText] = useState(project?.tags.join(' ') ?? '')
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState<{ ids: string[]; index: number } | null>(null)
+  const [videoImporting, setVideoImporting] = useState(false)
+  const videoImportingRef = useRef(false)
+  const videoImportRequestRef = useRef<{ fingerprint: string; id: string } | null>(null)
 
   useEffect(() => {
     setTitle(project?.title ?? '')
@@ -88,6 +98,44 @@ export function ComicPreview({
   const readyPanels = [...project.panels]
     .sort((a, b) => a.panelIndex - b.panelIndex)
     .filter((p) => p.composedAssetId || p.rawAssetId)
+  const videoEligibility = getComicVideoImportEligibility(project)
+
+  const importVideo = async () => {
+    if (videoImportingRef.current) return
+    if (!videoEligibility.eligible) {
+      onToast(videoEligibility.reason, 'warning')
+      return
+    }
+    videoImportingRef.current = true
+    setVideoImporting(true)
+    try {
+      const fingerprint = `${project.id}:${project.version}:${project.updatedAt}`
+      if (!videoImportRequestRef.current || videoImportRequestRef.current.fingerprint !== fingerprint) {
+        videoImportRequestRef.current = { fingerprint, id: createClientRequestId() }
+      }
+      const result = await importOpenMontageComicProject({
+        clientRequestId: videoImportRequestRef.current.id,
+        comicProjectId: project.id,
+        pipeline: 'animated-explainer',
+        retentionPolicy: 'retain_snapshot',
+      })
+      videoImportRequestRef.current = null
+      const nextProjectId = typeof result.project.id === 'string' ? result.project.id : ''
+      if (!nextProjectId) throw new Error('Host 未返回新视频项目 ID')
+      onToast(
+        result.duplicate
+          ? '已复用之前的动态漫画草稿，正在打开 AI 视频工坊'
+          : '已创建动态漫画草稿，正在打开 AI 视频工坊；原漫画未修改，也不会自动触发付费渲染',
+        'success',
+      )
+      if (onVideoCreated) onVideoCreated(nextProjectId)
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '生成动态漫画草稿失败，请稍后重试', 'warning')
+    } finally {
+      videoImportingRef.current = false
+      setVideoImporting(false)
+    }
+  }
   const previewAssetIds = readyPanels.map((p) => (p.composedAssetId ?? p.rawAssetId)!)
   const curStageIdx = stageIndex(project.stage)
 
@@ -420,6 +468,28 @@ export function ComicPreview({
           onChange={(e) => setTagsText(e.target.value)}
           placeholder="话题标签（空格分隔，例如：手绘漫画 日常 治愈）"
         />
+      </div>
+
+      {/* 动态漫画入口 */}
+      <div className="pa-comic__video-import" data-testid="comic-video-import-card">
+        <div className="pa-comic__video-import-copy">
+          <strong><FilmSlate size={16} weight="duotone" aria-hidden="true" />生成动态漫画</strong>
+          <p id="comic-video-import-hint">
+            {videoEligibility.eligible
+              ? '读取当前分镜、角色参考、画风与对白，在 AI 视频工坊创建动态漫画草稿；默认使用本地静图动画与中文配音，确认方案后才开始渲染，不修改原漫画。'
+              : `暂不可用：${videoEligibility.reason}。`}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="pa-comic__btn pa-comic__btn--primary"
+          disabled={!videoEligibility.eligible || videoImporting}
+          aria-describedby="comic-video-import-hint"
+          onClick={() => void importVideo()}
+        >
+          {videoImporting ? <CircleNotch size={16} className="pa-comic__spin" aria-hidden="true" /> : <FilmSlate size={16} aria-hidden="true" />}
+          {videoImporting ? '正在创建草稿…' : '生成动态漫画'}
+        </button>
       </div>
 
       {/* 导出与发布操作条 */}

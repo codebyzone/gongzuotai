@@ -9,6 +9,7 @@ import type {
   OpenMontageImportTextSnapshot,
 } from '../../shared/openmontage/import'
 import type { OpenMontageGzhExtraction } from '../../shared/openmontage/gzhImport'
+import type { OpenMontageComicExtraction, OpenMontageComicMotionState } from '../../shared/openmontage/comicImport'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -310,6 +311,28 @@ export interface VideoProjectGzhImportRecord {
   createdAt: string
 }
 
+export interface VideoProjectComicImportRecord {
+  projectId: string
+  sourceProjectId: string
+  sourceRevision: number
+  extraction: OpenMontageComicExtraction
+  createdAt: string
+}
+
+export interface SaveVideoProjectComicImportInput {
+  projectId: string
+  sourceProjectId: string
+  sourceRevision: number
+  extraction: OpenMontageComicExtraction
+}
+
+export interface VideoProjectComicMotionRecord {
+  projectId: string
+  state: OpenMontageComicMotionState
+  output: OpenMontageComicMotionState['output']
+  updatedAt: string
+}
+
 export interface SaveVideoProjectGzhImportInput {
   projectId: string
   sourceProjectId: string
@@ -349,6 +372,21 @@ interface GzhImportRow {
   extraction_json: string
   research_sources_json: string
   created_at: string
+}
+
+interface ComicImportRow {
+  project_id: string
+  source_project_id: string
+  source_revision: number
+  extraction_json: string
+  created_at: string
+}
+
+interface ComicMotionRow {
+  project_id: string
+  state_json: string
+  output_json: string | null
+  updated_at: string
 }
 
 interface ImportJoinedRow extends ImportSnapshotRow {
@@ -1300,6 +1338,88 @@ export class VideoProjectRepository {
       researchSources: parseJsonValue(row.research_sources_json, []) as Record<string, unknown>[],
       createdAt: row.created_at,
     }
+  }
+
+  saveProjectComicImport(input: SaveVideoProjectComicImportInput): VideoProjectComicImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const sourceProjectId = assertNonEmptyString(input.sourceProjectId, 'sourceProjectId')
+    assertNonNegativeInteger(input.sourceRevision, 'sourceRevision')
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid comic import extraction')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_comic_imports (
+            project_id, source_project_id, source_revision, extraction_json, created_at
+          ) VALUES (
+            @projectId, @sourceProjectId, @sourceRevision, @extractionJson, @createdAt
+          )
+        `).run({
+          projectId,
+          sourceProjectId,
+          sourceRevision: input.sourceRevision,
+          extractionJson: JSON.stringify(input.extraction),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Comic import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectComicImport(projectId) as VideoProjectComicImportRecord
+    })
+  }
+
+  getProjectComicImport(projectId: string): VideoProjectComicImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_comic_imports WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as ComicImportRow | undefined
+    if (!row) return null
+    return {
+      projectId: row.project_id,
+      sourceProjectId: row.source_project_id,
+      sourceRevision: row.source_revision,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageComicExtraction,
+      createdAt: row.created_at,
+    }
+  }
+
+  saveProjectComicMotion(projectId: string, state: OpenMontageComicMotionState): VideoProjectComicMotionRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid comic motion state')
+    }
+    assertJsonObject(state as unknown as Record<string, unknown>, 'state')
+    if (!this.getProject(id)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    const now = new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_comic_motions (project_id, state_json, output_json, updated_at)
+      VALUES (@projectId, @stateJson, @outputJson, @updatedAt)
+      ON CONFLICT(project_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        output_json = excluded.output_json,
+        updated_at = excluded.updated_at
+    `).run({
+      projectId: id,
+      stateJson: JSON.stringify(state),
+      outputJson: state.output ? JSON.stringify(state.output) : null,
+      updatedAt: now,
+    })
+    return this.getProjectComicMotion(id) as VideoProjectComicMotionRecord
+  }
+
+  getProjectComicMotion(projectId: string): VideoProjectComicMotionRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_comic_motions WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as ComicMotionRow | undefined
+    if (!row) return null
+    const state = parseJsonValue(row.state_json, null) as OpenMontageComicMotionState | null
+    if (!state) return null
+    const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageComicMotionState['output'] : null
+    return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
   }
 
   setImportSourceStatus(

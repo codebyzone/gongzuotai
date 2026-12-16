@@ -9,6 +9,8 @@ import {
 } from '../../openmontage/OpenMontageApiService'
 import { OpenMontageStageError } from '../../openmontage/OpenMontageStageQueue'
 import { GzhVideoImportError } from '../../openmontage/GzhVideoImport'
+import { ComicVideoImportError } from '../../openmontage/ComicVideoImport'
+import { ComicMotionError } from '../../openmontage/ComicMotionRenderer'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -32,6 +34,12 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
     }
   }
   if (cause instanceof GzhVideoImportError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -225,6 +233,8 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     composeService: deps.openmontageCompose,
     delivery: deps.openmontageDelivery,
     gzh: deps.gzh,
+    comicRepo: deps.comicRepo,
+    comicMotion: deps.openmontageComicMotion,
   })
 
   const route = (
@@ -299,6 +309,40 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     const body = await readJsonBody(request)
     const result = api.syncImportSourceStatus(body, requestKey(request, body))
     return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.comic.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getComicImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importComicProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.comic.motion', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getComicMotion(projectId)
+      return json(result.response, result.status)
+    }
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderComicMotion(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.comic.motion.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getComicMotionMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
   })
 
   route('/api/paipiange.openmontage.project', ['GET', 'PATCH', 'DELETE'], async (request, url) => {

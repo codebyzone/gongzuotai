@@ -32,6 +32,7 @@ import type { AssetService } from '../../openmontage/Asset'
 import type { EditService } from '../../openmontage/Edit'
 import type { ComposeService } from '../../openmontage/Compose'
 import type { DeliveryService } from '../../openmontage/Delivery'
+import type { ComicMotionRenderer } from '../../openmontage/ComicMotionRenderer'
 import type { VideoProjectRepository } from '../../storage/videoProjectRepository'
 
 /**
@@ -90,6 +91,8 @@ export type ApiDeps = {
   openmontageCompose?: ComposeService
   /** OpenMontage final delivery preview, export and asset-library import service. */
   openmontageDelivery?: DeliveryService
+  /** OpenMontage comic-to-motion renderer (local static motion or approved Muse image-to-video). */
+  openmontageComicMotion?: ComicMotionRenderer
   /** OpenMontage text-step LLM adapter (text-only capability probe and decision log). */
   openmontageLlm?: OpenMontageLlmAdapter
 }

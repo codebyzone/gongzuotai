@@ -17,6 +17,14 @@ import type {
   ImportOpenMontageGzhProjectResult,
   OpenMontageGzhImportDetail,
 } from '../../../shared/openmontage/gzhImport'
+import type {
+  ImportOpenMontageComicProjectInput,
+  ImportOpenMontageComicProjectResult,
+  OpenMontageComicImportDetail,
+  OpenMontageComicMotionState,
+  RenderOpenMontageComicMotionInput,
+  RenderOpenMontageComicMotionResult,
+} from '../../../shared/openmontage/comicImport'
 
 export type {
   ImportOpenMontageGzhProjectInput,
@@ -28,6 +36,25 @@ export type {
   OpenMontageGzhSourceReference,
   OpenMontageGzhStoryboardScene,
 } from '../../../shared/openmontage/gzhImport'
+
+export type {
+  ImportOpenMontageComicProjectInput,
+  ImportOpenMontageComicProjectResult,
+  OpenMontageComicCharacterReference,
+  OpenMontageComicDialogueLine,
+  OpenMontageComicExtraction,
+  OpenMontageComicImportDetail,
+  OpenMontageComicMotionAttempt,
+  OpenMontageComicMotionMode,
+  OpenMontageComicMotionOutput,
+  OpenMontageComicMotionShotState,
+  OpenMontageComicMotionSpec,
+  OpenMontageComicMotionState,
+  OpenMontageComicShot,
+  OpenMontageComicStyleReference,
+  RenderOpenMontageComicMotionInput,
+  RenderOpenMontageComicMotionResult,
+} from '../../../shared/openmontage/comicImport'
 
 export type OpenMontageProjectStatus =
   | 'draft'
@@ -470,6 +497,53 @@ export function importOpenMontageGzhProject(
 
 export function getOpenMontageGzhImport(projectId: string): Promise<OpenMontageGzhImportDetail> {
   return apiFetch<OpenMontageGzhImportDetail>(`.openmontage.gzh.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function importOpenMontageComicProject(
+  input: ImportOpenMontageComicProjectInput,
+): Promise<ImportOpenMontageComicProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageComicProjectResult>('.openmontage.comic.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageComicImport(projectId: string): Promise<OpenMontageComicImportDetail> {
+  return apiFetch<OpenMontageComicImportDetail>(`.openmontage.comic.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageComicMotion(
+  projectId: string,
+  input: RenderOpenMontageComicMotionInput,
+): Promise<RenderOpenMontageComicMotionResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RenderOpenMontageComicMotionResult>(`.openmontage.comic.motion?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageComicMotion(projectId: string): Promise<{
+  projectId: string
+  motion: OpenMontageComicMotionState
+  paidCalls: boolean
+  remoteCalls: number
+  networkUsed: boolean
+}> {
+  return apiFetch(`.openmontage.comic.motion?id=${encodeURIComponent(projectId)}`)
+}
+
+export function openMontageComicMotionMediaUrl(projectId: string, download = false): string {
+  return `${BASE}.openmontage.comic.motion.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}`
 }
 
 export interface SyncOpenMontageImportSourceStatusInput {

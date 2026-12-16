@@ -664,3 +664,54 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 动态漫画导入入口 */
+.pa-root .pa-comic__video-import {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--pa-radius-md);
+  border: 1px solid var(--pa-border-soft);
+  background: color-mix(in srgb, var(--pa-gold) 8%, var(--pa-bg-soft));
+}
+
+.pa-root .pa-comic__video-import-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.pa-root .pa-comic__video-import-copy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--pa-gold-light);
+}
+
+.pa-root .pa-comic__video-import-copy p {
+  margin: 0;
+  color: var(--pa-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.pa-root .pa-comic__spin {
+  animation: pa-comic-spin 0.9s linear infinite;
+}
+
+@keyframes pa-comic-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 520px) {
+  .pa-root .pa-comic__video-import .pa-comic__btn {
+    width: 100%;
+  }
+}

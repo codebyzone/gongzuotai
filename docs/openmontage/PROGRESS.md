@@ -7,9 +7,9 @@
 
 - 当前阶段：M5 跨工坊联动（M0–M4 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40
+- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41
 - 进行中任务：无
-- 下一可执行任务：T41（手绘漫画转动态漫画）
+- 下一可执行任务：T42（童话书转动画故事）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | M2 首条 AI 工作流 | 已完成 | T15–T24 全部通过 |
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
-| M5 跨工坊联动 | 进行中 | T39、T40 已通过，T41–T44 待执行 |
+| M5 跨工坊联动 | 进行中 | T39、T40、T41 已通过，T42–T44 待执行 |
 | M6 高级视频 AI 功能 | 未开始 | |
 | M7 测试、安装与产品化 | 未开始 | |
 
@@ -1758,3 +1758,43 @@
   - 下一可执行任务：T41（手绘漫画转动态漫画）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T40；未 push）
+
+---
+
+## T41 — 手绘漫画转动态漫画（2026-12-17）
+
+- 状态：已通过
+- 目标：读取现有分镜、角色参考、画风和对白；按页/镜头转换为运动图形或图生视频，保留角色与对白；失败单镜头重试；真实漫画项目生成连续短片，角色参考一致、对白可辨识；无 Muse 时提供经批准的静图动画方案或明确禁用。
+- 修改文件：
+  - 新增 `src/shared/openmontage/comicImport.ts`：动态漫画导入/提取镜头/角色参考/画风/对白/运镜/渲染选项/状态/尝试/输出共享类型。
+  - 新增 `src/host/openmontage/ComicVideoImport.ts`：离线读取漫画分镜页面、角色参考、画风与对白，生成版本 1.0 提取记录与提醒，固定 `paidCalls: false`，不修改原漫画。
+  - 新增 `src/host/openmontage/ComicMotionRenderer.ts`：本地静图动画（FFmpeg zoompan + 本机 Windows SAPI + ASS 字幕 + H.264/AAC 连续合成）、可选逐次同意的 Muse 图生视频模式（注入式运行器，致命计费/鉴权错误停止重试）、单镜头重试与 `retryFailedOnly` 复用、同源 Range/HEAD/下载媒体响应。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v27 新建不可变 `video_project_comic_imports` 与可变 `video_project_comic_motions`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增动态漫画导入/渲染状态保存、读取与级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/shared.ts`、`src/host/api/routes/openmontage.ts`、`src/host/index.ts`：新增动态漫画导入（仅草稿、零副作用、幂等与显式新版本）、详情、确认后渲染、状态与媒体路由并接入默认渲染器。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增动态漫画导入/详情/渲染/媒体封装。
+  - 新增 `src/client/app/comicStudio/comicVideoImportModel.ts`；修改 `ComicPreview.tsx`、`ComicStudioPage.tsx`、`comicStudio.css`：漫画成品「生成动态漫画」卡片、禁用原因、草稿创建与跳转。
+  - 新增 `src/client/app/videoStudio/ComicImportReviewPanel.tsx`、`comicImportReview.css`；修改 `VideoStudioPage.tsx`、`PaipiangeRoot.tsx`：动态漫画审核/确认/模式/重试/状态/成片预览下载面板与工坊跳转，容器查询窄屏、44px 控件、减少动画降级。
+  - 新增 `src/host/openmontage/ComicVideoImport.test.ts`、`ComicMotion.e2e.test.ts`、`src/host/storage/videoProjectComicRepository.test.ts`、`src/client/app/comicStudio/comicVideoImportModel.test.ts`、`comicPreviewImportUi.test.tsx`、`src/client/app/videoStudio/comicImportReviewUi.test.tsx`。
+  - 新增 `docs/openmontage/evidence/T41/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T41 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm exec vitest run src/host/openmontage/ComicVideoImport.test.ts src/host/openmontage/ComicMotion.e2e.test.ts src/host/storage/videoProjectComicRepository.test.ts src/client/app/comicStudio/comicVideoImportModel.test.ts src/client/app/comicStudio/comicPreviewImportUi.test.tsx src/client/app/videoStudio/comicImportReviewUi.test.tsx`
+  - `pnpm exec vitest run src/host/openmontage/HostApi.e2e.test.ts -t "gzh articles|project imports|imports approved"`
+  - `pnpm exec vitest run src/host/storage/videoProjectRepository.test.ts src/client/app/comicStudio/comicModels.test.ts src/client/app/comicStudio/comicVideoImportModel.test.ts src/client/app/comicStudio/comicPreviewImportUi.test.tsx`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 聚焦测试：6 files / 20 tests passed（约 15.3s）；真实 E2E 2 tests 证明真实 SQLite/API/FFmpeg/Windows SAPI 导入草稿零费用、2 镜头连续 720×960 30fps H.264/AAC 成片、对白字幕与音轨、Range/HEAD/下载、幂等、单镜头重试/复用、致命错误停止与注入式 Muse 请求契约（无真实付费调用）。
+  - 回归：HostApi 过滤用例 1 passed / 18 skipped；存储/漫画客户端 4 files / 20 tests passed。
+  - `pnpm build`：退出码 0；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过；本地与部署 SHA-256 一致：`lib/index.js` `d6d15ae9…cae59`、`lib/client.js` `6638819b…0dc9f`）。
+  - 实机界面验收：真实 Harness 中临时注入虚构匿名 2 页漫画夹具并备份 SQLite，界面完成「手绘漫画 → 生成动态漫画 → AI 视频工坊审核面板 → 勾选方案确认 → 本地静图渲染」；成片 720×960 / 7.488 秒 / 30fps / H.264+AAC / 2 镜头（140679 bytes），ASS 字幕保留 3 句对白，音轨 mean -28.6 dB / max -6.1 dB；真实 `video` 元素 `readyState=4`；同源媒体 Range 206、下载附件及 SHA-256 一致；数据库视频项目 `draft`/r1/`source_type=comic`、导入 1 条、渲染 `succeeded`/`approved`/`paidCalls=false`/`networkUsed=false`/`remoteCalls=0`、费用 0、运行 0，原漫画与素材未变；1280×774 与 390×844 无横向溢出，主要控件 CSS 44px/46px，减少动画过渡 0.01ms 量级（验收中发现下载/下拉 40px、尝试记录 32px 已修复并重新部署复测）。验收后恢复备份、删除夹具并以无调试端口重启普通 Harness（5 进程，9222 关闭，v27 迁移正常）。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T41/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；真实渲染为本地 FFmpeg + Windows SAPI + 虚构夹具；Muse 分支仅由注入式本地运行器与合成 1 秒测试 MP4 验证请求/同意/重试语义，未触发真实 Muse。
+- 已知限制与后续事项：
+  - 实机界面验收使用脱敏虚构漫画夹具，完成后已清理并恢复备份；真实成片由同一次实机渲染与 E2E 覆盖。
+  - 无 Muse 的明确禁用/原因提示由隔离 E2E 与 SSR 测试覆盖；实机环境 Muse 选项可用但验收全程未同意远程调用，保持本地零付费模式。
+  - 下一可执行任务：T42（童话书转动画故事）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T41；未 push）

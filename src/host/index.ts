@@ -56,8 +56,9 @@ import { AssetService } from './openmontage/Asset'
 import { EditService } from './openmontage/Edit'
 import { ComposeService } from './openmontage/Compose'
 import { DeliveryService } from './openmontage/Delivery'
+import { ComicMotionRenderer } from './openmontage/ComicMotionRenderer'
 import { BridgeComposeToolRunner, resolveComposeBridgePaths, type ComposeToolRunner } from './openmontage/ComposeTools'
-import { BridgeAssetToolRunner, CompositeAssetToolRunner, type AssetToolRunner } from './openmontage/AssetTools'
+import { BridgeAssetToolRunner, CompositeAssetToolRunner, LocalSapiAssetToolRunner, type AssetToolRunner } from './openmontage/AssetTools'
 import { LocalSapiCapabilityProbe } from './openmontage/LocalSapiCapabilityProbe'
 import {
   HostTtsAssetToolRunner,
@@ -66,7 +67,7 @@ import {
 } from './openmontage/HostTtsProvider'
 import { MuseImageCapabilityProbe } from './openmontage/MuseImageCapabilityProbe'
 import { MuseImageAssetToolRunner } from './openmontage/MuseImageAssetToolRunner'
-import { MuseVideoCapabilityProbe } from './openmontage/MuseVideoCapabilityProbe'
+import { MuseVideoCapabilityProbe, listMuseVideoConfigs, museVideoProviderId } from './openmontage/MuseVideoCapabilityProbe'
 import { MuseVideoAssetToolRunner } from './openmontage/MuseVideoAssetToolRunner'
 import { ComfyUiCapabilityProbe } from './openmontage/ComfyUiCapabilityProbe'
 import { ComfyUiAssetToolRunner, ComfyUiResourceScheduler } from './openmontage/ComfyUiAssetToolRunner'
@@ -140,6 +141,8 @@ export interface Config {
   openmontageCompose?: ComposeService
   /** Optional delivery service override for embedding/testing. */
   openmontageDelivery?: DeliveryService
+  /** Optional comic motion renderer override for embedding/testing. */
+  openmontageComicMotion?: ComicMotionRenderer
   /** Optional compose tool runner override for embedding/testing. */
   openmontageComposeToolRunner?: ComposeToolRunner
   /** Optional asset tool runner override for embedding/testing. */
@@ -510,8 +513,24 @@ export async function apply(ctx: Context, config: Config = {}) {
             exportsRoot: storage.paths.exports,
           })
         : undefined)
-  openmontageStageQueue = config.openmontageEnabled === false || !openmontageRepo
+  const openmontageComicMotion = config.openmontageEnabled === false
     ? undefined
+    : config.openmontageComicMotion
+      ?? (openmontageRepo && openmontageWorkspace
+        ? (() => {
+            const museConfigs = listMuseVideoConfigs(settings)
+            const firstMuse = museConfigs[0]
+            return new ComicMotionRenderer({
+              repo: openmontageRepo,
+              workspace: openmontageWorkspace,
+              assets,
+              narrationRunner: new LocalSapiAssetToolRunner(),
+              videoRunner: firstMuse ? new MuseVideoAssetToolRunner({ settings, museTasks, assets }) : null,
+              museProvider: firstMuse ? museVideoProviderId(firstMuse.backendId) : null,
+            })
+          })()
+        : undefined)
+  openmontageStageQueue = config.openmontageEnabled === false || !openmontageRepo    ? undefined
     : new OpenMontageStageQueue({
         repo: openmontageRepo,
         tasks,
@@ -1282,7 +1301,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageLlm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageLlm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({
