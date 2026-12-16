@@ -2092,3 +2092,49 @@
   - 下一可执行任务：T49（clip-factory / podcast-repurpose）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T48；未 push）
+
+---
+
+## T49 — clip-factory / podcast-repurpose（2026-12-17）
+
+- 状态：已通过
+- 目标：从授权长视频抽取带时间码转录、精彩片段与竖屏/横屏裁切，保留原时间码、说话人与逐字字幕，生成多个候选片段供审核并本机渲染；真实长视频输出至少两段可播放、时间码可追溯短视频，字幕不越界、不虚构说话内容。
+- 修改文件：
+  - 新增 `src/shared/openmontage/clipPipeline.ts`：切片流水线、manifest、源视频许可、转录分段/说话人、候选片段、字幕安全区策略、预算、provider/capabilities、模板可用性、导入详情与渲染输出共享类型。
+  - 修改 `src/shared/openmontage/import.ts`：导入来源类型新增 `clip_pipeline`。
+  - 新增 `src/host/openmontage/ClipPipelineImport.ts`：动态解析真实上游 manifest（含 `tools_available`/子阶段工具）、禁用理由；解析内嵌/用户 SRT/VTT/`[时码]` 转录（兼容未闭合 VTT `<v>` 标签，纯文本无时间码拒绝），提取确定性候选片段与逐字字幕行；校验许可、源视频音画流、playbook/比例/帧率/候选数/时长/预算/provider；敏感文本脱敏；来源键 `clip-pipeline:<pipeline>:<hash12>`。
+  - 新增 `src/host/openmontage/ClipPipelineRenderer.ts`：本机 FFmpeg/FFprobe 真实裁切、按比例居中裁切（竖屏/方形/横屏）、ASS 字幕安全区烧录并保留源音频；输出候选 MP4/ASS/SRT、transcript/candidates/licenses/budget/sources 清单；媒体 Range/HEAD/416/下载；零付费/零远端/网络声明。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v35 重建导入快照/链接表 CHECK 允许 `clip_pipeline` 并保留既有数据；新增不可变 `video_project_clip_pipelines`（索引与不可变触发器）和可变 `video_project_clip_pipeline_renders`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：切片导入不可变保存/读取、渲染 upsert/读取（`output_json` 同步、失败清空）、级联删除与重复/哈希校验。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增 `.openmontage.clip.templates`、`.clip.import`、`.clip.render`、`.clip.render.media` 路由；幂等/冲突/未批准门禁、错误码映射、事件与默认渲染器接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增切片模板/导入/详情/渲染/媒体 URL 客户端封装与类型导出。
+  - 新增 `src/client/app/videoStudio/ClipPipelineLauncher.tsx`、`ClipPipelineReviewPanel.tsx`；修改 `VideoStudioPage.tsx`：长视频/播客切片导入弹窗与审核面板（模板/playbook/比例/帧率/候选数/预算、源视频与许可、粘贴/上传/内嵌转录、候选时间码与说话人表、字幕安全区策略、人工确认与初始禁用渲染、逐候选播放/下载/规格与交付清单），修正分段/候选从 1 开始的编号；复用 `mediaPipeline.css` 与 `.pa-root` 容器查询窄屏、44px 主要控件、减少动画降级。
+  - 新增 `src/host/openmontage/ClipPipelineImport.test.ts`、`src/host/storage/videoProjectClipPipelineRepository.test.ts`、`src/client/app/videoStudio/clipPipelineReviewUi.test.tsx`、`src/host/openmontage/ClipPipeline.e2e.test.ts`。
+  - 修改 `src/host/storage/videoProjectAnimationRepository.test.ts`、`videoProjectGithubRepository.test.ts`、`videoProjectMediaPipelineRepository.test.ts`、`videoProjectReferenceRepository.test.ts`、`videoProjectScreenDemoRepository.test.ts`：schema version 断言更新至 35。
+  - 新增 `docs/openmontage/evidence/T49/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T49 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/openmontage/ClipPipeline.e2e.test.ts`
+  - `pnpm vitest run src/host/openmontage/ClipPipelineImport.test.ts src/host/openmontage/ClipPipeline.e2e.test.ts src/host/storage/videoProjectClipPipelineRepository.test.ts src/client/app/videoStudio/clipPipelineReviewUi.test.tsx src/host/storage/videoProjectAnimationRepository.test.ts src/host/storage/videoProjectGithubRepository.test.ts src/host/storage/videoProjectReferenceRepository.test.ts src/host/storage/videoProjectScreenDemoRepository.test.ts src/host/storage/videoProjectMediaPipelineRepository.test.ts src/host/storage/videoProjectRepository.test.ts src/host/openmontage/OpenMontageSecurity.test.ts src/host/openmontage/PipelineService.test.ts src/client/app/videoStudio/videoStudioUi.test.tsx src/host/openmontage/HostApi.e2e.test.ts`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 回归聚焦测试 14 files / 95 tests passed：切片导入 6（真实 manifest 解析/禁用理由/转录解析与拒绝矩阵/确定性候选/字幕换行与安全区/脱敏）、存储 4（v35 表/索引/触发器与 `clip_pipeline`、不可变/重复/级联、渲染 upsert/失败清空、v34→v35 迁移保留数据）、审核 UI 4、真实 E2E 3（真实 SQLite/路由/FFmpeg 渲染/ASS 逐字与安全区/交付 JSON/媒体 Range/HEAD/416/下载/外部 fetch 为空；podcast 粘贴与内嵌字幕、拒绝矩阵；缺失 manifest 禁用理由）；既有存储仓库 26、安全 18、流水线服务 9、视频工坊 UI 2、Host API E2E 19。
+  - `pnpm build`：退出码 0（tsdown ESM 28 files，3883.95 kB）；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中通过「拍片哥工作台 → AI 视频工坊 → 长视频/播客切片」用本机合成虚构 12s 640×360 30fps H.264/AAC `long-video.mp4` 与 4 段×3s 带说话人时间码 SRT 完成两模板：
+    - `clip-factory` 草稿 `65e6b40c…`（来源 `clip-pipeline:clip-factory:dacadb5abec2`，9:16 720×1280 24fps，clip-factory v2.0，2 个远端/生成工具禁用）：2 个候选 `candidate-01` `00:00:00.000–00:00:09.000`（seg-001–003，说话人A/B，3 行字幕）与 `candidate-02` `00:00:09.000–00:00:12.000`（seg-004，说话人B，1 行字幕）；确认前禁用门禁生效；界面渲染成功，两个 `<video>` readyState=4、720×1280、9.00s/3.00s 无错误，文件 177687 B（SHA `9b2e66ec4e5c…`）/61092 B（SHA `e74b2938271a…`）为 H.264/AAC；ASS `PlayResX 720/PlayResY 1280/WrapStyle 2`，最长行 20/21 字符（≤24）、行 1、结束 9s/3s 未越界、ASS 文本与计划逐字一致；sources/licenses/budget JSON 声明本机真实源、转录来自提供文本、不虚构说话/字幕、安全区内、零付费/远端/网络。
+    - `podcast-repurpose` 草稿 `6d209a16…`（来源 `clip-pipeline:podcast-repurpose:67a470040c4a`，16:9 1280×720 12fps，podcast-repurpose v2.0）：2 个候选同样保留原时间码与显式说话人；界面渲染成功，两个 `<video>` readyState=4、1280×720、9.00s/3.00s，文件 169505 B（SHA `f33bfa6247f6…`）/58955 B（SHA `c319b7610905…`）为 H.264/AAC；ASS `PlayResX 1280/PlayResY 720/WrapStyle 2`，最长行 20/21 字符（≤43）、文本逐字一致、未越界。
+    - 数据库两个项目均 `source_type=clip_pipeline`/`source_revision=1`，不可变提取 1 条、渲染 `succeeded/approved`（付费/远端/网络均 false/0/false），事件 `project.created` + `clip.pipeline.rendered`；文件 SHA/大小与数据库一致。媒体路由同源实测：完整 GET 200（177687/169505 B、`video/mp4`、`Accept-Ranges: bytes`）、默认候选 GET 200、Range 206 `bytes 0-99/<size>`、HEAD 200 空体、非法 Range 416 `bytes */<size>`、`download=1` 附件 `clip-factory-65e6b40c-candidate-02.mp4` / `podcast-repurpose-6d209a16-candidate-02.mp4`、未知候选 422 `CLIP_PIPELINE_INVALID`。
+    - 响应式/可达性：1280×774 无横向溢出；390×844 文档/`.pa-root`/审核面板/弹窗无页面级横向溢出（审核面板 364.6/363）；`prefers-reduced-motion: reduce` 命中，`.pa-clip` 动画/过渡降为 `1e-05s`；渲染按钮高度 44px。
+  - 清理与恢复：删除 2 个测试项目目录与 2 个合成上传素材文件，恢复验收前 SQLite 备份并普通模式重启 Harness；`user_version=35`、`foreign_key_check` 为空、既有 5 项目 / 130 素材 / 64 事件保留、切片提取/渲染表为空、9222 关闭。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T49/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；导入/渲染显式 `paidCalls: false`、`remoteCalls: 0`、`networkUsed: false`；自动化 E2E 外部 fetch 为空；实机仅使用本机合成虚构长视频/SRT 与本机 FFmpeg/FFprobe。
+- 已知限制与后续事项：
+  - 本机未配置离线 ASR，转录仅来自源视频内嵌字幕或用户提供带时间码文本；纯文本无时间码明确拒绝，不推测时间码、说话人或说话内容。
+  - 本地仅开放 `local-ffmpeg-clips`；manifest 声明的远端检索/生成工具全部禁用并逐项展示禁用理由。
+  - 修复了 VTT 未闭合 `<v>` 标签导致说话人被识别为未标注的问题，以及审核界面分段/候选编号从 0 开始的显示问题，并补充回归测试。
+  - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T50（talking-head / avatar-spokesperson）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T49；未 push）

@@ -49,6 +49,21 @@ import {
 } from './MediaPipelineImport'
 import type { MediaPipelineRenderer } from './MediaPipelineRenderer'
 import {
+  ClipPipelineError,
+  buildClipPipelineImport,
+  buildClipTemplateAvailability,
+  computeClipSourceHash,
+  isOpenMontageClipPipeline,
+  type ClipTranscriptSourceInput,
+} from './ClipPipelineImport'
+import type { ClipPipelineRenderer } from './ClipPipelineRenderer'
+import {
+  OPENMONTAGE_CLIP_PIPELINES,
+  OPENMONTAGE_CLIP_PIPELINE_SOURCE_TYPE,
+  type OpenMontageClipPipeline,
+  type OpenMontageClipTranscriptOrigin,
+} from '../../shared/openmontage/clipPipeline'
+import {
   OPENMONTAGE_MEDIA_PIPELINES,
   OPENMONTAGE_MEDIA_PIPELINE_SOURCE_TYPE,
   type OpenMontageMediaBeatInput,
@@ -309,6 +324,24 @@ const MEDIA_PIPELINE_RENDER_KEYS = new Set([
   'clientRequestId',
   'approvePlan',
 ])
+const CLIP_PIPELINE_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'brief',
+  'playbook',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+  'requestedProvider',
+  'candidateCount',
+  'minClipDurationSec',
+  'maxClipDurationSec',
+  'sourceVideo',
+  'transcript',
+])
+const CLIP_PIPELINE_RENDER_KEYS = new Set([
+  'clientRequestId',
+  'approvePlan',
+])
 const REFERENCE_IMPORT_KEYS = new Set([
   ...CREATE_KEYS,
   'sourceMode',
@@ -371,6 +404,7 @@ export interface OpenMontageApiServiceOptions {
   screenDemo?: ScreenDemoRenderer
   animation?: AnimationRenderer
   mediaPipeline?: MediaPipelineRenderer
+  clipPipeline?: ClipPipelineRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -584,6 +618,11 @@ export function httpStatusForOpenMontageCode(code: string): number {
   if (code === 'MEDIA_PIPELINE_PLAN_NOT_APPROVED') return 409
   if (code === 'MEDIA_PIPELINE_SERVICE_UNAVAILABLE') return 503
   if (code === 'MEDIA_PIPELINE_RENDER_FAILED') return 500
+  if (code === 'CLIP_PIPELINE_INVALID' || code === 'CLIP_PIPELINE_MANIFEST_INVALID' || code === 'CLIP_PIPELINE_TEMPLATE_UNAVAILABLE' || code === 'CLIP_PIPELINE_PROVIDER_UNAVAILABLE' || code === 'CLIP_PIPELINE_SOURCE_INVALID' || code === 'CLIP_PIPELINE_LICENSE_REQUIRED' || code === 'CLIP_PIPELINE_TRANSCRIPT_REQUIRED' || code === 'CLIP_PIPELINE_TRANSCRIPT_INVALID') return 422
+  if (code === 'CLIP_PIPELINE_IMPORT_NOT_FOUND' || code === 'CLIP_PIPELINE_STATE_NOT_FOUND') return 404
+  if (code === 'CLIP_PIPELINE_PLAN_NOT_APPROVED') return 409
+  if (code === 'CLIP_PIPELINE_SERVICE_UNAVAILABLE') return 503
+  if (code === 'CLIP_PIPELINE_RENDER_FAILED') return 500
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
   if (code === 'SCREEN_DEMO_RENDER_FAILED') return 500
@@ -618,6 +657,7 @@ export class OpenMontageApiService {
   private readonly screenDemo?: ScreenDemoRenderer
   private readonly animation?: AnimationRenderer
   private readonly mediaPipeline?: MediaPipelineRenderer
+  private readonly clipPipeline?: ClipPipelineRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -648,6 +688,7 @@ export class OpenMontageApiService {
     this.screenDemo = options.screenDemo
     this.animation = options.animation
     this.mediaPipeline = options.mediaPipeline
+    this.clipPipeline = options.clipPipeline
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -4958,6 +4999,551 @@ export class OpenMontageApiService {
 
   private mapMediaPipelineError(cause: unknown): unknown {
     if (cause instanceof MediaPipelineError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async getClipPipelineTemplates(): Promise<OpenMontageApiResult> {
+    const clipPipeline = this.clipPipeline
+    const capabilities = clipPipeline
+      ? await clipPipeline.getCapabilities()
+      : {
+          localRenderAvailable: false,
+          localRenderReason: '切片渲染服务未配置',
+          ffmpegPath: 'ffmpeg',
+          ffprobePath: 'ffprobe',
+        }
+    const templates = OPENMONTAGE_CLIP_PIPELINES.map((pipeline) => {
+      let manifest: { name: string; version: string; manifestHash: string; manifest: Record<string, unknown> } | null = null
+      let manifestError: string | null = null
+      if (!this.pipeline) {
+        manifestError = '流水线 manifest 服务不可用，无法读取真实模板 manifest'
+      } else {
+        try {
+          const loaded = this.pipeline.loadManifest(pipeline)
+          manifest = {
+            name: loaded.name,
+            version: typeof loaded.manifest.version === 'string' ? loaded.manifest.version : '0',
+            manifestHash: loaded.manifestHash,
+            manifest: loaded.manifest,
+          }
+        } catch (cause) {
+          manifestError = cause instanceof Error
+            ? redactBridgeText(cause.message)
+            : `无法读取真实 ${pipeline} manifest`
+        }
+      }
+      return buildClipTemplateAvailability({
+        pipeline,
+        manifest,
+        manifestError,
+        capabilities,
+      })
+    })
+    return {
+      status: 200,
+      response: {
+        templates,
+        paidCalls: false,
+        remoteCalls: 0,
+        networkUsed: false,
+        transcriptMode: 'embedded_or_provided_only',
+      },
+    }
+  }
+
+  async importClipPipelineProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, CLIP_PIPELINE_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!isOpenMontageClipPipeline(pipeline)) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_INVALID', '仅支持 clip-factory、podcast-repurpose 两种切片流水线', 422)
+    }
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    const brief = requireOptionalString(allowed.brief, 'brief', 4000)
+    const playbook = requireOptionalString(allowed.playbook, 'playbook', 80)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const requestedProvider = requireOptionalString(allowed.requestedProvider, 'requestedProvider', 80)
+    const aspectRatio = requireOptionalString(allowed.aspectRatio, 'aspectRatio', 16)
+    const numeric = (value: unknown, name: string): number | undefined => {
+      if (value === undefined || value === null || value === '') return undefined
+      const parsed = Number(value)
+      if (!Number.isFinite(parsed)) {
+        throw new OpenMontageApiError('CLIP_PIPELINE_INVALID', `${name} 必须是数字`, 422)
+      }
+      return parsed
+    }
+    const fps = numeric(allowed.fps, 'fps')
+    const candidateCount = numeric(allowed.candidateCount, 'candidateCount')
+    const minClipDurationSec = numeric(allowed.minClipDurationSec, 'minClipDurationSec')
+    const maxClipDurationSec = numeric(allowed.maxClipDurationSec, 'maxClipDurationSec')
+    if (!isPlainObject(allowed.sourceVideo)) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_SOURCE_INVALID', 'sourceVideo 必须是包含 assetId 与授权许可的对象', 422)
+    }
+    const rawSource = allowed.sourceVideo
+    const sourceAssetId = requireNonEmptyString(rawSource.assetId, 'sourceVideo.assetId', 200)
+    if (!isPlainObject(allowed.transcript)) {
+      if (allowed.transcript !== undefined && allowed.transcript !== null) {
+        throw new OpenMontageApiError('CLIP_PIPELINE_TRANSCRIPT_INVALID', 'transcript 必须是包含 assetId 或 text 的对象', 422)
+      }
+    }
+    const rawTranscript = isPlainObject(allowed.transcript) ? allowed.transcript : {}
+    const transcriptAssetId = typeof rawTranscript.assetId === 'string' ? rawTranscript.assetId.trim() : ''
+    const transcriptText = typeof rawTranscript.text === 'string' ? rawTranscript.text : ''
+    const transcriptMode = typeof rawTranscript.mode === 'string' ? rawTranscript.mode.trim() : ''
+    if (!this.clipPipeline) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_SERVICE_UNAVAILABLE', '未配置切片渲染服务', 503)
+    }
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_SERVICE_UNAVAILABLE', '流水线 manifest 服务不可用，无法读取真实切片模板 manifest', 503)
+    }
+    if (!this.assets) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_SERVICE_UNAVAILABLE', '素材库服务不可用，无法读取源视频与转录文件', 503)
+    }
+    let loadedManifest: ReturnType<PipelineService['loadManifest']>
+    try {
+      loadedManifest = this.pipeline.loadManifest(pipeline)
+    } catch (cause) {
+      if (cause instanceof PipelineServiceError) {
+        if (cause.code === 'PIPELINE_NOT_FOUND') {
+          throw new OpenMontageApiError('CLIP_PIPELINE_MANIFEST_INVALID', cause.message, 422, { reason: cause.code })
+        }
+        throw this.mapPipelineError(cause)
+      }
+      throw cause
+    }
+    const manifestVersion = typeof loadedManifest.manifest.version === 'string' ? loadedManifest.manifest.version : '0'
+    const manifestInput = {
+      name: loadedManifest.name,
+      version: manifestVersion,
+      manifestHash: loadedManifest.manifestHash,
+      manifest: loadedManifest.manifest,
+    }
+    const capabilities = await this.clipPipeline.getCapabilities()
+    const availability = buildClipTemplateAvailability({
+      pipeline,
+      manifest: manifestInput,
+      manifestError: null,
+      capabilities,
+    })
+    if (!availability.available) {
+      throw new OpenMontageApiError(
+        'CLIP_PIPELINE_TEMPLATE_UNAVAILABLE',
+        `模板 ${pipeline} 当前不可用：${availability.disabledReasons.join('；')}`,
+        422,
+        { disabledReasons: availability.disabledReasons },
+      )
+    }
+    return this.runIdempotentAsync('project.clip.pipeline.import', key, {
+      pipeline,
+      title: titleInput ?? null,
+      brief: brief || null,
+      playbook: playbook || null,
+      aspectRatio: aspectRatio || null,
+      fps: fps ?? null,
+      candidateCount: candidateCount ?? null,
+      minClipDurationSec: minClipDurationSec ?? null,
+      maxClipDurationSec: maxClipDurationSec ?? null,
+      notes: notes || null,
+      requestedProvider: requestedProvider || null,
+      sourceVideo: allowed.sourceVideo,
+      transcript: allowed.transcript ?? null,
+      retentionPolicy,
+      newVersion,
+      settings: {
+        sourceAssetIds: allowed.sourceAssetIds ?? null,
+      },
+    }, undefined, async () => {
+      let probedSource: Awaited<ReturnType<ClipPipelineRenderer['probeSource']>>
+      try {
+        probedSource = await this.clipPipeline!.probeSource(sourceAssetId)
+      } catch (cause) {
+        throw this.mapClipPipelineError(cause)
+      }
+      let transcriptSource: ClipTranscriptSourceInput | null = null
+      try {
+        if (transcriptText.trim()) {
+          const trimmed = transcriptText.trimStart()
+          const origin: OpenMontageClipTranscriptOrigin = /^WEBVTT\b/i.test(trimmed)
+            ? 'provided_vtt'
+            : /^\[\s*\d/.test(trimmed)
+              ? 'provided_timed'
+              : 'provided_srt'
+          transcriptSource = {
+            originHint: origin,
+            sourceName: '用户粘贴时间码转录',
+            sourceAssetId: null,
+            sourceSha256: createHash('sha256').update(transcriptText, 'utf8').digest('hex'),
+            text: transcriptText,
+          }
+        } else if (transcriptAssetId) {
+          transcriptSource = this.clipPipeline!.readTranscriptAsset(transcriptAssetId)
+        } else if (transcriptMode !== 'none') {
+          transcriptSource = await this.clipPipeline!.extractEmbeddedSubtitle(sourceAssetId)
+        }
+      } catch (cause) {
+        throw this.mapClipPipelineError(cause)
+      }
+      if (!transcriptSource) {
+        throw new OpenMontageApiError(
+          'CLIP_PIPELINE_TRANSCRIPT_REQUIRED',
+          '需要提供带时间码的转录文本/SRT/VTT 文件，或源视频内嵌字幕；本机未配置离线 ASR，不虚构说话内容',
+          422,
+        )
+      }
+      let bundle: ReturnType<typeof buildClipPipelineImport>
+      try {
+        const rawBudget = isPlainObject(allowed.budget) ? allowed.budget : undefined
+        bundle = buildClipPipelineImport({
+          pipeline,
+          title: titleInput,
+          brief: brief || undefined,
+          playbook: playbook || undefined,
+          aspectRatio: aspectRatio || undefined,
+          fps,
+          candidateCount,
+          minClipDurationSec,
+          maxClipDurationSec,
+          notes: notes || undefined,
+          requestedProvider: requestedProvider || undefined,
+          manifest: manifestInput,
+          sourceVideo: {
+            assetId: sourceAssetId,
+            license: typeof rawSource.license === 'string' ? rawSource.license : '',
+            licenseUrl: typeof rawSource.licenseUrl === 'string' ? rawSource.licenseUrl : undefined,
+            author: typeof rawSource.author === 'string' ? rawSource.author : undefined,
+            usageNotes: typeof rawSource.usageNotes === 'string' ? rawSource.usageNotes : undefined,
+            sourceKind: typeof rawSource.sourceKind === 'string' ? rawSource.sourceKind : undefined,
+            probe: probedSource.probe,
+            resolved: probedSource.resolved,
+          },
+          transcriptSource,
+          budget: rawBudget
+            ? {
+                currency: typeof rawBudget.currency === 'string' ? rawBudget.currency : undefined,
+                capMinor: rawBudget.capMinor === undefined ? undefined : Number(rawBudget.capMinor),
+              }
+            : undefined,
+          capabilities,
+        })
+      } catch (cause) {
+        throw this.mapClipPipelineError(cause)
+      }
+      const extraction = bundle.extraction
+      let source: ReturnType<typeof normalizeProjectImportSource>
+      try {
+        source = normalizeProjectImportSource(bundle.source)
+      } catch (cause) {
+        if (cause instanceof ProjectImportError) {
+          throw new OpenMontageApiError('CLIP_PIPELINE_INVALID', `切片来源快照校验失败：${cause.message}`, 422)
+        }
+        throw cause
+      }
+      const defaultTitle = extraction.projectTitle.slice(0, 200) || '真实长视频切片'
+      const title = (redactSensitiveText(titleInput ?? defaultTitle).text.trim().slice(0, 200)) || '真实长视频切片'
+      const estimated = Math.max(1, Math.min(3600, Math.ceil(extraction.sourceVideo.probe.durationSec)))
+      const defaults: JsonObject = {
+        topic: `${title} 授权长视频切片`.slice(0, 4000),
+        language: extraction.transcript.language === 'unknown' ? 'zh-CN' : extraction.transcript.language,
+        durationSec: estimated,
+        aspectRatio: extraction.aspectRatio,
+        fps: extraction.fps,
+        budget: { currency: extraction.budget.currency, capMinor: extraction.budget.capMinor, requirePaidApproval: true },
+      }
+      const settings = {
+        ...defaults,
+        ...this.buildSettingsPatch(allowed, defaults),
+      }
+      this.validateSourceAssets(settings.sourceAssetIds)
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            manifestVersion: loadedManifest.view.version,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectClipPipelineImport({
+            projectId: project.id,
+            pipeline: extraction.pipeline,
+            sourceKey: source.id,
+            sourceHash: computeClipSourceHash(extraction),
+            extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+              clipPipelineExtraction: {
+                template: extraction.pipeline,
+                manifestName: extraction.manifest.name,
+                manifestVersion: extraction.manifest.version,
+                manifestHash: extraction.manifest.manifestHash,
+                playbook: extraction.playbook,
+                aspectRatio: extraction.aspectRatio,
+                candidateCount: extraction.candidates.length,
+                transcriptOrigin: extraction.transcript.origin,
+                transcriptSegmentCount: extraction.transcript.segmentCount,
+                sourceDurationSec: extraction.sourceVideo.probe.durationSec,
+                provider: extraction.provider.activeProvider,
+                budgetCapMinor: extraction.budget.capMinor,
+                estimatedCostMinor: 0,
+                redactionCount: extraction.redactionCount,
+                disabledTools: extraction.provider.tools.filter((tool) => !tool.available).map((tool) => tool.name),
+                noFabricatedSpeech: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // best effort
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (linkedAssetId) => this.repo.assetReferenceAvailability(linkedAssetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+        },
+      }
+    })
+  }
+
+  async getClipPipelineImport(projectId: string): Promise<OpenMontageApiResult> {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_CLIP_PIPELINE_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从长视频切片/播客切片流水线导入的，没有切片提取记录')
+    }
+    const clipRecord = this.repo.getProjectClipPipelineImport(project.id)
+    if (!clipRecord) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_IMPORT_NOT_FOUND', '该切片项目缺少转录、候选片段、源视频与许可提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const renderRecord = this.repo.getProjectClipPipelineRender(project.id)
+    const renderOptions = this.clipPipeline
+      ? await this.clipPipeline.getRenderOptions()
+      : {
+          rendererAvailable: false,
+          rendererReason: '切片渲染服务未配置',
+          ffmpegStageNote: '切片渲染服务未配置',
+        }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: clipRecord.extraction,
+        render: renderRecord?.state ?? null,
+        renderOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderClipPipeline(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, CLIP_PIPELINE_RENDER_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_PLAN_NOT_APPROVED', '需要先核对源视频、转录时间码、候选片段、字幕策略、许可与预算并显式确认渲染（approvePlan: true）')
+    }
+    const project = this.requireClipPipelineProject(projectId, '渲染切片候选')
+    if (!this.clipPipeline) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_SERVICE_UNAVAILABLE', '未配置切片渲染服务', 503)
+    }
+    const clipRecord = this.repo.getProjectClipPipelineImport(project.id)
+    if (!clipRecord) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_IMPORT_NOT_FOUND', '该切片项目缺少转录、候选片段、源视频与许可提取记录')
+    }
+    const planHash = this.clipPipeline.computePlanHash(clipRecord.extraction)
+    return this.runIdempotentAsync('project.clip.pipeline.render', key, {
+      projectId,
+      planHash,
+      approvePlan: true,
+    }, projectId, async () => {
+      try {
+        const render = await this.clipPipeline!.render({
+          projectId,
+          extraction: clipRecord.extraction,
+          approved: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'clip.pipeline.rendered',
+          payload: {
+            status: render.status,
+            pipeline: render.pipeline,
+            planHash: render.planHash,
+            outputPath: render.output?.path ?? null,
+            candidateCount: render.output?.candidateCount ?? null,
+            totalDurationSeconds: render.output?.totalDurationSeconds ?? null,
+            transcriptOrigin: render.output?.transcriptOrigin ?? null,
+            candidates: render.output?.candidates.map((candidate) => ({
+              candidateId: candidate.candidateId,
+              path: candidate.path,
+              sha256: candidate.sha256,
+              durationSeconds: candidate.durationSeconds,
+              width: candidate.width,
+              height: candidate.height,
+              sourceStartTimecode: candidate.sourceStartTimecode,
+              sourceEndTimecode: candidate.sourceEndTimecode,
+            })) ?? [],
+            budgetCostMinor: 0,
+            transcriptPath: render.output?.transcriptPath ?? null,
+            candidatesPath: render.output?.candidatesPath ?? null,
+            licensesPath: render.output?.licensesPath ?? null,
+            budgetPath: render.output?.budgetPath ?? null,
+            sourcesPath: render.output?.sourcesPath ?? null,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapClipPipelineError(cause)
+      }
+    })
+  }
+
+  getClipPipelineMedia(
+    projectId: string,
+    options: { candidateId?: string | null; rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.clipPipeline) {
+      throw new OpenMontageApiError('CLIP_PIPELINE_SERVICE_UNAVAILABLE', '未配置切片渲染服务', 503)
+    }
+    try {
+      return this.clipPipeline.getMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapClipPipelineError(cause)
+    }
+  }
+
+  private requireClipPipelineProject(projectId: string, actionLabel: string): VideoProjectRecord {
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许${actionLabel}`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_CLIP_PIPELINE_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', `该项目不是从长视频切片/播客切片流水线导入的，无法${actionLabel}`)
+    }
+    return project
+  }
+
+  private mapClipPipelineError(cause: unknown): unknown {
+    if (cause instanceof ClipPipelineError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

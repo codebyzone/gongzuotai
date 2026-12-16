@@ -25,6 +25,11 @@ import type {
   OpenMontageMediaPipelineExtraction,
   OpenMontageMediaPipelineRenderState,
 } from '../../shared/openmontage/mediaPipeline'
+import type {
+  OpenMontageClipPipeline,
+  OpenMontageClipPipelineExtraction,
+  OpenMontageClipPipelineRenderState,
+} from '../../shared/openmontage/clipPipeline'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -492,6 +497,30 @@ export interface VideoProjectMediaPipelineRenderRecord {
   updatedAt: string
 }
 
+export interface VideoProjectClipPipelineImportRecord {
+  projectId: string
+  pipeline: OpenMontageClipPipeline
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageClipPipelineExtraction
+  createdAt: string
+}
+
+export interface SaveVideoProjectClipPipelineImportInput {
+  projectId: string
+  pipeline: OpenMontageClipPipeline
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageClipPipelineExtraction
+}
+
+export interface VideoProjectClipPipelineRenderRecord {
+  projectId: string
+  state: OpenMontageClipPipelineRenderState
+  output: OpenMontageClipPipelineRenderState['output']
+  updatedAt: string
+}
+
 export interface VideoProjectReferenceAnalysisRecord {
   projectId: string
   sourceKey: string
@@ -631,6 +660,15 @@ interface ReferenceAnalysisRow {
 }
 
 interface MediaPipelineImportRow {
+  project_id: string
+  pipeline: string
+  source_key: string
+  source_hash: string
+  extraction_json: string
+  created_at: string
+}
+
+interface ClipPipelineImportRow {
   project_id: string
   pipeline: string
   source_key: string
@@ -2189,6 +2227,100 @@ export class VideoProjectRepository {
     const state = parseJsonValue(row.state_json, null) as OpenMontageMediaPipelineRenderState | null
     if (!state) return null
     const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageMediaPipelineRenderState['output'] : null
+    return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
+  }
+
+  saveProjectClipPipelineImport(input: SaveVideoProjectClipPipelineImportInput): VideoProjectClipPipelineImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const pipeline = assertNonEmptyString(input.pipeline, 'pipeline')
+    if (pipeline !== 'clip-factory' && pipeline !== 'podcast-repurpose') {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid clip pipeline')
+    }
+    const sourceKey = assertNonEmptyString(input.sourceKey, 'sourceKey')
+    const sourceHash = assertNonEmptyString(input.sourceHash, 'sourceHash')
+    if (!/^[a-f0-9]{64}$/i.test(sourceHash)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid clip pipeline source hash')
+    }
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid clip pipeline extraction')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_clip_pipelines (
+            project_id, pipeline, source_key, source_hash, extraction_json, created_at
+          ) VALUES (
+            @projectId, @pipeline, @sourceKey, @sourceHash, @extractionJson, @createdAt
+          )
+        `).run({
+          projectId,
+          pipeline,
+          sourceKey,
+          sourceHash: sourceHash.toLowerCase(),
+          extractionJson: JSON.stringify(input.extraction),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Clip pipeline import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectClipPipelineImport(projectId) as VideoProjectClipPipelineImportRecord
+    })
+  }
+
+  getProjectClipPipelineImport(projectId: string): VideoProjectClipPipelineImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_clip_pipelines WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as ClipPipelineImportRow | undefined
+    if (!row) return null
+    const pipeline: OpenMontageClipPipeline = row.pipeline === 'clip-factory' || row.pipeline === 'podcast-repurpose'
+      ? row.pipeline
+      : 'clip-factory'
+    return {
+      projectId: row.project_id,
+      pipeline,
+      sourceKey: row.source_key,
+      sourceHash: row.source_hash,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageClipPipelineExtraction,
+      createdAt: row.created_at,
+    }
+  }
+
+  saveProjectClipPipelineRender(projectId: string, state: OpenMontageClipPipelineRenderState): VideoProjectClipPipelineRenderRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid clip pipeline render state')
+    }
+    assertJsonObject(state as unknown as Record<string, unknown>, 'state')
+    if (!this.getProject(id)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    const now = new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_clip_pipeline_renders (project_id, state_json, output_json, updated_at)
+      VALUES (@projectId, @stateJson, @outputJson, @updatedAt)
+      ON CONFLICT(project_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        output_json = excluded.output_json,
+        updated_at = excluded.updated_at
+    `).run({
+      projectId: id,
+      stateJson: JSON.stringify(state),
+      outputJson: state.output ? JSON.stringify(state.output) : null,
+      updatedAt: now,
+    })
+    return this.getProjectClipPipelineRender(id) as VideoProjectClipPipelineRenderRecord
+  }
+
+  getProjectClipPipelineRender(projectId: string): VideoProjectClipPipelineRenderRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_clip_pipeline_renders WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GithubPromoRenderRow | undefined
+    if (!row) return null
+    const state = parseJsonValue(row.state_json, null) as OpenMontageClipPipelineRenderState | null
+    if (!state) return null
+    const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageClipPipelineRenderState['output'] : null
     return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
   }
 

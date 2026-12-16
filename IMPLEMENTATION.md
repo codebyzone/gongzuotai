@@ -573,7 +573,7 @@ stateDiagram-v2
 - [x] **T48｜cinematic / hybrid / documentary-montage**（P1；T34/T45）
   - 实施：分开启用电影短片、混合素材、纪录片；管理真实素材、故事结构、视频 provider、镜头连续性与音乐许可。
   - 验收：每个开放模板有真实短样片、预算和许可记录；无可用工具时仅展示禁用理由。
-- [ ] **T49｜clip-factory / podcast-repurpose**（P1；T15/T31/T45）
+- [x] **T49｜clip-factory / podcast-repurpose**（P1；T15/T31/T45）
   - 实施：从授权长视频抽取转录、精彩片段与竖屏裁切，保留原时间码、说话人、字幕；生成多个候选片段供审核。
   - 验收：真实长视频输出至少两段可播放、时间码可追溯短视频；字幕不越界，不虚构说话内容。
 - [ ] **T50｜talking-head / avatar-spokesperson**（P1；T35/T15）

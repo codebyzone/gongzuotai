@@ -83,6 +83,14 @@ import type {
   RenderOpenMontageMediaPipelineInput,
   RenderOpenMontageMediaPipelineResult,
 } from '../../../shared/openmontage/mediaPipeline'
+import type {
+  ImportOpenMontageClipPipelineProjectInput,
+  ImportOpenMontageClipPipelineResult,
+  OpenMontageClipPipelineImportDetail,
+  OpenMontageClipPipelineRenderState,
+  RenderOpenMontageClipPipelineInput,
+  RenderOpenMontageClipPipelineResult,
+} from '../../../shared/openmontage/clipPipeline'
 
 export type {
   ImportOpenMontageMediaPipelineProjectInput,
@@ -110,6 +118,35 @@ export type {
   RenderOpenMontageMediaPipelineInput,
   RenderOpenMontageMediaPipelineResult,
 } from '../../../shared/openmontage/mediaPipeline'
+
+export type {
+  ImportOpenMontageClipPipelineProjectInput,
+  ImportOpenMontageClipPipelineResult,
+  OpenMontageClipAspectRatio,
+  OpenMontageClipCandidate,
+  OpenMontageClipCandidateRenderOutput,
+  OpenMontageClipLanguage,
+  OpenMontageClipLicenseRecord,
+  OpenMontageClipPipeline,
+  OpenMontageClipPipelineCapabilities,
+  OpenMontageClipPipelineExtraction,
+  OpenMontageClipPipelineImportDetail,
+  OpenMontageClipPipelineRenderOutput,
+  OpenMontageClipPipelineRenderState,
+  OpenMontageClipProviderStatus,
+  OpenMontageClipRenderOptions,
+  OpenMontageClipSourceVideo,
+  OpenMontageClipSourceVideoInput,
+  OpenMontageClipSubtitleLine,
+  OpenMontageClipSubtitlePolicy,
+  OpenMontageClipTemplateAvailability,
+  OpenMontageClipTranscript,
+  OpenMontageClipTranscriptInput,
+  OpenMontageClipTranscriptOrigin,
+  OpenMontageClipTranscriptSegment,
+  RenderOpenMontageClipPipelineInput,
+  RenderOpenMontageClipPipelineResult,
+} from '../../../shared/openmontage/clipPipeline'
 
 export type {
   ImportOpenMontageAnimationProjectInput,
@@ -1037,6 +1074,57 @@ export function renderOpenMontageMediaPipeline(
 export function openMontageMediaPipelineMediaUrl(projectId: string, download = false, version?: string): string {
   const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
   return `${BASE}.openmontage.media.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
+}
+
+export function getOpenMontageClipPipelineTemplates(): Promise<{
+  templates: import('../../../shared/openmontage/clipPipeline').OpenMontageClipTemplateAvailability[]
+  paidCalls: false
+  remoteCalls: 0
+  networkUsed: false
+  transcriptMode: 'embedded_or_provided_only'
+}> {
+  return apiFetch('.openmontage.clip.templates')
+}
+
+export function importOpenMontageClipPipelineProject(
+  input: ImportOpenMontageClipPipelineProjectInput,
+): Promise<ImportOpenMontageClipPipelineResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageClipPipelineResult>('.openmontage.clip.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageClipPipelineImport(projectId: string): Promise<OpenMontageClipPipelineImportDetail> {
+  return apiFetch<OpenMontageClipPipelineImportDetail>(`.openmontage.clip.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageClipPipeline(
+  projectId: string,
+  input: RenderOpenMontageClipPipelineInput,
+): Promise<RenderOpenMontageClipPipelineResult> {
+  return apiFetch<RenderOpenMontageClipPipelineResult>(`.openmontage.clip.render?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId: input.clientRequestId, approvePlan: input.approvePlan }),
+  })
+}
+
+export function openMontageClipPipelineMediaUrl(
+  projectId: string,
+  candidateId?: string,
+  download = false,
+  version?: string,
+): string {
+  const params = new URLSearchParams({ id: projectId })
+  if (candidateId) params.set('candidate', candidateId)
+  if (download) params.set('download', '1')
+  if (version) params.set('v', version.slice(0, 12))
+  return `${BASE}.openmontage.clip.render.media?${params.toString()}`
 }
 
 export function importOpenMontageScreenDemoProject(

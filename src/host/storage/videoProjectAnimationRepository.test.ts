@@ -158,8 +158,8 @@ describe('video project animation persistence (migration v33)', () => {
   it('creates animation tables/indexes/triggers and allows animation import source type', () => {
     const { db } = openMigrated()
     try {
-      expect(latestSchemaVersion).toBe(34)
-      expect(getSchemaVersion(db)).toBe(34)
+      expect(latestSchemaVersion).toBe(35)
+      expect(getSchemaVersion(db)).toBe(35)
       const names = new Set((db.prepare(
         "SELECT name FROM sqlite_master WHERE name LIKE '%animation%' ORDER BY name",
       ).all() as Array<{ name: string }>).map((row) => row.name))
@@ -317,7 +317,7 @@ describe('video project animation persistence (migration v33)', () => {
     try {
       reopened.pragma('foreign_keys = ON')
       migrateDatabase(reopened)
-      expect(getSchemaVersion(reopened)).toBe(34)
+      expect(getSchemaVersion(reopened)).toBe(35)
       expect(reopened.pragma('foreign_key_check')).toEqual([])
       const snapshotRow = reopened.prepare('SELECT id, source_type, title FROM video_project_import_snapshots WHERE id = ?').get(snapshotId)
       expect(snapshotRow).toEqual({ id: snapshotId, source_type: 'gzh', title: '既有公众号导入' })
