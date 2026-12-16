@@ -7,9 +7,9 @@
 
 - 当前阶段：M5 跨工坊联动（M0–M4 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41、T42
+- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41、T42、T43
 - 进行中任务：无
-- 下一可执行任务：T43（RedFox 热点转解说视频）
+- 下一可执行任务：T44（GitHub 项目宣传片模板）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | M2 首条 AI 工作流 | 已完成 | T15–T24 全部通过 |
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
-| M5 跨工坊联动 | 进行中 | T39、T40、T41、T42 已通过，T43–T44 待执行 |
+| M5 跨工坊联动 | 进行中 | T39、T40、T41、T42、T43 已通过，T44 待执行 |
 | M6 高级视频 AI 功能 | 未开始 | |
 | M7 测试、安装与产品化 | 未开始 | |
 
@@ -1839,3 +1839,44 @@
   - 下一可执行任务：T43（RedFox 热点转解说视频）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T42；未 push）
+
+---
+
+## T43 — RedFox 热点转解说视频（2026-12-17）
+
+- 状态：已通过
+- 目标：优先只读缓存或已收藏选题，引用原始来源；无来源时显示待核实；任何 RedFox 额外付费调用需批准，不能后台刷新；缓存热点可转项目、零自动扣费、真实来源与事实审查可见、生成前用户批准。
+- 修改文件：
+  - 新增 `src/shared/openmontage/hotspotImport.ts`：热点来源（链接/核实状态）、事实审查项与汇总、口播段、分镜镜头、提取记录、导入详情/结果与批准输入/结果共享类型。
+  - 新增 `src/host/openmontage/HotspotVideoImport.ts`：离线从本地缓存/收藏快照生成 `version: 1.0` 提取记录，规范化来源 URL、生成真实来源与事实状态、4 段口播与 4 个 9:16 分镜、许可未声明、零付费标识；无来源时显示待核实并输出明确提醒。
+  - 修改 `src/host/hotspot/HotSpotService.ts`：新增只读 `getCachedTopicSnapshot`，优先本地收藏快照、其次本地 RedFox 缓存，绝不调用上游或刷新。
+  - 修改 `src/host/storage/migrations.ts`：新增迁移 v29，创建不可变 `video_project_hotspot_imports` 表、来源索引与不可变/批准不可变触发器。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增热点导入保存/读取与幂等批准，校验项目/版本/来源、级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`：新增热点导入（仅草稿、零副作用、幂等与显式新版本、重复版本返回已有项目 ID、非法/敏感字段 422）、详情、批准及 10 个生成/运行/审批入口的生成前批准门禁（`HOTSPOT_APPROVAL_REQUIRED`）。
+  - 修改 `src/host/api/routes/openmontage.ts`：新增认证路由 `GET/POST /api/paipiange.openmontage.hotspot.import`、`POST /api/paipiange.openmontage.hotspot.approve` 与错误码映射。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增热点导入/详情/批准客户端封装与类型导出。
+  - 修改 `src/client/app/hotspot/HotSpotPage.tsx`：列表、收藏与详情抽屉「转解说视频」入口，导入跳转视频工坊；重复导入直接打开已有草稿并提示复用。
+  - 新增 `src/client/app/videoStudio/HotspotImportReviewPanel.tsx`、`hotspotImportReview.css`；修改 `VideoStudioPage.tsx`、`WorkspacePage.tsx`、`PaipiangeRoot.tsx`：热点来源与核实状态、事实审查、口播/分镜、导入提醒、生成前批准区（确认复选框+备注+幂等批准+已批准状态）、无来源待核实提示、零付费标识与跨工坊跳转，容器查询窄屏、44px 控件、减少动画降级。
+  - 新增 `src/host/openmontage/HotspotVideoImport.test.ts`、`HotspotImport.e2e.test.ts`、`src/host/storage/videoProjectHotspotRepository.test.ts`、`src/client/app/videoStudio/hotspotImportReviewUi.test.tsx`；修改 `src/host/hotspot/HotSpotService.test.ts`。
+  - 新增 `docs/openmontage/evidence/T43/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T43 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm exec vitest run src/client/app/videoStudio/hotspotImportReviewUi.test.tsx`
+  - `pnpm exec vitest run src/host/storage/videoProjectHotspotRepository.test.ts src/host/hotspot/HotTopicRepository.test.ts src/host/openmontage/GzhVideoImport.test.ts src/host/openmontage/HotspotVideoImport.test.ts src/host/openmontage/ProjectImport.test.ts src/host/openmontage/HotspotImport.e2e.test.ts src/host/hotspot/HotSpotService.test.ts src/client/app/videoStudio/hotspotImportReviewUi.test.tsx`
+  - `pnpm exec vitest run src/host/openmontage/HostApi.e2e.test.ts src/client/app/videoStudio/videoStudioUi.test.tsx src/client/app/videoStudio/storybookImportReviewUi.test.tsx src/client/app/videoStudio/gzhImportReviewUi.test.tsx`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 审核 UI 测试 5 passed；聚焦测试 8 files / 92 tests passed（含真实 SQLite/API E2E：缓存热点导入草稿零阶段/费用/运行、真实来源与事实、4 段口播/4 个分镜、幂等与冲突、重复版本 409 返回已有项目、无来源待核实、收藏快照优先、未批准全部入口 409、批准幂等与门禁解除、`hotspot_cache`/`hotspot_favorites`/`hotspot_usage` 不变、`redfox.hk` 请求记录为空、事件与外键校验通过）。
+  - 回归：4 files / 32 tests passed（HostApi.e2e.test.ts 19 tests 约 105.8s）。
+  - `pnpm build`：退出码 0（tsdown ESM 28 files）；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中临时注入 3 个虚构匿名热点（缓存/收藏/无来源）并备份 SQLite；界面完成「全网热点 → 转解说视频 → AI 视频工坊审核面板」，展示 2 条真实来源（1 条外链可打开、1 条缺少链接待核实）、5 条事实审查、4 段口播、4 个分镜、6 条提醒及零付费/未刷新标识；批准按钮初始禁用，勾选确认并填写备注后批准成功，门禁解除；收藏抽屉入口显示「已优先使用本地收藏快照创建草稿」；无来源热点显示「来源待核实」与无来源说明；重复点击「转解说视频」直接打开已有已批准草稿且不新建、不扣费。数据库确认 `user_version=29`、3 个热点草稿项目 `draft`/r1/`source_type=hotspot`/`source_revision=1`、来源类型 `cache`/`favorite`/`cache`、批准时间与备注持久化、事件 `project.created`/`hotspot.import.approved`、阶段/产物/费用/运行均为 0、`hotspot_usage` 全程保持浏览器验收前 17/37 未变、`foreign_key_check` 为空。1280×774 与 390×844 无横向溢出，批准按钮/复选框标签/来源链接高度不小于 44px，减少动画过渡 `1e-05s`。验收后恢复备份、删除夹具工作目录与临时脚本/验证目录，并普通重启 Harness（5 进程，9222 关闭，自动迁移 v29，T43 表为空、触发器存在、5 个既有项目与热点缓存/收藏/用量保持原状）。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T43/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；导入显式 `paidCalls: false`、`remoteRefreshUsed: false`；E2E 包装 fetch 记录 `redfox.hk` 请求为空；实机验收仅使用本地虚构缓存/收藏快照，未触发 RedFox 刷新或额外扣费。
+- 已知限制与后续事项：
+  - 实机界面验收使用脱敏虚构热点夹具，完成后已清理并恢复备份；真实缓存/收藏优先、无来源待核实与零刷新语义由 E2E 与实机验收共同覆盖。
+  - 当前仅提供生成前一次性整体批准，批准后各生成阶段仍沿用各阶段自身的人工审批与费用保护；RedFox 额外付费刷新未接入自动流程，后续如需刷新须另行明确批准。
+  - 下一可执行任务：T44（GitHub 项目宣传片模板）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T43；未 push）

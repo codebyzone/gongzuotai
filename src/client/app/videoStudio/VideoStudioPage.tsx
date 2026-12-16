@@ -40,6 +40,7 @@ import { PostProductionPanel } from './PostProductionPanel'
 import { ComicImportReviewPanel } from './ComicImportReviewPanel'
 import { StorybookImportReviewPanel } from './StorybookImportReviewPanel'
 import { GzhImportReviewPanel } from './GzhImportReviewPanel'
+import { HotspotImportReviewPanel } from './HotspotImportReviewPanel'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import { PipelineTimelinePanel } from './PipelineTimelinePanel'
@@ -69,6 +70,7 @@ import projectReviewStyles from './projectReview.css?raw'
 import costPanelStyles from './costPanel.css?raw'
 import deliveryPanelStyles from './deliveryPanel.css?raw'
 import gzhImportReviewStyles from './gzhImportReview.css?raw'
+import hotspotImportReviewStyles from './hotspotImportReview.css?raw'
 import postProductionStyles from './postProduction.css?raw'
 import videoStudioStyles from './videoStudio.css?raw'
 
@@ -316,6 +318,7 @@ export function VideoStudioPage({
       <style>{postProductionStyles}</style>
       <style>{deliveryPanelStyles}</style>
       <style>{gzhImportReviewStyles}</style>
+      <style>{hotspotImportReviewStyles}</style>
       <style>{comicImportReviewStyles}</style>
       <style>{storybookImportReviewStyles}</style>
 
@@ -916,6 +919,7 @@ function ProjectDetailView({
           <ComicImportReviewPanel snapshot={snapshot} />
           <StorybookImportReviewPanel snapshot={snapshot} />
           <GzhImportReviewPanel snapshot={snapshot} />
+          <HotspotImportReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

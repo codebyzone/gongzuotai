@@ -439,6 +439,34 @@ describe('HotSpotService 收藏', () => {
     h.close()
   })
 
+  it('只读返回收藏或缓存快照且绝不触发上游请求', async () => {
+    const h = await openHarness({ enabled: true, apiKey: 'key-1' })
+    seed(h.repo, {
+      key: cacheKeyOf(AGGREGATE_QUERY),
+      query: AGGREGATE_QUERY,
+      items: [makeTopic('topic-1', '热点甲', 'https://example.com/a')],
+      fetchedAt: FIXED_MS,
+      expiresAt: FIXED_MS + 3600_000,
+    })
+    const cached = h.service.getCachedTopicSnapshot('topic-1')
+    expect(cached).toMatchObject({ origin: 'cache', favorite: null })
+    expect(cached?.topic.id).toBe('topic-1')
+    expect(h.service.getCachedTopicSnapshot('missing')).toBeNull()
+    expect(h.service.getCachedTopicSnapshot('')).toBeNull()
+
+    h.service.favorite('topic-1', AGGREGATE_QUERY)
+    const filtered = h.service.getCachedTopicSnapshot('topic-1')
+    expect(filtered).toMatchObject({ origin: 'favorite' })
+    expect(filtered?.favorite?.topicId).toBe('topic-1')
+    expect(filtered?.topic.title).toBe('热点甲')
+
+    expect(h.requests).toEqual([])
+    expect(h.postCalls).toEqual([])
+    expect(h.rankGets).toEqual([])
+    expect(h.rankPosts).toEqual([])
+    h.close()
+  })
+
   it('更新备注与状态并校验非法状态', async () => {
     const h = await openHarness({ enabled: true, apiKey: 'key-1' })
     seed(h.repo, {

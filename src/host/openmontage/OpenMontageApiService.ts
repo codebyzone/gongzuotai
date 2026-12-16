@@ -23,6 +23,8 @@ import {
   buildGzhVideoImport,
 } from './GzhVideoImport'
 import type { GzhPipelineService } from '../gzh/GzhPipelineService'
+import type { HotSpotService } from '../hotspot/HotSpotService'
+import { HotspotVideoImportError, buildHotspotVideoImport } from './HotspotVideoImport'
 import { ComicVideoImportError, buildComicVideoImport } from './ComicVideoImport'
 import { ComicMotionError, type ComicMotionRenderer } from './ComicMotionRenderer'
 import type { ComicRepository } from '../storage/comicRepository'
@@ -165,6 +167,17 @@ const STORYBOOK_IMPORT_KEYS = new Set([
   'newVersion',
   'retentionPolicy',
 ])
+const HOTSPOT_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'topicId',
+  'newVersion',
+  'retentionPolicy',
+])
+const HOTSPOT_APPROVAL_KEYS = new Set([
+  'clientRequestId',
+  'confirm',
+  'note',
+])
 const STORYBOOK_MOTION_KEYS = new Set([
   'clientRequestId',
   'mode',
@@ -205,6 +218,7 @@ export interface OpenMontageApiServiceOptions {
   composeService?: ComposeService
   delivery?: DeliveryService
   gzh?: GzhPipelineService
+  hotspot?: HotSpotService
   comicRepo?: ComicRepository
   comicMotion?: ComicMotionRenderer
   storybookService?: StorybookService
@@ -223,11 +237,11 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
-  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
+  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
   }
-  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'HOTSPOT_TOPIC_NOT_FOUND' || code === 'HOTSPOT_IMPORT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
   if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE') return 403
   if (
     code === 'REVISION_CONFLICT'
@@ -263,6 +277,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'IMPORT_VERSION_EXISTS'
     || code === 'SOURCE_REFERENCE_MISSING'
     || code === 'GZH_ARTICLE_NOT_APPROVED'
+    || code === 'HOTSPOT_APPROVAL_REQUIRED'
     || code === 'COMIC_PROJECT_NOT_READY'
     || code === 'COMIC_MOTION_PLAN_NOT_APPROVED'
     || code === 'COMIC_REMOTE_ASSET_CONSENT_REQUIRED'
@@ -400,6 +415,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'COMIC_MUSE_UNAVAILABLE'
     || code === 'STORYBOOK_SERVICE_UNAVAILABLE'
     || code === 'STORYBOOK_MOTION_SERVICE_UNAVAILABLE'
+    || code === 'HOTSPOT_SERVICE_UNAVAILABLE'
     || code === 'STORYBOOK_MUSE_UNAVAILABLE'
   ) return 503
   if (code === 'COST_NOT_FOUND') return 404
@@ -425,6 +441,7 @@ export class OpenMontageApiService {
   private readonly composeService?: ComposeService
   private readonly delivery?: DeliveryService
   private readonly gzh?: GzhPipelineService
+  private readonly hotspot?: HotSpotService
   private readonly comicRepo?: ComicRepository
   private readonly comicMotion?: ComicMotionRenderer
   private readonly storybookService?: StorybookService
@@ -449,6 +466,7 @@ export class OpenMontageApiService {
     this.composeService = options.composeService
     this.delivery = options.delivery
     this.gzh = options.gzh
+    this.hotspot = options.hotspot
     this.comicRepo = options.comicRepo
     this.comicMotion = options.comicMotion
     this.storybookService = options.storybookService
@@ -1198,6 +1216,339 @@ export class OpenMontageApiService {
         extraction: gzhRecord.extraction,
       }) as unknown as JsonObject,
     }
+  }
+
+  async importHotspotProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, HOTSPOT_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const topicId = requireNonEmptyString(allowed.topicId, 'topicId', 200)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    if (!this.hotspot) {
+      throw new OpenMontageApiError('HOTSPOT_SERVICE_UNAVAILABLE', '热点服务不可用，无法读取本地热点缓存', 503)
+    }
+    const cached = this.hotspot.getCachedTopicSnapshot(topicId)
+    if (!cached) {
+      throw new OpenMontageApiError('HOTSPOT_TOPIC_NOT_FOUND', '本地收藏与缓存中没有该热点；本接口不会自动刷新或调用 RedFox，请先在热点页刷新缓存后重试', 404, {
+        topicId,
+        remoteRefreshUsed: false,
+        paidCalls: false,
+      })
+    }
+    let bundle: ReturnType<typeof buildHotspotVideoImport>
+    try {
+      bundle = buildHotspotVideoImport(cached)
+    } catch (cause) {
+      if (cause instanceof HotspotVideoImportError) {
+        throw new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+      }
+      throw cause
+    }
+    let source: ReturnType<typeof normalizeProjectImportSource>
+    try {
+      source = normalizeProjectImportSource(bundle.source)
+    } catch (cause) {
+      if (cause instanceof ProjectImportError) {
+        throw new OpenMontageApiError('HOTSPOT_TOPIC_INVALID', `热点快照校验失败：${cause.message}`, 422)
+      }
+      throw cause
+    }
+    const defaultTitle = source.title.length > 200 ? source.title.slice(0, 200) : source.title
+    const title = allowed.title === undefined
+      ? requireNonEmptyString(defaultTitle, 'title', 200)
+      : requireNonEmptyString(allowed.title, 'title', 200)
+    const defaultTopic = source.title.length > 4000 ? source.title.slice(0, 4000) : source.title
+    const defaults: JsonObject = {
+      topic: defaultTopic,
+      language: 'zh-CN',
+      durationSec: Math.max(15, Math.min(300, Math.ceil(bundle.extraction.estimatedDurationSec))),
+      aspectRatio: '9:16',
+      fps: 30,
+      budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+      researchSources: bundle.researchSources,
+    }
+    const settings = {
+      ...defaults,
+      ...this.buildSettingsPatch(allowed, defaults),
+    }
+    this.validateSourceAssets(settings.sourceAssetIds)
+    const requestPayload = {
+      topicId,
+      topicRevision: source.revision,
+      sourceHash: source.snapshotHash,
+      topicOrigin: cached.origin,
+      title,
+      pipeline,
+      newVersion,
+      retentionPolicy,
+      settings,
+    }
+    return this.runIdempotentAsync('project.hotspot.import', key, requestPayload, undefined, async () => {
+      if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+        throw new OpenMontageApiError(
+          'SOURCE_REFERENCE_MISSING',
+          '来源热点已删除或引用缺失，按 require_source 策略拒绝导入；可改用 retain_snapshot 保留合法快照',
+          409,
+          {
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            retentionPolicy,
+          },
+        )
+      }
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            manifestVersion,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectHotspotImport({
+            projectId: project.id,
+            sourceTopicId: source.id,
+            sourceRevision: source.revision,
+            sourceOrigin: cached.origin,
+            extraction: bundle.extraction,
+            researchSources: bundle.researchSources,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteRefreshUsed: false,
+              },
+              hotspotExtraction: {
+                sourceTopicId: bundle.extraction.topicId,
+                snapshotOrigin: bundle.extraction.snapshotOrigin,
+                sourceCount: bundle.extraction.sources.length,
+                factCount: bundle.extraction.facts.length,
+                sourceState: bundle.extraction.sourceState,
+                requiresApproval: true,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // Keep original DB error; workspace cleanup is best-effort.
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (assetId) => this.repo.assetReferenceAvailability(assetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(bundle.extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteRefreshUsed: false,
+        },
+      }
+    })
+  }
+
+  getHotspotImport(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'hotspot') {
+      throw new OpenMontageApiError('HOTSPOT_IMPORT_NOT_FOUND', '该项目不是从热点选题导入的，没有热点提取记录')
+    }
+    const hotspotRecord = this.repo.getProjectHotspotImport(project.id)
+    if (!hotspotRecord) {
+      throw new OpenMontageApiError('HOTSPOT_IMPORT_NOT_FOUND', '该热点导入项目缺少来源与事实审查提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: hotspotRecord.extraction,
+        approval: {
+          approvedAt: hotspotRecord.approvedAt,
+          approvalNote: hotspotRecord.approvalNote,
+        },
+        paidCalls: false,
+        remoteRefreshUsed: false,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async approveHotspotImport(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, HOTSPOT_APPROVAL_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.confirm !== true) {
+      throw new OpenMontageApiError('HOTSPOT_APPROVAL_INVALID', '生成前必须先确认已核对来源与事实（confirm 必须为 true）', 422)
+    }
+    const note = allowed.note === undefined ? null : requireOptionalString(allowed.note, 'note', 2000).trim() || null
+    const requestPayload = { projectId, confirm: true, note }
+    return this.runIdempotentAsync('project.hotspot.approve', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      const record = this.repo.getProjectImport(project.id)
+      if (!record || record.snapshot.sourceType !== 'hotspot') {
+        throw new OpenMontageApiError('HOTSPOT_IMPORT_NOT_FOUND', '该项目不是从热点选题导入的，无法执行热点生成前批准')
+      }
+      const current = this.repo.getProjectHotspotImport(project.id)
+      if (!current) throw new OpenMontageApiError('HOTSPOT_IMPORT_NOT_FOUND', '该热点导入项目缺少来源与事实审查提取记录')
+      const alreadyApproved = current.approvedAt !== null
+      const updated = alreadyApproved ? current : this.repo.approveProjectHotspotImport(project.id, note)
+      if (!alreadyApproved) {
+        this.repo.appendEvent({
+          projectId: project.id,
+          eventType: 'hotspot.import.approved',
+          payload: {
+            topicId: updated.sourceTopicId,
+            approvedAt: updated.approvedAt,
+            approvalNote: updated.approvalNote,
+            sourceState: updated.extraction.sourceState,
+            factSummary: updated.extraction.factSummary,
+            paidCalls: false,
+            remoteRefreshUsed: false,
+          },
+        })
+      }
+      return {
+        status: 200,
+        projectId: project.id,
+        response: {
+          projectId: project.id,
+          approval: {
+            approvedAt: updated.approvedAt,
+            approvalNote: updated.approvalNote,
+          },
+          alreadyApproved,
+          paidCalls: false,
+          remoteRefreshUsed: false,
+        },
+      }
+    })
+  }
+
+  private assertHotspotGenerationApproved(project: VideoProjectRecord, operation: string): void {
+    if (project.sourceType !== 'hotspot') return
+    const record = this.repo.getProjectHotspotImport(project.id)
+    if (!record || record.approvedAt) return
+    throw new OpenMontageApiError(
+      'HOTSPOT_APPROVAL_REQUIRED',
+      `热点导入项目需先完成生成前批准：请核对来源与事实后再${operation}`,
+      409,
+      {
+        projectId: project.id,
+        topicId: record.sourceTopicId,
+        sourceState: record.extraction.sourceState,
+        factSummary: record.extraction.factSummary,
+        remoteRefreshUsed: false,
+        paidCalls: false,
+      },
+    )
   }
 
   async importComicProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
@@ -2318,6 +2669,7 @@ export class OpenMontageApiService {
     }
     return this.runIdempotentAsync('project.run', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '运行项目')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       if (project.revision !== expectedRevision) {
         throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
@@ -2532,6 +2884,7 @@ export class OpenMontageApiService {
     }
     return this.runIdempotentAsync('project.approve', key, requestPayload, projectId, async () => {
       const approvalProject = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(approvalProject, '审批项目')
       if (!approvalProject.archivedAt) this.assertCostProtectionAllows(approvalProject)
       if (this.script && stageKey === 'script' && this.isScriptStageManaged(projectId)) {
         try {
@@ -3389,6 +3742,7 @@ export class OpenMontageApiService {
     const requestPayload = { projectId }
     return this.runIdempotentAsync('project.research', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '生成研究简报')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
         throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许生成研究简报`)
@@ -3504,6 +3858,7 @@ export class OpenMontageApiService {
     const requestPayload = { projectId }
     return this.runIdempotentAsync('project.proposal', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '生成创意方案')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
         throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许生成创意方案`)
@@ -3659,6 +4014,7 @@ export class OpenMontageApiService {
     const requestPayload = { projectId }
     return this.runIdempotentAsync('project.script', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '生成脚本')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       try {
         const result = await this.script!.generate(projectId)
@@ -3783,6 +4139,7 @@ export class OpenMontageApiService {
     const requestPayload = { projectId }
     return this.runIdempotentAsync('project.scene-plan', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '生成分镜方案')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       try {
         const result = await this.scenePlan!.generate(projectId)
@@ -3913,6 +4270,7 @@ export class OpenMontageApiService {
     const requestPayload = { projectId }
     return this.runIdempotentAsync('project.assets', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '生成素材')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       try {
         const result = await this.assetService!.generate(projectId)
@@ -3966,6 +4324,7 @@ export class OpenMontageApiService {
     }
     return this.runIdempotentAsync('project.assets.regenerate', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '重新生成素材')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       try {
         const result = await this.assetService!.regenerateScene(
@@ -4044,6 +4403,7 @@ export class OpenMontageApiService {
     const requestPayload = { projectId }
     return this.runIdempotentAsync('project.edit', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '生成剪辑')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       try {
         const result = await this.editService!.generate(projectId)
@@ -4142,6 +4502,7 @@ export class OpenMontageApiService {
     const requestPayload = { projectId }
     return this.runIdempotentAsync('project.compose', key, requestPayload, projectId, async () => {
       const project = this.requireProject(projectId)
+      this.assertHotspotGenerationApproved(project, '合成成片')
       if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
       try {
         const result = await this.composeService!.generate(projectId)

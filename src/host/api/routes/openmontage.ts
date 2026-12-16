@@ -9,6 +9,7 @@ import {
 } from '../../openmontage/OpenMontageApiService'
 import { OpenMontageStageError } from '../../openmontage/OpenMontageStageQueue'
 import { GzhVideoImportError } from '../../openmontage/GzhVideoImport'
+import { HotspotVideoImportError } from '../../openmontage/HotspotVideoImport'
 import { ComicVideoImportError } from '../../openmontage/ComicVideoImport'
 import { ComicMotionError } from '../../openmontage/ComicMotionRenderer'
 import { StorybookVideoImportError } from '../../openmontage/StorybookVideoImport'
@@ -36,6 +37,12 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
     }
   }
   if (cause instanceof GzhVideoImportError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof HotspotVideoImportError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -235,6 +242,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     composeService: deps.openmontageCompose,
     delivery: deps.openmontageDelivery,
     gzh: deps.gzh,
+    hotspot: deps.hotspot,
     comicRepo: deps.comicRepo,
     comicMotion: deps.openmontageComicMotion,
     storybookService: deps.storybooks,
@@ -306,6 +314,24 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     }
     const body = await readJsonBody(request)
     const result = await api.importGzhProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.hotspot.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getHotspotImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importHotspotProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.hotspot.approve', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.approveHotspotImport(projectId, body, requestKey(request, body))
     return json(result.response, result.status)
   })
 

@@ -11,6 +11,7 @@ import type {
 import type { OpenMontageGzhExtraction } from '../../shared/openmontage/gzhImport'
 import type { OpenMontageComicExtraction, OpenMontageComicMotionState } from '../../shared/openmontage/comicImport'
 import type { OpenMontageStorybookExtraction, OpenMontageStorybookMotionState } from '../../shared/openmontage/storybookImport'
+import type { OpenMontageHotspotExtraction } from '../../shared/openmontage/hotspotImport'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -356,6 +357,28 @@ export interface VideoProjectStorybookMotionRecord {
   updatedAt: string
 }
 
+export interface VideoProjectHotspotImportRecord {
+  projectId: string
+  sourceTopicId: string
+  sourceRevision: number
+  sourceOrigin: 'favorite' | 'cache'
+  extraction: OpenMontageHotspotExtraction
+  researchSources: Record<string, unknown>[]
+  approvedAt: string | null
+  approvalNote: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SaveVideoProjectHotspotImportInput {
+  projectId: string
+  sourceTopicId: string
+  sourceRevision: number
+  sourceOrigin: 'favorite' | 'cache'
+  extraction: OpenMontageHotspotExtraction
+  researchSources: Record<string, unknown>[]
+}
+
 export interface SaveVideoProjectGzhImportInput {
   projectId: string
   sourceProjectId: string
@@ -386,6 +409,19 @@ interface ImportLinkRow {
   retention_policy: OpenMontageImportRetentionPolicy
   import_version: number
   created_at: string
+}
+
+interface HotspotImportRow {
+  project_id: string
+  source_topic_id: string
+  source_revision: number
+  source_origin: 'favorite' | 'cache'
+  extraction_json: string
+  research_sources_json: string
+  approved_at: string | null
+  approval_note: string | null
+  created_at: string
+  updated_at: string
 }
 
 interface GzhImportRow {
@@ -1323,6 +1359,91 @@ export class VideoProjectRepository {
       LIMIT 1
     `).get(type, id, sourceRevision) as ImportJoinedRow | undefined
     return row ? mapJoinedImport(row) : null
+  }
+
+  saveProjectHotspotImport(input: SaveVideoProjectHotspotImportInput): VideoProjectHotspotImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const sourceTopicId = assertNonEmptyString(input.sourceTopicId, 'sourceTopicId')
+    assertNonNegativeInteger(input.sourceRevision, 'sourceRevision')
+    if (input.sourceOrigin !== 'favorite' && input.sourceOrigin !== 'cache') {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid hotspot import sourceOrigin')
+    }
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid hotspot import extraction')
+    }
+    if (!Array.isArray(input.researchSources)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid hotspot import researchSources')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_hotspot_imports (
+            project_id, source_topic_id, source_revision, source_origin, extraction_json, research_sources_json,
+            approved_at, approval_note, created_at, updated_at
+          ) VALUES (
+            @projectId, @sourceTopicId, @sourceRevision, @sourceOrigin, @extractionJson, @researchSourcesJson,
+            NULL, NULL, @createdAt, @updatedAt
+          )
+        `).run({
+          projectId,
+          sourceTopicId,
+          sourceRevision: input.sourceRevision,
+          sourceOrigin: input.sourceOrigin,
+          extractionJson: JSON.stringify(input.extraction),
+          researchSourcesJson: JSON.stringify(input.researchSources),
+          createdAt: now,
+          updatedAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Hotspot import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectHotspotImport(projectId) as VideoProjectHotspotImportRecord
+    })
+  }
+
+  getProjectHotspotImport(projectId: string): VideoProjectHotspotImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_hotspot_imports WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as HotspotImportRow | undefined
+    if (!row) return null
+    return {
+      projectId: row.project_id,
+      sourceTopicId: row.source_topic_id,
+      sourceRevision: row.source_revision,
+      sourceOrigin: row.source_origin,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageHotspotExtraction,
+      researchSources: parseJsonValue(row.research_sources_json, []) as Record<string, unknown>[],
+      approvedAt: row.approved_at,
+      approvalNote: row.approval_note,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  }
+
+  approveProjectHotspotImport(projectId: string, note: string | null): VideoProjectHotspotImportRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    return this.transaction(() => {
+      const current = this.getProjectHotspotImport(id)
+      if (!current) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Hotspot import not found')
+      if (current.approvedAt) return current
+      const now = new Date().toISOString()
+      this.db.prepare(`
+        UPDATE video_project_hotspot_imports
+        SET approved_at = @approvedAt, approval_note = @approvalNote, updated_at = @updatedAt
+        WHERE project_id = @projectId AND approved_at IS NULL
+      `).run({
+        projectId: id,
+        approvedAt: now,
+        approvalNote: note,
+        updatedAt: now,
+      })
+      return this.getProjectHotspotImport(id) as VideoProjectHotspotImportRecord
+    })
   }
 
   saveProjectGzhImport(input: SaveVideoProjectGzhImportInput): VideoProjectGzhImportRecord {

@@ -1290,6 +1290,40 @@ const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 29,
+    name: 'openmontage-hotspot-video-import-extraction',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_project_hotspot_imports (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        source_topic_id TEXT NOT NULL CHECK(length(source_topic_id) > 0),
+        source_revision INTEGER NOT NULL CHECK(source_revision >= 0),
+        source_origin TEXT NOT NULL CHECK(source_origin IN ('favorite','cache')),
+        extraction_json TEXT NOT NULL CHECK(json_valid(extraction_json)),
+        research_sources_json TEXT NOT NULL CHECK(json_valid(research_sources_json)),
+        approved_at TEXT,
+        approval_note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_hotspot_imports_source
+        ON video_project_hotspot_imports(source_topic_id, source_revision);
+
+      CREATE TRIGGER IF NOT EXISTS video_project_hotspot_imports_immutable
+      BEFORE UPDATE OF source_topic_id, source_revision, source_origin, extraction_json, research_sources_json
+      ON video_project_hotspot_imports
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_hotspot_imports_immutable');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS video_project_hotspot_imports_approval_immutable
+      BEFORE UPDATE ON video_project_hotspot_imports
+      WHEN OLD.approved_at IS NOT NULL
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_hotspot_imports_approval_immutable');
+      END;
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

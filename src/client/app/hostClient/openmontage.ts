@@ -26,6 +26,13 @@ import type {
   RenderOpenMontageComicMotionResult,
 } from '../../../shared/openmontage/comicImport'
 import type {
+  ApproveOpenMontageHotspotImportInput,
+  ApproveOpenMontageHotspotImportResult,
+  ImportOpenMontageHotspotProjectInput,
+  ImportOpenMontageHotspotProjectResult,
+  OpenMontageHotspotImportDetail,
+} from '../../../shared/openmontage/hotspotImport'
+import type {
   ImportOpenMontageStorybookProjectInput,
   ImportOpenMontageStorybookProjectResult,
   OpenMontageStorybookImportDetail,
@@ -63,6 +70,21 @@ export type {
   RenderOpenMontageComicMotionInput,
   RenderOpenMontageComicMotionResult,
 } from '../../../shared/openmontage/comicImport'
+
+export type {
+  ApproveOpenMontageHotspotImportInput,
+  ApproveOpenMontageHotspotImportResult,
+  ImportOpenMontageHotspotProjectInput,
+  ImportOpenMontageHotspotProjectResult,
+  OpenMontageHotspotExtraction,
+  OpenMontageHotspotFact,
+  OpenMontageHotspotFactSummary,
+  OpenMontageHotspotImportDetail,
+  OpenMontageHotspotNarrationSegment,
+  OpenMontageHotspotSource,
+  OpenMontageHotspotStoryboardShot,
+  OpenMontageHotspotVerificationState,
+} from '../../../shared/openmontage/hotspotImport'
 
 export type {
   ImportOpenMontageStorybookProjectInput,
@@ -529,6 +551,37 @@ export function importOpenMontageGzhProject(
 
 export function getOpenMontageGzhImport(projectId: string): Promise<OpenMontageGzhImportDetail> {
   return apiFetch<OpenMontageGzhImportDetail>(`.openmontage.gzh.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function importOpenMontageHotspotProject(
+  input: ImportOpenMontageHotspotProjectInput,
+): Promise<ImportOpenMontageHotspotProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageHotspotProjectResult>('.openmontage.hotspot.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageHotspotImport(projectId: string): Promise<OpenMontageHotspotImportDetail> {
+  return apiFetch<OpenMontageHotspotImportDetail>(`.openmontage.hotspot.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function approveOpenMontageHotspotImport(
+  projectId: string,
+  input: ApproveOpenMontageHotspotImportInput,
+): Promise<ApproveOpenMontageHotspotImportResult> {
+  const body: Record<string, unknown> = { confirm: input.confirm }
+  if (input.clientRequestId !== undefined) body.clientRequestId = input.clientRequestId
+  if (input.note !== undefined) body.note = input.note
+  return apiFetch<ApproveOpenMontageHotspotImportResult>(`.openmontage.hotspot.approve?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 }
 
 export function importOpenMontageComicProject(

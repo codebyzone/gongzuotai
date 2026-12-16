@@ -14,6 +14,7 @@ import {
   Crosshair,
   DownloadSimple,
   FileCsv,
+  FilmSlate,
   FolderOpen,
   Lightbulb,
   MagnifyingGlass,
@@ -26,7 +27,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ARTICLE_PLATFORM_LABELS,
   HOT_PLATFORM_IDS,
@@ -57,6 +58,7 @@ import {
   type WorkDetail,
 } from '../../../shared/hotspot/types'
 import {
+  HostError,
   addHotFavorite,
   addSavedInspiration,
   createHotSpotGzhDraft,
@@ -69,6 +71,7 @@ import {
   getHotSpotList,
   getHotTranscriptTaskResult,
   getWorkDetail,
+  importOpenMontageHotspotProject,
   listHotFavorites,
   refreshHotRank,
   refreshHotSpot,
@@ -79,6 +82,7 @@ import {
   updateHotFavorite,
 } from '../hostClient'
 import { formatLocalTime, type ToastState } from '../primitives'
+import { createClientRequestId } from '../videoStudio/videoStudioModel'
 import { HotSpotConfigForm } from './HotSpotSettings'
 import hotspotStyles from './hotspot.css?raw'
 
@@ -164,10 +168,12 @@ export function HotSpotPage({
   onToast,
   onOpenSettings,
   onOpenGzhProject,
+  onOpenVideoProject,
 }: {
   onToast: (message: string, tone?: ToastState['tone']) => void
   onOpenSettings: () => void
   onOpenGzhProject: (projectId: string) => void
+  onOpenVideoProject: (projectId: string) => void
 }) {
   const [tab, setTab] = useState<'aggregate' | 'platform' | 'favorites' | 'articles' | 'ranks'>('aggregate')
   const [range, setRange] = useState<HotRange>('today')
@@ -189,6 +195,8 @@ export function HotSpotPage({
   const [drawStyleId, setDrawStyleId] = useState('')
   const [drawExtraRequirement, setDrawExtraRequirement] = useState('')
   const [busyTopicId, setBusyTopicId] = useState('')
+  const [videoBusyTopicId, setVideoBusyTopicId] = useState('')
+  const videoImportRequestRef = useRef<{ fingerprint: string; id: string } | null>(null)
 
   const [favorites, setFavorites] = useState<HotFavorite[]>([])
   const [favTotal, setFavTotal] = useState(0)
@@ -387,6 +395,49 @@ export function HotSpotPage({
       onToast(cause instanceof Error ? cause.message : '创建公众号项目失败', 'warning')
     } finally {
       setBusyTopicId('')
+    }
+  }
+
+  const importHotspotVideo = async (topic: RadarTopic) => {
+    if (videoBusyTopicId) return
+    setVideoBusyTopicId(topic.id)
+    try {
+      const fingerprint = topic.id
+      if (!videoImportRequestRef.current || videoImportRequestRef.current.fingerprint !== fingerprint) {
+        videoImportRequestRef.current = { fingerprint, id: createClientRequestId() }
+      }
+      const res = await importOpenMontageHotspotProject({
+        clientRequestId: videoImportRequestRef.current.id,
+        topicId: topic.id,
+        pipeline: 'animated-explainer',
+        retentionPolicy: 'retain_snapshot',
+      })
+      videoImportRequestRef.current = null
+      const projectId = typeof res.project.id === 'string' ? res.project.id : ''
+      if (!projectId) throw new Error('Host 未返回新视频项目 ID')
+      setDetail(null)
+      onToast(
+        res.duplicate
+          ? '已复用之前的视频草稿，正在打开 AI 视频工坊；未调用 RedFox、未自动扣费'
+          : '已创建热点解说视频草稿：仅只读本地缓存/收藏快照、零自动扣费、未刷新 RedFox；请核对来源与事实并完成生成前批准',
+        'success',
+      )
+      onOpenVideoProject(projectId)
+    } catch (cause) {
+      const existingProjectId = cause instanceof HostError && cause.code === 'IMPORT_VERSION_EXISTS'
+        && typeof cause.details?.existingProjectId === 'string'
+        ? cause.details.existingProjectId
+        : ''
+      if (existingProjectId) {
+        videoImportRequestRef.current = null
+        setDetail(null)
+        onToast('该热点已有解说视频草稿，已直接打开已有草稿；未重复创建、未调用 RedFox、未自动扣费', 'info')
+        onOpenVideoProject(existingProjectId)
+      } else {
+        onToast(cause instanceof Error ? cause.message : '创建热点解说视频草稿失败', 'warning')
+      }
+    } finally {
+      setVideoBusyTopicId('')
     }
   }
 
@@ -922,6 +973,9 @@ export function HotSpotPage({
               </button>
               <button type="button" className="pa-hot__btn" onClick={() => void writeGzh(topic)} disabled={busyTopicId === topic.id}>
                 <Newspaper aria-hidden="true" size={15} />写公众号
+              </button>
+              <button type="button" className="pa-hot__btn" onClick={() => void importHotspotVideo(topic)} disabled={videoBusyTopicId === topic.id} aria-label="转解说视频">
+                <FilmSlate aria-hidden="true" size={15} />{videoBusyTopicId === topic.id ? '创建中…' : '转解说视频'}
               </button>
             </div>
           </li>
@@ -1613,6 +1667,9 @@ export function HotSpotPage({
               <button type="button" className="pa-hot__btn" onClick={() => void writeGzh(favorite.topic)} disabled={busyTopicId === favorite.topicId}>
                 <Newspaper aria-hidden="true" size={15} />{busyTopicId === favorite.topicId ? '处理中…' : '写公众号'}
               </button>
+              <button type="button" className="pa-hot__btn" onClick={() => void importHotspotVideo(favorite.topic)} disabled={videoBusyTopicId === favorite.topicId} aria-label="转解说视频">
+                <FilmSlate aria-hidden="true" size={15} />{videoBusyTopicId === favorite.topicId ? '创建中…' : '转解说视频'}
+              </button>
               <button type="button" className="pa-hot__btn" data-danger="true" aria-label={`取消收藏 ${favorite.topic.title}`} onClick={() => void removeFavorite(favorite)}>
                 <Trash aria-hidden="true" size={15} />
               </button>
@@ -2206,6 +2263,21 @@ export function HotSpotPage({
                     disabled={busyTopicId === detail.id}
                   >
                     <Newspaper aria-hidden="true" size={16} />{busyTopicId === detail.id ? '处理中…' : '创建公众号创作项目'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <p className="pa-hot__section-title">转解说视频</p>
+                <p className="pa-hot__field-hint">只读本地收藏或 RedFox 缓存快照创建视频草稿：零付费、不后台刷新、不修改原热点；无来源时显示待核实，生成前需人工批准。</p>
+                <div className="pa-hot__field" style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="pa-hot__btn"
+                    onClick={() => void importHotspotVideo(detail)}
+                    disabled={videoBusyTopicId === detail.id}
+                  >
+                    <FilmSlate aria-hidden="true" size={16} />{videoBusyTopicId === detail.id ? '创建中…' : '转为解说视频草稿'}
                   </button>
                 </div>
               </div>

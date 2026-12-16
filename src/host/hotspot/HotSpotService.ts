@@ -1248,6 +1248,22 @@ export class HotSpotService {
     }
   }
 
+  /**
+   * 只读读取本地收藏或缓存中的热点快照（供 OpenMontage 导入使用）。
+   * 绝不调用 RedFox、不消耗预算、不刷新缓存。
+   */
+  getCachedTopicSnapshot(topicId: string): { topic: RadarTopic; origin: 'favorite' | 'cache'; favorite: HotFavorite | null } | null {
+    const id = String(topicId ?? '').trim().slice(0, 64)
+    if (!id) return null
+    const favorite = this.deps.repo.getFavorite(id)
+    if (favorite?.topic && typeof favorite.topic.id === 'string') {
+      return { topic: favorite.topic, origin: 'favorite', favorite }
+    }
+    const cached = this.deps.repo.findTopicById(id)
+    if (cached) return { topic: cached, origin: 'cache', favorite: null }
+    return null
+  }
+
   private resolveStyleId(raw: string | undefined): GzhStyleId {
     const styleId = String(raw ?? '').trim()
     if (styleId && isKnownStyleId(styleId)) return styleId as GzhStyleId
