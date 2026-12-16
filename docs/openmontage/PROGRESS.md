@@ -2003,3 +2003,45 @@
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T46；未 push）
 
+
+---
+
+## T47 — animation / character-animation 动画（2026-12-17）
+
+- 状态：已通过
+- 目标：动态识别两种 manifest、角色 spec/参考图、镜头动作、风格 playbook 与可用工具；区分 2D/3D 实际能力；每开放一种流水线至少一部真实动画样片并通过上游质检；角色不一致可单镜头重做。
+- 修改文件：
+  - 新增 `src/shared/openmontage/animation.ts`：两种流水线、真实 manifest 信息、角色 spec/参考图状态、镜头相机运动、角色动作时间轴、2D/3D 能力与输出规格、渲染状态/分镜尝试/输出与导入详情共享类型。
+  - 修改 `src/shared/openmontage/import.ts`：导入来源类型新增 `animation`。
+  - 新增 `src/host/openmontage/AnimationImport.ts`：动态识别 `animation` / `character-animation`，兼容真实上游 `required_tools` / `optional_tools` / `tools_available` 及 `sub_stages` 工具声明；校验名称/版本/哈希/阶段/playbook/所需工具、角色 spec 与可读图片参考图、镜头时长/重叠/帧率/比例/相机/动作、3D 镜头 422 `ANIMATION_3D_UNSUPPORTED` 与声明/可用 3D 工具明细；敏感文本自动脱敏只留计数；来源键 `animation:<pipeline>:<hash12>`。
+  - 新增 `src/host/openmontage/AnimationQA.ts`：上游 `character_qa_report` 形状校验、角色 artifacts 校验与 8 项真实 QA（schema/资产/关节 pivot/姿态/动作排期/抽帧运动/浏览器预览/抽帧样本），输出推荐动作与真实元数据。
+  - 新增 `src/host/openmontage/AnimationRenderer.ts`：本机 2D 确定性矢量软件光栅化 + FFmpeg 逐帧编码（H.264/AAC 静音占位、ASS 字幕）、自包含 `preview.html` 与无头浏览器预览截图、真实 3 帧运动比例与时长一致性检查、sources/artifacts/QA 报告；单镜头重做只重渲染目标镜头并校验调整参数、脱敏原因、拒绝无变化 SHA、保留其他镜头 SHA 后重新合成与质检。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v33 重建导入快照/链接表 CHECK 允许 `animation` 并保留既有数据；新增不可变 `video_project_animations`（索引与不可变触发器）与可变 `video_project_animation_renders`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：动画导入不可变保存/读取、渲染状态 upsert/读取（输出同步、失败清空）与级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增 `.animation.import` GET/POST、`.render` POST、`.shot.redo` POST、`.render.media` GET/HEAD；幂等/冲突/重复版本、标题脱敏、批准门禁、错误码映射与默认渲染器接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增动画导入/详情/渲染/单镜头重做/媒体 URL 客户端封装及类型导出。
+  - 新增 `src/client/app/videoStudio/AnimationLauncher.tsx`：AI 视频工坊「动画」导入弹窗（流水线/playbook/比例/标题/fps/brief、角色 spec 与参考图上传、色板/表情/动作、镜头时间/相机/维度/旁白、角色动作时间轴与中文错误）。
+  - 新增 `src/client/app/videoStudio/AnimationReviewPanel.tsx`、`animation.css`；修改 `VideoStudioPage.tsx`：仅动画项目显示，展示零付费/仅 2D 徽标、manifest/阶段/playbook/输出规格、2D/3D 能力与 3D 工具声明、角色与参考图 SHA、镜头与动作表、脱敏提示、人工确认与初始禁用渲染、渲染状态、分镜表与单镜头重做表单、8 项 QA、成片/下载；`.pa-root` 作用域、容器查询窄屏、44px 主要控件、减少动画降级。
+  - 新增 `src/host/openmontage/AnimationImport.test.ts`、`src/host/storage/videoProjectAnimationRepository.test.ts`、`src/client/app/videoStudio/animationReviewUi.test.tsx`、`src/host/openmontage/Animation.e2e.test.ts`。
+  - 修改 `src/host/storage/videoProjectGithubRepository.test.ts`、`src/host/storage/videoProjectReferenceRepository.test.ts`、`src/host/storage/videoProjectScreenDemoRepository.test.ts`：schema version 断言更新至 33。
+  - 新增 `docs/openmontage/evidence/T47/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T47 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/openmontage/AnimationImport.test.ts src/host/storage/videoProjectAnimationRepository.test.ts src/client/app/videoStudio/animationReviewUi.test.tsx src/host/openmontage/Animation.e2e.test.ts src/host/openmontage/ScreenDemo.e2e.test.ts src/host/openmontage/ScreenDemoImport.test.ts src/host/openmontage/PipelineService.test.ts src/host/openmontage/OpenMontageSecurity.test.ts src/host/storage/videoProjectRepository.test.ts src/host/storage/videoProjectScreenDemoRepository.test.ts`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 聚焦测试 10 files / 69 tests passed：动画导入 9（动态识别/真实 `tools_available` 与 `sub_stages`/导入包与参考图/拒绝矩阵/3D 422/脱敏/QA 校验）、动画存储 4（v33 表/索引/触发器/animation 来源、不可变/重复/级联、渲染 upsert/失败清空、v32→v33 迁移保留既有数据）、审核 UI 5、动画真实 E2E 2（character-animation 与 animation 双流水线真实渲染/QA/预览/sources/媒体 Range/HEAD/416/下载/单镜头重做保留其他镜头 SHA/外部 fetch 为空）、ScreenDemo E2E 1、ScreenDemo 导入 7、PipelineService 9、安全 18、既有仓库兼容 11+4。
+  - `pnpm build`：退出码 0（tsdown ESM 28 files，3676.45 kB）；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中通过「AI 视频工坊 → 动画」完成两部真实样片：character-animation 创建草稿 `9bb29903…`（参考图 470 B PNG SHA `ef9a32696273c6fc…`、2 个 1.2s 镜头、角色动作时间轴），渲染 1280×720 12 fps 2.40s H.264/AAC 95397 bytes `88670d3490fe2589…`，QA pass 8 项全 true、运动比例 10.90%、`chrome-headless-shell.exe` 预览；单镜头重做 shot-01 后重做次数 1/尝试 2 次、SHA 改变为 `85e8c7313ad305cd…` 且原因脱敏为 `主角配色与上一镜头不一致 [密钥已遮蔽]`，shot-02 SHA `0e5480a37fb060e6…` 不变，成片 SHA 更新并再次 QA pass（运动比例 11.87%）；animation 创建草稿 `c53f9cbf…`（`anime-ghibli`，识别 manifest 6 个声明 3D 工具且本机可用为空，角色 artifacts null），渲染 1280×720 12 fps 2.40s H.264/AAC 101043 bytes `38f834acfc4b127e…`，QA pass 8 项全 true、运动比例 22.37%、`character_qa_applicable: false`。标题/简报/重做原因中的虚构密钥与邮箱在项目、快照、审核面板、工作区与数据库均被脱敏且无原值；媒体完整 GET 200/95397 bytes 与输出 SHA 一致、Range 206 `bytes 0-99/95397` + ftyp、非法 Range 416、HEAD 200、下载附件名 `character-animation-9bb29903.mp4`；1280×774 与 390×844 无页面横向溢出（窄屏表格仅容器内滚动），重做按钮 44px，减少动画过渡 `0s`/动画 `none`。数据库 `user_version=33`、`foreign_key_check` 为空、费用仍 7 行无新增、外部付费/远端/网络声明均为零。验收后恢复 SQLite 备份并删除测试项目目录与上传素材，普通模式重启 Harness（5 进程、9222 关闭）自动迁移 v33 后动画表为空、既有 5 项目 / 130 素材 / 64 事件 / 7 费用一致。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T47/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；导入/渲染显式 `paidCalls: false`、`remoteCalls: 0`、`networkUsed: false`、`twoDOnly: true`、`threeDUsed: false`；自动化 E2E 记录外部 fetch 为空；实机仅使用本机合成虚构参考图与本机软件光栅化/FFmpeg/FFprobe/无头浏览器。
+- 已知限制与后续事项：
+  - 本机仅实现 2D 矢量软件光栅化；manifest 中的 3D 工具仅识别声明，不执行，3D 镜头明确拒绝。
+  - 音轨为静音 AAC 占位（无旁白合成），已在界面与 sources 如实说明。
+  - 修复了真实上游 manifest 使用 `tools_available`/`sub_stages` 声明工具而原解析器仅识别 `required_tools`/`optional_tools` 的问题，并新增回归单元测试。
+  - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T48（cinematic / hybrid / documentary-montage）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T47；未 push）

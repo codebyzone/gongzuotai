@@ -37,6 +37,14 @@ import { GithubPromoError, type GithubPromoRenderer } from './GithubPromoRendere
 import { ReferenceAnalysisError, type ReferenceAnalysisService } from './ReferenceAnalysisService'
 import { ScreenDemoError, buildScreenDemoImport, redactSensitiveText } from './ScreenDemoImport'
 import type { ScreenDemoRenderer } from './ScreenDemoRenderer'
+import { AnimationError, buildAnimationImport, computeAnimationSourceHash } from './AnimationImport'
+import type { AnimationRenderer } from './AnimationRenderer'
+import type {
+  OpenMontageAnimationCharacterInput,
+  OpenMontageAnimationSceneInput,
+  OpenMontageAnimationShotActionOverride,
+  OpenMontageAnimationShotTweak,
+} from '../../shared/openmontage/animation'
 import {
   OPENMONTAGE_SCREEN_DEMO_PIPELINE,
   type OpenMontageScreenDemoRedactionInput,
@@ -248,6 +256,27 @@ const SCREEN_DEMO_RENDER_KEYS = new Set([
   'clientRequestId',
   'approvePlan',
 ])
+const ANIMATION_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'brief',
+  'playbook',
+  'scenes',
+  'characters',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+])
+const ANIMATION_RENDER_KEYS = new Set([
+  'clientRequestId',
+  'approvePlan',
+])
+const ANIMATION_SHOT_REDO_KEYS = new Set([
+  'clientRequestId',
+  'shotId',
+  'reason',
+  'characterTweaks',
+  'actionOverrides',
+])
 const REFERENCE_IMPORT_KEYS = new Set([
   ...CREATE_KEYS,
   'sourceMode',
@@ -308,6 +337,7 @@ export interface OpenMontageApiServiceOptions {
   githubPromo?: GithubPromoRenderer
   referenceAnalysis?: ReferenceAnalysisService
   screenDemo?: ScreenDemoRenderer
+  animation?: AnimationRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -511,6 +541,11 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'REFERENCE_SERVICE_UNAVAILABLE'
     || code === 'SCREEN_DEMO_SERVICE_UNAVAILABLE'
   ) return 503
+  if (code === 'ANIMATION_INVALID' || code === 'ANIMATION_MANIFEST_INVALID' || code === 'ANIMATION_3D_UNSUPPORTED' || code === 'ANIMATION_ASSET_INVALID') return 422
+  if (code === 'ANIMATION_IMPORT_NOT_FOUND' || code === 'ANIMATION_STATE_NOT_FOUND' || code === 'ANIMATION_SHOT_NOT_FOUND') return 404
+  if (code === 'ANIMATION_PLAN_NOT_APPROVED') return 409
+  if (code === 'ANIMATION_SERVICE_UNAVAILABLE') return 503
+  if (code === 'ANIMATION_RENDER_FAILED' || code === 'ANIMATION_QA_FAILED') return 500
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
   if (code === 'SCREEN_DEMO_RENDER_FAILED') return 500
@@ -543,6 +578,7 @@ export class OpenMontageApiService {
   private readonly githubPromo?: GithubPromoRenderer
   private readonly referenceAnalysis?: ReferenceAnalysisService
   private readonly screenDemo?: ScreenDemoRenderer
+  private readonly animation?: AnimationRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -571,6 +607,7 @@ export class OpenMontageApiService {
     this.githubPromo = options.githubPromo
     this.referenceAnalysis = options.referenceAnalysis
     this.screenDemo = options.screenDemo
+    this.animation = options.animation
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -3867,6 +3904,520 @@ export class OpenMontageApiService {
 
   private mapScreenDemoError(cause: unknown): unknown {
     if (cause instanceof ScreenDemoError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async importAnimationProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, ANIMATION_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (pipeline !== 'animation' && pipeline !== 'character-animation') {
+      throw new OpenMontageApiError('ANIMATION_INVALID', '仅支持 animation 与 character-animation 两种真实动画流水线', 422)
+    }
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    const brief = requireOptionalString(allowed.brief, 'brief', 4000)
+    const playbook = requireOptionalString(allowed.playbook, 'playbook', 80)
+    const aspectRatio = requireOptionalString(allowed.aspectRatio, 'aspectRatio', 16)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const fps = allowed.fps === undefined ? undefined : Number(allowed.fps)
+    if (fps !== undefined && (!Number.isFinite(fps) || fps < 12 || fps > 60)) {
+      throw new OpenMontageApiError('ANIMATION_INVALID', 'fps 必须在 12–60 之间', 422)
+    }
+    if (!this.animation) {
+      throw new OpenMontageApiError('ANIMATION_SERVICE_UNAVAILABLE', '未配置动画渲染服务', 503)
+    }
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('ANIMATION_SERVICE_UNAVAILABLE', '流水线 manifest 服务不可用，无法读取真实动画 manifest', 503)
+    }
+    let loadedManifest: ReturnType<PipelineService['loadManifest']>
+    try {
+      loadedManifest = this.pipeline.loadManifest(pipeline)
+    } catch (cause) {
+      if (cause instanceof PipelineServiceError) {
+        if (cause.code === 'PIPELINE_NOT_FOUND') {
+          throw new OpenMontageApiError('ANIMATION_MANIFEST_INVALID', cause.message, 422, { reason: cause.code })
+        }
+        throw this.mapPipelineError(cause)
+      }
+      throw cause
+    }
+    const manifestVersion = typeof loadedManifest.manifest.version === 'string' ? loadedManifest.manifest.version : '0'
+    return this.runIdempotentAsync('project.animation.import', key, {
+      pipeline,
+      title: titleInput ?? null,
+      brief: brief || null,
+      playbook: playbook || null,
+      aspectRatio: aspectRatio || null,
+      fps: fps ?? null,
+      scenes: allowed.scenes ?? null,
+      characters: allowed.characters ?? null,
+      notes: notes || null,
+      retentionPolicy,
+      newVersion,
+      settings: {
+        topic: allowed.topic ?? null,
+        language: allowed.language ?? null,
+        durationSec: allowed.durationSec ?? null,
+        budget: allowed.budget ?? null,
+        sourceAssetIds: allowed.sourceAssetIds ?? null,
+        providerPreferences: allowed.providerPreferences ?? null,
+        researchSources: allowed.researchSources ?? null,
+      },
+    }, undefined, async () => {
+      let bundle: ReturnType<typeof buildAnimationImport>
+      try {
+        bundle = buildAnimationImport(
+          {
+            pipeline,
+            title: titleInput,
+            brief: brief || undefined,
+            playbook: playbook || undefined,
+            aspectRatio: aspectRatio || undefined,
+            fps,
+            manifest: {
+              name: loadedManifest.name,
+              version: manifestVersion,
+              manifestHash: loadedManifest.manifestHash,
+              manifest: loadedManifest.manifest,
+            },
+            scenes: (Array.isArray(allowed.scenes) ? allowed.scenes : []) as OpenMontageAnimationSceneInput[],
+            characters: Array.isArray(allowed.characters)
+              ? allowed.characters as OpenMontageAnimationCharacterInput[]
+              : undefined,
+          },
+          {
+            lookupAsset: (candidateId) => {
+              if (!this.assets) return null
+              const asset = this.assets.getById(candidateId)
+              if (!asset) return null
+              const deleted = asset.deletedAt !== null
+              const readable = !deleted && this.assets.readVerifiedContent(candidateId) !== null
+              return {
+                id: asset.id,
+                name: asset.name,
+                kind: asset.kind,
+                mimeType: asset.mimeType,
+                contentSha256: asset.contentSha256,
+                sizeBytes: asset.sizeBytes,
+                deleted,
+                readable,
+              }
+            },
+          },
+        )
+      } catch (cause) {
+        throw this.mapAnimationError(cause)
+      }
+      const extraction = bundle.extraction
+      let source: ReturnType<typeof normalizeProjectImportSource>
+      try {
+        source = normalizeProjectImportSource(bundle.source)
+      } catch (cause) {
+        if (cause instanceof ProjectImportError) {
+          throw new OpenMontageApiError('ANIMATION_INVALID', `动画来源快照校验失败：${cause.message}`, 422)
+        }
+        throw cause
+      }
+      const defaultTitle = extraction.projectTitle.slice(0, 200) || '动画项目'
+      const title = (redactSensitiveText(titleInput ?? defaultTitle).text.trim().slice(0, 200)) || '动画项目'
+      const estimated = Math.max(1, Math.min(300, Math.ceil(extraction.estimatedDurationSec)))
+      const defaults: JsonObject = {
+        topic: `${title} 动画`.slice(0, 4000),
+        language: 'zh-CN',
+        durationSec: estimated,
+        aspectRatio: extraction.capabilities.output.aspectRatio,
+        fps: extraction.capabilities.output.fps,
+        budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+      }
+      const settings = {
+        ...defaults,
+        ...this.buildSettingsPatch(allowed, defaults),
+      }
+      this.validateSourceAssets(settings.sourceAssetIds)
+      if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+        throw new OpenMontageApiError(
+          'SOURCE_REFERENCE_MISSING',
+          '来源动画素材快照引用缺失，按 require_source 策略拒绝导入',
+          409,
+          { sourceType: source.type, sourceId: source.id, sourceRevision: source.revision, retentionPolicy },
+        )
+      }
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            manifestVersion: loadedManifest.view.version,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectAnimationImport({
+            projectId: project.id,
+            pipeline: extraction.pipeline,
+            sourceKey: source.id,
+            sourceHash: computeAnimationSourceHash(extraction),
+            extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+              animationExtraction: {
+                manifestName: extraction.manifest.name,
+                manifestVersion: extraction.manifest.version,
+                manifestHash: extraction.manifest.manifestHash,
+                detectedPipeline: extraction.manifest.detectedPipeline,
+                playbook: extraction.playbook,
+                aspectRatio: extraction.capabilities.output.aspectRatio,
+                fps: extraction.capabilities.output.fps,
+                sceneCount: extraction.scenes.length,
+                characterCount: extraction.characters.length,
+                dimensions: [...new Set(extraction.scenes.map((scene) => scene.dimension))],
+                twoDSupported: true,
+                threeDSupported: false,
+                declared3DTools: extraction.capabilities.threeD.declaredTools,
+                localVectorRenderOnly: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // best effort
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (linkedAssetId) => this.repo.assetReferenceAvailability(linkedAssetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+          aiSimulatedUiUsed: false,
+          twoDOnly: true,
+          threeDUsed: false,
+        },
+      }
+    })
+  }
+
+  async getAnimationImport(projectId: string): Promise<OpenMontageApiResult> {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'animation') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从动画流水线导入的，没有动画提取记录')
+    }
+    const animationRecord = this.repo.getProjectAnimationImport(project.id)
+    if (!animationRecord) {
+      throw new OpenMontageApiError('ANIMATION_IMPORT_NOT_FOUND', '该动画项目缺少 manifest、角色与镜头提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const renderRecord = this.repo.getProjectAnimationRender(project.id)
+    const renderOptions = this.animation
+      ? await this.animation.getRenderOptions()
+      : {
+          rendererAvailable: false,
+          rendererReason: '动画渲染服务未配置',
+          twoDAvailable: false,
+          threeDAvailable: false,
+          threeDReason: '动画渲染服务未配置',
+          browserPreviewAvailable: false,
+          browserPreviewNote: '动画渲染服务未配置',
+        }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: animationRecord.extraction,
+        render: renderRecord?.state ?? null,
+        renderOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderAnimation(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, ANIMATION_RENDER_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('ANIMATION_PLAN_NOT_APPROVED', '需要先核对流水线 manifest、playbook、角色/镜头动作与 2D/3D 能力并显式确认渲染（approvePlan: true）')
+    }
+    const project = this.requireAnimationProject(projectId, '渲染动画')
+    if (!this.animation) {
+      throw new OpenMontageApiError('ANIMATION_SERVICE_UNAVAILABLE', '未配置动画渲染服务', 503)
+    }
+    const animationRecord = this.repo.getProjectAnimationImport(project.id)
+    if (!animationRecord) {
+      throw new OpenMontageApiError('ANIMATION_IMPORT_NOT_FOUND', '该动画项目缺少 manifest、角色与镜头提取记录')
+    }
+    const planHash = this.animation.computePlanHash(animationRecord.extraction)
+    return this.runIdempotentAsync('project.animation.render', key, {
+      projectId,
+      planHash,
+      approvePlan: true,
+    }, projectId, async () => {
+      try {
+        const render = await this.animation!.render({
+          projectId,
+          extraction: animationRecord.extraction,
+          approved: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'animation.rendered',
+          payload: {
+            status: render.status,
+            pipeline: render.pipeline,
+            planHash: render.planHash,
+            shotCount: render.shots.length,
+            outputPath: render.output?.path ?? null,
+            outputSha256: render.output?.sha256 ?? null,
+            outputDurationSeconds: render.output?.durationSeconds ?? null,
+            outputWidth: render.output?.width ?? null,
+            outputHeight: render.output?.height ?? null,
+            qaStatus: render.qa?.status ?? null,
+            qaMotionRatio: render.qa?.metadata.motion_ratio ?? null,
+            recommendedAction: render.qa?.recommended_action ?? null,
+            previewPath: render.output?.previewPath ?? null,
+            artifactsPath: render.output?.artifactsPath ?? null,
+            qaReportPath: render.output?.qaReportPath ?? null,
+            sourcesPath: render.output?.sourcesPath ?? null,
+            twoDOnly: true,
+            threeDUsed: false,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+            twoDOnly: true,
+            threeDUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapAnimationError(cause)
+      }
+    })
+  }
+
+  async redoAnimationShot(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, ANIMATION_SHOT_REDO_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const shotId = requireNonEmptyString(allowed.shotId, 'shotId', 80)
+    const rawReason = requireNonEmptyString(allowed.reason, 'reason', 500)
+    const reason = redactSensitiveText(rawReason).text.trim()
+    if (!reason) throw new OpenMontageApiError('ANIMATION_INVALID', '单镜头重做原因脱敏后为空', 422)
+    if (allowed.characterTweaks !== undefined && !Array.isArray(allowed.characterTweaks)) {
+      throw new OpenMontageApiError('ANIMATION_INVALID', 'characterTweaks 必须是数组', 422)
+    }
+    if (allowed.actionOverrides !== undefined && !Array.isArray(allowed.actionOverrides)) {
+      throw new OpenMontageApiError('ANIMATION_INVALID', 'actionOverrides 必须是数组', 422)
+    }
+    const characterTweaks = (allowed.characterTweaks ?? []) as OpenMontageAnimationShotTweak[]
+    const actionOverrides = (allowed.actionOverrides ?? []) as OpenMontageAnimationShotActionOverride[]
+    const project = this.requireAnimationProject(projectId, '单镜头重做')
+    if (!this.animation) {
+      throw new OpenMontageApiError('ANIMATION_SERVICE_UNAVAILABLE', '未配置动画渲染服务', 503)
+    }
+    const animationRecord = this.repo.getProjectAnimationImport(project.id)
+    if (!animationRecord) {
+      throw new OpenMontageApiError('ANIMATION_IMPORT_NOT_FOUND', '该动画项目缺少 manifest、角色与镜头提取记录')
+    }
+    const planHash = this.animation.computePlanHash(animationRecord.extraction)
+    return this.runIdempotentAsync('project.animation.shot.redo', key, {
+      projectId,
+      planHash,
+      shotId,
+      reason,
+      characterTweaks,
+      actionOverrides,
+    }, projectId, async () => {
+      try {
+        const render = await this.animation!.redoShot({
+          projectId,
+          extraction: animationRecord.extraction,
+          shotId,
+          reason,
+          characterTweaks,
+          actionOverrides,
+        })
+        const shot = render.shots.find((item) => item.sceneId === shotId) ?? null
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'animation.shot.redone',
+          payload: {
+            shotId,
+            reason,
+            status: render.status,
+            redoCount: shot?.redoCount ?? null,
+            shotSha256: shot?.sha256 ?? null,
+            attemptCount: shot?.attempts.length ?? null,
+            outputPath: render.output?.path ?? null,
+            outputSha256: render.output?.sha256 ?? null,
+            qaStatus: render.qa?.status ?? null,
+            twoDOnly: true,
+            threeDUsed: false,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            shotId,
+            shot,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+            twoDOnly: true,
+            threeDUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapAnimationError(cause)
+      }
+    })
+  }
+
+  getAnimationMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.animation) {
+      throw new OpenMontageApiError('ANIMATION_SERVICE_UNAVAILABLE', '未配置动画渲染服务', 503)
+    }
+    try {
+      return this.animation.getAnimationMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapAnimationError(cause)
+    }
+  }
+
+  private requireAnimationProject(projectId: string, actionLabel: string): VideoProjectRecord {
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许${actionLabel}`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'animation') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', `该项目不是从动画流水线导入的，无法${actionLabel}`)
+    }
+    return project
+  }
+
+  private mapAnimationError(cause: unknown): unknown {
+    if (cause instanceof AnimationError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

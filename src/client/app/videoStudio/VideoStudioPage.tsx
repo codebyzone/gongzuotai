@@ -44,14 +44,17 @@ import { HotspotImportReviewPanel } from './HotspotImportReviewPanel'
 import { GithubPromoLauncher } from './GithubPromoLauncher'
 import { ReferenceAnalysisLauncher } from './ReferenceAnalysisLauncher'
 import { ScreenDemoLauncher } from './ScreenDemoLauncher'
+import { AnimationLauncher } from './AnimationLauncher'
 import { GithubPromoReviewPanel } from './GithubPromoReviewPanel'
 import { ReferenceAnalysisReviewPanel } from './ReferenceAnalysisReviewPanel'
 import { ScreenDemoReviewPanel } from './ScreenDemoReviewPanel'
+import { AnimationReviewPanel } from './AnimationReviewPanel'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import githubPromoStyles from './githubPromo.css?raw'
 import referenceAnalysisStyles from './referenceAnalysis.css?raw'
 import screenDemoStyles from './screenDemo.css?raw'
+import animationStyles from './animation.css?raw'
 import { PipelineTimelinePanel } from './PipelineTimelinePanel'
 import { StoryEditorPanel } from './StoryEditorPanel'
 import {
@@ -333,6 +336,7 @@ export function VideoStudioPage({
       <style>{githubPromoStyles}</style>
       <style>{referenceAnalysisStyles}</style>
       <style>{screenDemoStyles}</style>
+      <style>{animationStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -407,6 +411,18 @@ export function VideoStudioPage({
                 onToast={onToast}
               />
               <ScreenDemoLauncher
+                onImported={(projectId) => {
+                  setQuery('')
+                  if (statusFilter !== '') {
+                    setStatusFilter('')
+                  } else {
+                    void loadProjects('')
+                  }
+                  void openProject(projectId)
+                }}
+                onToast={onToast}
+              />
+              <AnimationLauncher
                 onImported={(projectId) => {
                   setQuery('')
                   if (statusFilter !== '') {
@@ -975,6 +991,7 @@ function ProjectDetailView({
           <GithubPromoReviewPanel snapshot={snapshot} />
           <ReferenceAnalysisReviewPanel snapshot={snapshot} />
           <ScreenDemoReviewPanel snapshot={snapshot} />
+          <AnimationReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

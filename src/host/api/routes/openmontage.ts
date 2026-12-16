@@ -18,6 +18,7 @@ import { GithubPromoImportError } from '../../openmontage/GithubPromoImport'
 import { GithubPromoError } from '../../openmontage/GithubPromoRenderer'
 import { ReferenceAnalysisError } from '../../openmontage/ReferenceAnalysisService'
 import { ScreenDemoError } from '../../openmontage/ScreenDemoImport'
+import { AnimationError } from '../../openmontage/AnimationImport'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -52,7 +53,7 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
-  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError || cause instanceof ScreenDemoError) {
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError || cause instanceof ScreenDemoError || cause instanceof AnimationError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -254,6 +255,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     githubPromo: deps.openmontageGithubPromo,
     referenceAnalysis: deps.openmontageReferenceAnalysis,
     screenDemo: deps.openmontageScreenDemo,
+    animation: deps.openmontageAnimation,
   })
 
   const route = (
@@ -510,6 +512,42 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     const projectId = requireProjectId(url)
     const head = request.method === 'HEAD'
     const media = api.getScreenDemoMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.animation.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = await api.getAnimationImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importAnimationProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.animation.render', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderAnimation(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.animation.shot.redo', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.redoAnimationShot(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.animation.render.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getAnimationMedia(projectId, {
       rangeHeader: request.headers.get('range'),
       download: url.searchParams.get('download') === '1',
       head,

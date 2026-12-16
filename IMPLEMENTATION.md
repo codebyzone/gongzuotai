@@ -567,7 +567,7 @@ stateDiagram-v2
 - [x] **T46｜screen-demo 产品演示**（P1；T44/T15）
   - 实施：接入真实 `screen-demo` manifest，允许用户录屏/批准的捕获工具；自动旁白、标注、放大、步骤展示。
   - 验收：真实软件录屏片段与操作说明匹配，导出 MP4；敏感信息遮蔽；无权限时手动上传。
-- [ ] **T47｜animation / character-animation 动画**（P1；T41/T15）
+- [x] **T47｜animation / character-animation 动画**（P1；T41/T15）
   - 实施：动态识别两种 manifest、角色 spec/参考图、镜头动作、风格 playbook 与可用工具；区分 2D/3D 实际能力。
   - 验收：每开放一种流水线至少一部真实动画样片并通过上游质检；角色不一致可单镜头重做。
 - [ ] **T48｜cinematic / hybrid / documentary-montage**（P1；T34/T45）

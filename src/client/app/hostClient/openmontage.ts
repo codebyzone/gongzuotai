@@ -65,6 +65,56 @@ import type {
   RenderOpenMontageScreenDemoResult,
 } from '../../../shared/openmontage/screenDemo'
 
+import type {
+  ImportOpenMontageAnimationProjectInput,
+  ImportOpenMontageAnimationProjectResult,
+  OpenMontageAnimationImportDetail,
+  OpenMontageAnimationRenderState,
+  RedoOpenMontageAnimationShotInput,
+  RedoOpenMontageAnimationShotResult,
+  RenderOpenMontageAnimationInput,
+  RenderOpenMontageAnimationResult,
+} from '../../../shared/openmontage/animation'
+
+export type {
+  ImportOpenMontageAnimationProjectInput,
+  OpenMontageAnimationActionInput,
+  OpenMontageAnimationCameraInput,
+  OpenMontageAnimationCameraMove,
+  OpenMontageAnimationDimension,
+  OpenMontageAnimationPipeline,
+  OpenMontageAnimationAspectRatio,
+  ImportOpenMontageAnimationProjectResult,
+  OpenMontageAnimationActionTimeline,
+  OpenMontageAnimationArtifacts,
+  OpenMontageAnimationCapabilities,
+  OpenMontageAnimationCharacterDesign,
+  OpenMontageAnimationCharacterInput,
+  OpenMontageAnimationCharacterReference,
+  OpenMontageAnimationCharacterSpec,
+  OpenMontageAnimationExtraction,
+  OpenMontageAnimationImportDetail,
+  OpenMontageAnimationManifestInfo,
+  OpenMontageAnimationManifestPlaybooks,
+  OpenMontageAnimationManifestStage,
+  OpenMontageAnimationPoseLibrary,
+  OpenMontageAnimationQAReport,
+  OpenMontageAnimationRenderOptions,
+  OpenMontageAnimationRenderOutput,
+  OpenMontageAnimationRenderState,
+  OpenMontageAnimationRigPlan,
+  OpenMontageAnimationScene,
+  OpenMontageAnimationSceneInput,
+  OpenMontageAnimationShotActionOverride,
+  OpenMontageAnimationShotAttempt,
+  OpenMontageAnimationShotState,
+  OpenMontageAnimationShotTweak,
+  RedoOpenMontageAnimationShotInput,
+  RedoOpenMontageAnimationShotResult,
+  RenderOpenMontageAnimationInput,
+  RenderOpenMontageAnimationResult,
+} from '../../../shared/openmontage/animation'
+
 export type {
   ImportOpenMontageGzhProjectInput,
   ImportOpenMontageGzhProjectResult,
@@ -861,6 +911,55 @@ export function openMontageReferencePreviewMediaUrl(projectId: string, download 
 
 export function openMontageReferenceAssetUrl(projectId: string, fileName: string): string {
   return `${BASE}.openmontage.reference.asset?id=${encodeURIComponent(projectId)}&name=${encodeURIComponent(fileName)}`
+}
+
+export function importOpenMontageAnimationProject(
+  input: ImportOpenMontageAnimationProjectInput,
+): Promise<ImportOpenMontageAnimationProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageAnimationProjectResult>('.openmontage.animation.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageAnimationImport(projectId: string): Promise<OpenMontageAnimationImportDetail> {
+  return apiFetch<OpenMontageAnimationImportDetail>(`.openmontage.animation.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageAnimation(
+  projectId: string,
+  input: RenderOpenMontageAnimationInput,
+): Promise<RenderOpenMontageAnimationResult> {
+  const body: Record<string, unknown> = { clientRequestId: input.clientRequestId, approvePlan: input.approvePlan }
+  return apiFetch<RenderOpenMontageAnimationResult>(`.openmontage.animation.render?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function redoOpenMontageAnimationShot(
+  projectId: string,
+  input: RedoOpenMontageAnimationShotInput,
+): Promise<RedoOpenMontageAnimationShotResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RedoOpenMontageAnimationShotResult>(`.openmontage.animation.shot.redo?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function openMontageAnimationMediaUrl(projectId: string, download = false, version?: string): string {
+  const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
+  return `${BASE}.openmontage.animation.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
 }
 
 export function importOpenMontageScreenDemoProject(

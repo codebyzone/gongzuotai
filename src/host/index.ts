@@ -61,6 +61,7 @@ import { StorybookMotionRenderer } from './openmontage/StorybookMotionRenderer'
 import { GithubPromoRenderer } from './openmontage/GithubPromoRenderer'
 import { ReferenceAnalysisService } from './openmontage/ReferenceAnalysisService'
 import { ScreenDemoRenderer } from './openmontage/ScreenDemoRenderer'
+import { AnimationRenderer } from './openmontage/AnimationRenderer'
 import { BridgeComposeToolRunner, resolveComposeBridgePaths, type ComposeToolRunner } from './openmontage/ComposeTools'
 import { BridgeAssetToolRunner, CompositeAssetToolRunner, LocalSapiAssetToolRunner, type AssetToolRunner } from './openmontage/AssetTools'
 import { LocalSapiCapabilityProbe } from './openmontage/LocalSapiCapabilityProbe'
@@ -155,6 +156,8 @@ export interface Config {
   openmontageReferenceAnalysis?: ReferenceAnalysisService
   /** Optional screen demo renderer override for embedding/testing. */
   openmontageScreenDemo?: ScreenDemoRenderer
+  /** Optional animation renderer override for embedding/testing. */
+  openmontageAnimation?: AnimationRenderer
   /** Optional compose tool runner override for embedding/testing. */
   openmontageComposeToolRunner?: ComposeToolRunner
   /** Optional asset tool runner override for embedding/testing. */
@@ -584,6 +587,16 @@ export async function apply(ctx: Context, config: Config = {}) {
     : config.openmontageScreenDemo
       ?? (openmontageRepo && openmontageWorkspace
         ? new ScreenDemoRenderer({
+            repo: openmontageRepo,
+            workspace: openmontageWorkspace,
+            assets,
+          })
+        : undefined)
+  const openmontageAnimation = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageAnimation
+      ?? (openmontageRepo && openmontageWorkspace
+        ? new AnimationRenderer({
             repo: openmontageRepo,
             workspace: openmontageWorkspace,
             assets,
@@ -1360,7 +1373,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageLlm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageLlm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({
