@@ -14,6 +14,8 @@ import { ComicVideoImportError } from '../../openmontage/ComicVideoImport'
 import { ComicMotionError } from '../../openmontage/ComicMotionRenderer'
 import { StorybookVideoImportError } from '../../openmontage/StorybookVideoImport'
 import { StorybookMotionError } from '../../openmontage/StorybookMotionRenderer'
+import { GithubPromoImportError } from '../../openmontage/GithubPromoImport'
+import { GithubPromoError } from '../../openmontage/GithubPromoRenderer'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -48,7 +50,7 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
-  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError) {
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -247,6 +249,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     comicMotion: deps.openmontageComicMotion,
     storybookService: deps.storybooks,
     storybookMotion: deps.openmontageStorybookMotion,
+    githubPromo: deps.openmontageGithubPromo,
   })
 
   const route = (
@@ -402,6 +405,35 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     const projectId = requireProjectId(url)
     const head = request.method === 'HEAD'
     const media = api.getStorybookMotionMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.github.promo.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getGithubPromoImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importGithubPromoProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.github.promo.render', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderGithubPromo(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.github.promo.render.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getGithubPromoMedia(projectId, {
       rangeHeader: request.headers.get('range'),
       download: url.searchParams.get('download') === '1',
       head,

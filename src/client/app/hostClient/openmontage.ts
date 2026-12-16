@@ -40,6 +40,14 @@ import type {
   RenderOpenMontageStorybookMotionInput,
   RenderOpenMontageStorybookMotionResult,
 } from '../../../shared/openmontage/storybookImport'
+import type {
+  ImportOpenMontageGithubPromoProjectInput,
+  ImportOpenMontageGithubPromoProjectResult,
+  OpenMontageGithubPromoImportDetail,
+  OpenMontageGithubPromoRenderState,
+  RenderOpenMontageGithubPromoInput,
+  RenderOpenMontageGithubPromoResult,
+} from '../../../shared/openmontage/githubPromo'
 
 export type {
   ImportOpenMontageGzhProjectInput,
@@ -109,6 +117,30 @@ export type {
   RenderOpenMontageStorybookMotionInput,
   RenderOpenMontageStorybookMotionResult,
 } from '../../../shared/openmontage/storybookImport'
+
+export type {
+  ImportOpenMontageGithubPromoProjectInput,
+  ImportOpenMontageGithubPromoProjectResult,
+  OpenMontageGithubPromoAspectRatio,
+  OpenMontageGithubPromoExtraction,
+  OpenMontageGithubPromoFeature,
+  OpenMontageGithubPromoFeatureSource,
+  OpenMontageGithubPromoImportDetail,
+  OpenMontageGithubPromoLanguageAvailability,
+  OpenMontageGithubPromoLicense,
+  OpenMontageGithubPromoReadmeInfo,
+  OpenMontageGithubPromoRenderOptions,
+  OpenMontageGithubPromoRenderOutput,
+  OpenMontageGithubPromoRenderState,
+  OpenMontageGithubPromoRepoRef,
+  OpenMontageGithubPromoScript,
+  OpenMontageGithubPromoScriptScene,
+  OpenMontageGithubPromoSubtitleLanguage,
+  OpenMontageGithubPromoVisual,
+  OpenMontageGithubPromoVisualInput,
+  RenderOpenMontageGithubPromoInput,
+  RenderOpenMontageGithubPromoResult,
+} from '../../../shared/openmontage/githubPromo'
 
 export type OpenMontageProjectStatus =
   | 'draft'
@@ -679,6 +711,44 @@ export function getOpenMontageStorybookMotion(projectId: string): Promise<{
 export function openMontageStorybookMotionMediaUrl(projectId: string, download = false, version?: string): string {
   const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
   return `${BASE}.openmontage.storybook.motion.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
+}
+
+export function importOpenMontageGithubPromoProject(
+  input: ImportOpenMontageGithubPromoProjectInput,
+): Promise<ImportOpenMontageGithubPromoProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageGithubPromoProjectResult>('.openmontage.github.promo.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageGithubPromoImport(projectId: string): Promise<OpenMontageGithubPromoImportDetail> {
+  return apiFetch<OpenMontageGithubPromoImportDetail>(`.openmontage.github.promo.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageGithubPromo(
+  projectId: string,
+  input: RenderOpenMontageGithubPromoInput,
+): Promise<RenderOpenMontageGithubPromoResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RenderOpenMontageGithubPromoResult>(`.openmontage.github.promo.render?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function openMontageGithubPromoMediaUrl(projectId: string, download = false, version?: string): string {
+  const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
+  return `${BASE}.openmontage.github.promo.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
 }
 
 export interface SyncOpenMontageImportSourceStatusInput {

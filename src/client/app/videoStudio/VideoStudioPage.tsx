@@ -41,8 +41,11 @@ import { ComicImportReviewPanel } from './ComicImportReviewPanel'
 import { StorybookImportReviewPanel } from './StorybookImportReviewPanel'
 import { GzhImportReviewPanel } from './GzhImportReviewPanel'
 import { HotspotImportReviewPanel } from './HotspotImportReviewPanel'
+import { GithubPromoLauncher } from './GithubPromoLauncher'
+import { GithubPromoReviewPanel } from './GithubPromoReviewPanel'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
+import githubPromoStyles from './githubPromo.css?raw'
 import { PipelineTimelinePanel } from './PipelineTimelinePanel'
 import { StoryEditorPanel } from './StoryEditorPanel'
 import {
@@ -321,6 +324,7 @@ export function VideoStudioPage({
       <style>{hotspotImportReviewStyles}</style>
       <style>{comicImportReviewStyles}</style>
       <style>{storybookImportReviewStyles}</style>
+      <style>{githubPromoStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -366,6 +370,20 @@ export function VideoStudioPage({
               <button type="button" className="pa-vstudio__btn" onClick={() => void loadProjects(statusFilter)} disabled={projectsLoading}>
                 <ArrowClockwise aria-hidden="true" size={17} />{projectsLoading ? '加载中…' : '刷新列表'}
               </button>
+              <GithubPromoLauncher
+                pipelines={validPipelines}
+                pipelinesLoading={pipelinesLoading}
+                onImported={(projectId) => {
+                  setQuery('')
+                  if (statusFilter !== '') {
+                    setStatusFilter('')
+                  } else {
+                    void loadProjects('')
+                  }
+                  void openProject(projectId)
+                }}
+                onToast={onToast}
+              />
               <button ref={createButtonRef} type="button" className="pa-vstudio__btn" data-primary="true" onClick={openCreate}>
                 <Plus aria-hidden="true" size={18} />新建视频项目
               </button>
@@ -920,6 +938,7 @@ function ProjectDetailView({
           <StorybookImportReviewPanel snapshot={snapshot} />
           <GzhImportReviewPanel snapshot={snapshot} />
           <HotspotImportReviewPanel snapshot={snapshot} />
+          <GithubPromoReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

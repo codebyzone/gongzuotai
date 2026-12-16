@@ -1324,6 +1324,35 @@ const migrations: Migration[] = [
       END;
     `,
   },
+  {
+    version: 30,
+    name: 'openmontage-github-promo-import-render',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_project_github_promos (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        source_repo TEXT NOT NULL CHECK(length(source_repo) > 0),
+        source_revision INTEGER NOT NULL CHECK(source_revision >= 0),
+        extraction_json TEXT NOT NULL CHECK(json_valid(extraction_json)),
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_github_promos_source
+        ON video_project_github_promos(source_repo, source_revision);
+
+      CREATE TRIGGER IF NOT EXISTS video_project_github_promos_immutable
+      BEFORE UPDATE OF source_repo, source_revision, extraction_json
+      ON video_project_github_promos
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_github_promos_immutable');
+      END;
+
+      CREATE TABLE IF NOT EXISTS video_project_github_promo_renders (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        state_json TEXT NOT NULL CHECK(json_valid(state_json)),
+        output_json TEXT,
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

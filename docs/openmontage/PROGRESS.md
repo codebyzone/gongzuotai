@@ -1880,3 +1880,43 @@
   - 下一可执行任务：T44（GitHub 项目宣传片模板）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T43；未 push）
+
+---
+
+## T44 — GitHub 项目宣传片模板（2026-12-17）
+
+- 状态：已通过
+- 目标：导入 README、版本、真实截图或用户录屏；识别功能与授权，脚本不虚构功能；支持中英字幕、16:9/9:16；用工作台自身真实截图制作宣传片，提供素材来源、功能与版本对照，不使用 AI 模拟 UI 冒充实机录屏。
+- 修改文件：
+  - 新增 `src/shared/openmontage/githubPromo.ts`：宣传片来源/README 元数据/功能要点（含 README 行号与英文对照行号）/真实素材（强制 `aiSimulatedUi: false`）/脚本场景/语言可用性/提取记录/导入详情/渲染状态与输出/媒体 URL 共享类型。
+  - 新增 `src/host/openmontage/GithubPromoImport.ts`：离线解析 README 版本、功能小节（原文行号与中英对照）、许可证与授权署名；只接受真实截图/用户录屏并校验归属与 SHA-256；仅创建零副作用草稿，固定 `paidCalls: false`、`remoteFetchUsed: false`、`aiSimulatedUiUsed: false`；缺失英文要点时标记英文/双语不可用。
+  - 新增 `src/host/openmontage/GithubPromoRenderer.ts`：本机 FFmpeg 将真实截图/录屏与 ASS 中英字幕烧录为 16:9（1280×720）/9:16（720×1280）H.264/AAC MP4（30 fps），输出独立 `.ass` 与 `.sources.json` 来源对照；强制校验素材 SHA-256 与 `aiSimulatedUi === false`，未批准/语言缺失/素材缺失或篡改拒绝；提供 Range/HEAD/416/附件下载媒体响应；ASS 按画幅宽度手动折行、闭合标点不落行首、`WrapStyle: 2`，双语英文块按场景中文行数动态抬高避免裁切与重叠。
+  - 修改 `src/host/storage/migrations.ts`：新增迁移 v30，创建不可变 `video_project_github_promos`（来源索引与不可变触发器）与可变 `video_project_github_promo_renders`（状态/输出 JSON），外键级联删除。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增宣传片导入保存/读取（不可变、重复来源冲突）与渲染状态 upsert/读取（输出字段同步、失败重试清空输出、级联清理）。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增导入（仅草稿、零副作用、幂等重放与冲突 409、重复版本返回已有项目 ID、非法/敏感字段 422）、详情、确认后渲染（未批准/语言不可用/素材校验门禁）、状态与媒体路由及默认渲染器接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增宣传片导入/详情/渲染/媒体 URL 封装（支持下载参数与输出 SHA 版本参数）。
+  - 新增 `src/client/app/videoStudio/GithubPromoLauncher.tsx`：AI 视频工坊「GitHub 宣传片」导入弹窗（仓库/版本/管线/许可/署名/README 中英对照/真实截图或录屏上传与来源说明、重复导入打开已有草稿并提示复用）。
+  - 新增 `src/client/app/videoStudio/GithubPromoReviewPanel.tsx`、`githubPromo.css`；修改 `VideoStudioPage.tsx`：审核面板展示零付费/零网络/未使用 AI 模拟 UI、版本/许可证/README/快照/语言可用性、功能与 README 原文逐条对照、真实素材来源、脚本分镜、渲染画幅/字幕选项、人工确认复选框、初始禁用渲染按钮、状态/错误/成片预览下载与来源声明；`.pa-root` 作用域、容器查询窄屏、44px 控件、减少动画降级。
+  - 新增 `src/host/openmontage/GithubPromoImport.test.ts`、`GithubPromoRenderer.ass.test.ts`、`GithubPromo.e2e.test.ts`、`src/host/storage/videoProjectGithubRepository.test.ts`、`src/client/app/videoStudio/githubPromoReviewUi.test.tsx`。
+  - 新增 `docs/openmontage/evidence/T44/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T44 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/openmontage/GithubPromoRenderer.ass.test.ts`
+  - `pnpm vitest run src/host/openmontage/GithubPromoRenderer.ass.test.ts src/host/openmontage/GithubPromoImport.test.ts src/host/storage/videoProjectGithubRepository.test.ts src/host/openmontage/GithubPromo.e2e.test.ts src/client/app/videoStudio/githubPromoReviewUi.test.tsx`
+  - `pnpm vitest run src/client/app/videoStudio/videoStudioUi.test.tsx src/client/app/videoStudio/storybookImportReviewUi.test.tsx src/client/app/videoStudio/hotspotImportReviewUi.test.tsx src/host/openmontage/HostApi.e2e.test.ts`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - ASS 排版单测 3 passed；聚焦测试 5 files / 22 tests passed（导入 8、存储 3、ASS 3、审核 UI 6、真实 E2E 2；E2E 覆盖真实 SQLite/API/FFmpeg 双版本渲染、ffprobe/ASS/sources、媒体 Range/HEAD/416/下载、幂等与冲突、未批准/语言不可用/素材缺失或篡改拒绝、外部请求记录为空）。
+  - 回归：4 files / 33 tests passed（HostApi.e2e.test.ts 19 tests 约 111s，另有 videoStudio 2、storybook 审核 7、hotspot 审核 5）。
+  - `pnpm build`：退出码 0；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中通过「AI 视频工坊 → GitHub 宣传片」弹窗导入工作台真实 README（262 行）、版本 0.5.3、英文功能对照与 3 张仓库内已跟踪的真实界面截图（`docs/openmontage/evidence/T32` 的 delivery-ready/exported/library-1280.png，SHA-256 与来源一致），成功创建草稿项目（零付费、零网络、未使用 AI 模拟 UI）；审核面板显示 4 条 README 功能（L80–L83 与英文 L7–L10 对照）、3 条 `isRealScreenshot=true/isUserRecording=false/aiSimulatedUi=false` 素材来源、6 个分镜（19 秒）及 2 条导入提醒。完成真实 16:9 中文（454348 bytes，SHA `0f515cfb3d1c…`，1280×720/19s）与 9:16 双语（476561 bytes，SHA `249a0a79832e…`，720×1280/19s）本机渲染，`<video>` 可播放；`sources.json` 核对功能/版本/素材/声明齐全；媒体 Range 206（`bytes 0-99/454348`、MP4 ftyp 头）、HEAD 200、附件下载文件名正确且完整 454348 bytes、非法 Range 416。实机抽帧发现 9:16 长中文/双语字幕两侧被裁切后，修复 ASS 折行/双语定位并补充单测、重新构建部署与重渲，最终抽帧确认字幕完整入框无重叠。数据库确认 v30、不可变导入行（4 功能 L80–83/3 真实截图/6 场景/paidCalls false）、渲染状态 succeeded/approved 且零付费零网络、`video_project_costs` 0；1280×774 与 390×844 无横向溢出、主要控件 ≥44px、减少动画过渡归零且旋转动画禁用。验收后删除测试项目目录与 3 个测试素材并恢复备份，普通重启后自动迁移 v30、T44 两表为空、触发器/索引存在、5 个既有项目及既有表行数与备份一致、`foreign_key_check` 为空。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T44/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；导入/渲染显式 `paidCalls: false`、`remoteFetchUsed: false`、`remoteCalls: 0`、`networkUsed: false`、`aiSimulatedUiUsed: false`；E2E 阻断并记录外部 fetch 为空；实机仅使用仓库跟踪的真实截图与真实 README，本机 FFmpeg 渲染。
+- 已知限制与后续事项：
+  - 英文功能要点过长时导入阶段会截断并保留省略号，来源对照仍记录完整中文原文与行号。
+  - 实机验收项目与上传素材已清理并恢复备份；成片的自动化回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T45（参考视频分析）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T44；未 push）

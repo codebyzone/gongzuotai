@@ -34,6 +34,7 @@ import type { ComposeService } from '../../openmontage/Compose'
 import type { DeliveryService } from '../../openmontage/Delivery'
 import type { ComicMotionRenderer } from '../../openmontage/ComicMotionRenderer'
 import type { StorybookMotionRenderer } from '../../openmontage/StorybookMotionRenderer'
+import type { GithubPromoRenderer } from '../../openmontage/GithubPromoRenderer'
 import type { VideoProjectRepository } from '../../storage/videoProjectRepository'
 
 /**
@@ -96,6 +97,8 @@ export type ApiDeps = {
   openmontageComicMotion?: ComicMotionRenderer
   /** OpenMontage storybook-to-animated-story renderer (private page images local-first, opt-in remote). */
   openmontageStorybookMotion?: StorybookMotionRenderer
+  /** OpenMontage GitHub promo renderer (real screenshots/recordings only, local FFmpeg). */
+  openmontageGithubPromo?: GithubPromoRenderer
   /** OpenMontage text-step LLM adapter (text-only capability probe and decision log). */
   openmontageLlm?: OpenMontageLlmAdapter
 }

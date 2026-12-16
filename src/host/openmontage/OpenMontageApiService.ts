@@ -32,6 +32,15 @@ import { StorybookError } from '../../shared/storybook/types'
 import type { StorybookService } from '../storybook/StorybookService'
 import { StorybookVideoImportError, buildStorybookVideoImport } from './StorybookVideoImport'
 import { StorybookMotionError, type StorybookMotionRenderer } from './StorybookMotionRenderer'
+import { GithubPromoImportError, buildGithubPromoImport, type GithubPromoAssetInfo } from './GithubPromoImport'
+import { GithubPromoError, type GithubPromoRenderer } from './GithubPromoRenderer'
+import {
+  OPENMONTAGE_GITHUB_PROMO_ASPECT_RATIOS,
+  OPENMONTAGE_GITHUB_PROMO_SUBTITLE_LANGUAGES,
+  type OpenMontageGithubPromoAspectRatio,
+  type OpenMontageGithubPromoSubtitleLanguage,
+  type OpenMontageGithubPromoVisualInput,
+} from '../../shared/openmontage/githubPromo'
 import {
   ProjectImportError,
   buildProjectImportDetail,
@@ -187,6 +196,27 @@ const STORYBOOK_MOTION_KEYS = new Set([
   'maxRetries',
   'retryFailedOnly',
 ])
+const GITHUB_PROMO_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'repoUrl',
+  'version',
+  'license',
+  'licenseAttribution',
+  'readme',
+  'readmeSourceName',
+  'readmeEn',
+  'screenshots',
+  'recording',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+])
+const GITHUB_PROMO_RENDER_KEYS = new Set([
+  'clientRequestId',
+  'aspectRatio',
+  'subtitleLanguage',
+  'approvePlan',
+])
 
 export class OpenMontageApiError extends Error {
   constructor(
@@ -223,6 +253,7 @@ export interface OpenMontageApiServiceOptions {
   comicMotion?: ComicMotionRenderer
   storybookService?: StorybookService
   storybookMotion?: StorybookMotionRenderer
+  githubPromo?: GithubPromoRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -237,11 +268,11 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
-  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
+  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'GITHUB_PROMO_INVALID' || code === 'GITHUB_PROMO_VISUAL_REQUIRED' || code === 'GITHUB_PROMO_ASSET_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
   }
-  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'HOTSPOT_TOPIC_NOT_FOUND' || code === 'HOTSPOT_IMPORT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'HOTSPOT_TOPIC_NOT_FOUND' || code === 'HOTSPOT_IMPORT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'GITHUB_PROMO_IMPORT_NOT_FOUND' || code === 'GITHUB_PROMO_STATE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
   if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE') return 403
   if (
     code === 'REVISION_CONFLICT'
@@ -288,6 +319,9 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'STORYBOOK_PRIVATE_ASSET_REJECTED'
     || code === 'STORYBOOK_MOTION_IMAGE_MISSING'
     || code === 'STORYBOOK_MOTION_VARIANT_UNAVAILABLE'
+    || code === 'GITHUB_PROMO_PLAN_NOT_APPROVED'
+    || code === 'GITHUB_PROMO_VARIANT_UNAVAILABLE'
+    || code === 'GITHUB_PROMO_VISUAL_MISSING'
   ) return 409
   if (
     code === 'RESEARCH_SOURCES_INVALID'
@@ -363,7 +397,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'COMPOSE_STALE'
     || code === 'APPROVAL_HASH_MISMATCH'
   ) return 409
-  if (code === 'ASSET_GENERATION_FAILED' || code === 'ASSET_TOOL_FAILED' || code === 'EDIT_PROBE_FAILED' || code === 'EDIT_MIX_FAILED' || code === 'COMPOSE_RENDER_FAILED' || code === 'COMIC_MOTION_RENDER_FAILED' || code === 'STORYBOOK_MOTION_RENDER_FAILED') return 502
+  if (code === 'ASSET_GENERATION_FAILED' || code === 'ASSET_TOOL_FAILED' || code === 'EDIT_PROBE_FAILED' || code === 'EDIT_MIX_FAILED' || code === 'COMPOSE_RENDER_FAILED' || code === 'COMIC_MOTION_RENDER_FAILED' || code === 'STORYBOOK_MOTION_RENDER_FAILED' || code === 'GITHUB_PROMO_RENDER_FAILED') return 502
   if (code === 'RESEARCH_ARTIFACT_NOT_FOUND' || code === 'PROPOSAL_ARTIFACT_NOT_FOUND' || code === 'SCRIPT_ARTIFACT_NOT_FOUND' || code === 'SCENE_PLAN_ARTIFACT_NOT_FOUND' || code === 'ASSET_ARTIFACT_NOT_FOUND' || code === 'EDIT_ARTIFACT_NOT_FOUND' || code === 'COMPOSE_ARTIFACT_NOT_FOUND') return 404
   if (
     code === 'ENGINE_MISSING'
@@ -417,6 +451,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'STORYBOOK_MOTION_SERVICE_UNAVAILABLE'
     || code === 'HOTSPOT_SERVICE_UNAVAILABLE'
     || code === 'STORYBOOK_MUSE_UNAVAILABLE'
+    || code === 'GITHUB_PROMO_SERVICE_UNAVAILABLE'
   ) return 503
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
@@ -446,6 +481,7 @@ export class OpenMontageApiService {
   private readonly comicMotion?: ComicMotionRenderer
   private readonly storybookService?: StorybookService
   private readonly storybookMotion?: StorybookMotionRenderer
+  private readonly githubPromo?: GithubPromoRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -471,6 +507,7 @@ export class OpenMontageApiService {
     this.comicMotion = options.comicMotion
     this.storybookService = options.storybookService
     this.storybookMotion = options.storybookMotion
+    this.githubPromo = options.githubPromo
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -2391,6 +2428,442 @@ export class OpenMontageApiService {
 
   private mapStorybookMotionError(cause: unknown): unknown {
     if (cause instanceof StorybookMotionError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async importGithubPromoProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, GITHUB_PROMO_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    const repoUrl = requireNonEmptyString(allowed.repoUrl, 'repoUrl', 300)
+    const version = requireNonEmptyString(allowed.version, 'version', 64)
+    if (typeof allowed.readme !== 'string' || !allowed.readme.trim()) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'readme 必须是非空字符串')
+    }
+    if (allowed.readme.length > 200_000) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'readme 长度超过 200000')
+    }
+    const license = requireOptionalString(allowed.license, 'license', 120)
+    const licenseAttribution = requireOptionalString(allowed.licenseAttribution, 'licenseAttribution', 200)
+    const readmeSourceName = requireOptionalString(allowed.readmeSourceName, 'readmeSourceName', 120)
+    const readmeEn = requireOptionalString(allowed.readmeEn, 'readmeEn', 200_000)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    let screenshots: OpenMontageGithubPromoVisualInput[] = []
+    if (allowed.screenshots !== undefined) {
+      if (!Array.isArray(allowed.screenshots)) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'screenshots 必须是数组')
+      }
+      screenshots = allowed.screenshots as OpenMontageGithubPromoVisualInput[]
+    }
+    let recording: OpenMontageGithubPromoVisualInput | null = null
+    if (allowed.recording !== undefined && allowed.recording !== null) {
+      if (!isPlainObject(allowed.recording)) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'recording 必须是包含 assetId 的对象')
+      }
+      recording = allowed.recording as unknown as OpenMontageGithubPromoVisualInput
+    }
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    let bundle: ReturnType<typeof buildGithubPromoImport>
+    try {
+      bundle = buildGithubPromoImport(
+        {
+          repoUrl,
+          version,
+          license: license || undefined,
+          licenseAttribution: licenseAttribution || undefined,
+          readme: allowed.readme,
+          readmeSourceName: readmeSourceName || undefined,
+          readmeEn: readmeEn || undefined,
+          screenshots,
+          recording,
+          notes: notes || undefined,
+          title: titleInput,
+        },
+        {
+          lookupAsset: (assetId) => {
+            if (!this.assets) return null
+            const asset = this.assets.getById(assetId)
+            if (!asset) return null
+            const deleted = asset.deletedAt !== null
+            const readable = !deleted && this.assets.readVerifiedContent(assetId) !== null
+            return {
+              id: asset.id,
+              name: asset.name,
+              kind: asset.kind,
+              mimeType: asset.mimeType,
+              contentSha256: asset.contentSha256,
+              sizeBytes: asset.sizeBytes,
+              deleted,
+              readable,
+              width: null,
+              height: null,
+            }
+          },
+        },
+      )
+    } catch (cause) {
+      if (cause instanceof GithubPromoImportError) {
+        throw new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+      }
+      throw cause
+    }
+    let source: ReturnType<typeof normalizeProjectImportSource>
+    try {
+      source = normalizeProjectImportSource(bundle.source)
+    } catch (cause) {
+      if (cause instanceof ProjectImportError) {
+        throw new OpenMontageApiError('GITHUB_PROMO_INVALID', `GitHub 宣传片来源快照校验失败：${cause.message}`, 422)
+      }
+      throw cause
+    }
+    const defaultTitle = bundle.extraction.projectTitle.length > 200
+      ? bundle.extraction.projectTitle.slice(0, 200)
+      : bundle.extraction.projectTitle
+    const title = titleInput ?? requireNonEmptyString(defaultTitle, 'title', 200)
+    const defaultTopic = `${bundle.extraction.repo.fullName} v${bundle.extraction.projectVersion} GitHub 项目宣传片`.slice(0, 4000)
+    const estimated = Math.max(10, Math.min(120, Math.ceil(bundle.extraction.estimatedDurationSec)))
+    const defaults: JsonObject = {
+      topic: defaultTopic,
+      language: bundle.extraction.readme.language,
+      durationSec: estimated,
+      aspectRatio: '16:9',
+      fps: 30,
+      budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+    }
+    const settings = {
+      ...defaults,
+      ...this.buildSettingsPatch(allowed, defaults),
+    }
+    this.validateSourceAssets(settings.sourceAssetIds)
+    const requestPayload = {
+      repoUrl: bundle.extraction.repo.repoUrl,
+      version: bundle.extraction.projectVersion,
+      sourceHash: source.snapshotHash,
+      title,
+      pipeline,
+      newVersion,
+      retentionPolicy,
+      settings,
+    }
+    return this.runIdempotentAsync('project.github.promo.import', key, requestPayload, undefined, async () => {
+      if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+        throw new OpenMontageApiError(
+          'SOURCE_REFERENCE_MISSING',
+          '来源 GitHub 快照引用缺失，按 require_source 策略拒绝导入；可改用 retain_snapshot 保留合法快照',
+          409,
+          {
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            retentionPolicy,
+          },
+        )
+      }
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            manifestVersion,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectGithubPromoImport({
+            projectId: project.id,
+            sourceRepo: source.id,
+            sourceRevision: source.revision,
+            extraction: bundle.extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteFetchUsed: false,
+                aiSimulatedUiUsed: false,
+              },
+              githubPromoExtraction: {
+                repo: bundle.extraction.repo,
+                projectVersion: bundle.extraction.projectVersion,
+                license: bundle.extraction.license,
+                featureCount: bundle.extraction.features.length,
+                visualSummary: bundle.extraction.visualSummary,
+                languages: bundle.extraction.languages,
+                scriptSceneCount: bundle.extraction.script.scenes.length,
+                realVisualsOnly: true,
+                aiSimulatedUiUsed: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // Keep original DB error; workspace cleanup is best-effort.
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (assetId) => this.repo.assetReferenceAvailability(assetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(bundle.extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteFetchUsed: false,
+          aiSimulatedUiUsed: false,
+        },
+      }
+    })
+  }
+
+  getGithubPromoImport(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'github') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从 GitHub 项目宣传片导入的，没有宣传片提取记录')
+    }
+    const githubRecord = this.repo.getProjectGithubPromoImport(project.id)
+    if (!githubRecord) {
+      throw new OpenMontageApiError('GITHUB_PROMO_IMPORT_NOT_FOUND', '该 GitHub 宣传片项目缺少 README、功能与视觉提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const renderRecord = this.repo.getProjectGithubPromoRender(project.id)
+    const renderOptions = this.githubPromo?.getRenderOptions() ?? {
+      rendererAvailable: false,
+      rendererReason: 'GitHub 宣传片渲染服务未配置',
+      aspectRatios: [...OPENMONTAGE_GITHUB_PROMO_ASPECT_RATIOS],
+      subtitleLanguages: [...OPENMONTAGE_GITHUB_PROMO_SUBTITLE_LANGUAGES],
+    }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: githubRecord.extraction,
+        render: renderRecord?.state ?? null,
+        renderOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderGithubPromo(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, GITHUB_PROMO_RENDER_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const aspectRatio = typeof allowed.aspectRatio === 'string'
+      && (OPENMONTAGE_GITHUB_PROMO_ASPECT_RATIOS as readonly string[]).includes(allowed.aspectRatio)
+      ? (allowed.aspectRatio as OpenMontageGithubPromoAspectRatio)
+      : null
+    if (!aspectRatio) {
+      throw new OpenMontageApiError('GITHUB_PROMO_INVALID', 'aspectRatio 必须为 16:9 或 9:16')
+    }
+    const subtitleLanguage = typeof allowed.subtitleLanguage === 'string'
+      && (OPENMONTAGE_GITHUB_PROMO_SUBTITLE_LANGUAGES as readonly string[]).includes(allowed.subtitleLanguage)
+      ? (allowed.subtitleLanguage as OpenMontageGithubPromoSubtitleLanguage)
+      : null
+    if (!subtitleLanguage) {
+      throw new OpenMontageApiError('GITHUB_PROMO_INVALID', 'subtitleLanguage 必须为 zh-CN、en-US 或 bilingual')
+    }
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('GITHUB_PROMO_PLAN_NOT_APPROVED', '需要先核对脚本、素材来源与版本并显式确认渲染方案（approvePlan: true）')
+    }
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许渲染 GitHub 宣传片`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'github') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从 GitHub 项目宣传片导入的，无法渲染宣传片')
+    }
+    const githubRecord = this.repo.getProjectGithubPromoImport(project.id)
+    if (!githubRecord) {
+      throw new OpenMontageApiError('GITHUB_PROMO_IMPORT_NOT_FOUND', '该 GitHub 宣传片项目缺少 README、功能与视觉提取记录')
+    }
+    if (!this.githubPromo) {
+      throw new OpenMontageApiError('GITHUB_PROMO_SERVICE_UNAVAILABLE', '未配置 GitHub 宣传片渲染服务', 503)
+    }
+    const planHash = this.githubPromo.computePlanHash(githubRecord.extraction, aspectRatio, subtitleLanguage)
+    const requestPayload = {
+      projectId,
+      planHash,
+      aspectRatio,
+      subtitleLanguage,
+      approvePlan: true,
+    }
+    return this.runIdempotentAsync('project.github.promo.render', key, requestPayload, projectId, async () => {
+      try {
+        const render = await this.githubPromo!.render({
+          projectId,
+          extraction: githubRecord.extraction,
+          aspectRatio,
+          subtitleLanguage,
+          approved: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'github.promo.rendered',
+          payload: {
+            aspectRatio,
+            subtitleLanguage,
+            status: render.status,
+            planHash: render.planHash,
+            sceneCount: render.sceneCount,
+            outputPath: render.output?.path ?? null,
+            outputSha256: render.output?.sha256 ?? null,
+            sourcesPath: render.output?.sourcesPath ?? null,
+            projectVersion: render.output?.projectVersion ?? null,
+            license: render.output?.license ?? null,
+            visualCount: render.output?.visualCount ?? null,
+            screenshotCount: render.output?.screenshotCount ?? null,
+            recordingCount: render.output?.recordingCount ?? null,
+            realVisualsOnly: true,
+            aiSimulatedUiUsed: false,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+            aiSimulatedUiUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapGithubPromoError(cause)
+      }
+    })
+  }
+
+  getGithubPromoMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.githubPromo) {
+      throw new OpenMontageApiError('GITHUB_PROMO_SERVICE_UNAVAILABLE', '未配置 GitHub 宣传片渲染服务', 503)
+    }
+    try {
+      return this.githubPromo.getPromoMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapGithubPromoError(cause)
+    }
+  }
+
+  private mapGithubPromoError(cause: unknown): unknown {
+    if (cause instanceof GithubPromoError || cause instanceof GithubPromoImportError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

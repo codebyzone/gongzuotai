@@ -12,6 +12,7 @@ import type { OpenMontageGzhExtraction } from '../../shared/openmontage/gzhImpor
 import type { OpenMontageComicExtraction, OpenMontageComicMotionState } from '../../shared/openmontage/comicImport'
 import type { OpenMontageStorybookExtraction, OpenMontageStorybookMotionState } from '../../shared/openmontage/storybookImport'
 import type { OpenMontageHotspotExtraction } from '../../shared/openmontage/hotspotImport'
+import type { OpenMontageGithubPromoExtraction, OpenMontageGithubPromoRenderState } from '../../shared/openmontage/githubPromo'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -387,6 +388,28 @@ export interface SaveVideoProjectGzhImportInput {
   researchSources: Record<string, unknown>[]
 }
 
+export interface VideoProjectGithubPromoImportRecord {
+  projectId: string
+  sourceRepo: string
+  sourceRevision: number
+  extraction: OpenMontageGithubPromoExtraction
+  createdAt: string
+}
+
+export interface SaveVideoProjectGithubPromoImportInput {
+  projectId: string
+  sourceRepo: string
+  sourceRevision: number
+  extraction: OpenMontageGithubPromoExtraction
+}
+
+export interface VideoProjectGithubPromoRenderRecord {
+  projectId: string
+  state: OpenMontageGithubPromoRenderState
+  output: OpenMontageGithubPromoRenderState['output']
+  updatedAt: string
+}
+
 interface ImportSnapshotRow {
   id: string
   source_type: OpenMontageImportSourceType
@@ -457,6 +480,21 @@ interface StorybookImportRow {
 }
 
 interface StorybookMotionRow {
+  project_id: string
+  state_json: string
+  output_json: string | null
+  updated_at: string
+}
+
+interface GithubPromoImportRow {
+  project_id: string
+  source_repo: string
+  source_revision: number
+  extraction_json: string
+  created_at: string
+}
+
+interface GithubPromoRenderRow {
   project_id: string
   state_json: string
   output_json: string | null
@@ -1660,6 +1698,88 @@ export class VideoProjectRepository {
     const state = parseJsonValue(row.state_json, null) as OpenMontageStorybookMotionState | null
     if (!state) return null
     const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageStorybookMotionState['output'] : null
+    return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
+  }
+
+  saveProjectGithubPromoImport(input: SaveVideoProjectGithubPromoImportInput): VideoProjectGithubPromoImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const sourceRepo = assertNonEmptyString(input.sourceRepo, 'sourceRepo')
+    assertNonNegativeInteger(input.sourceRevision, 'sourceRevision')
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid github promo import extraction')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_github_promos (
+            project_id, source_repo, source_revision, extraction_json, created_at
+          ) VALUES (
+            @projectId, @sourceRepo, @sourceRevision, @extractionJson, @createdAt
+          )
+        `).run({
+          projectId,
+          sourceRepo,
+          sourceRevision: input.sourceRevision,
+          extractionJson: JSON.stringify(input.extraction),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Github promo import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectGithubPromoImport(projectId) as VideoProjectGithubPromoImportRecord
+    })
+  }
+
+  getProjectGithubPromoImport(projectId: string): VideoProjectGithubPromoImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_github_promos WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GithubPromoImportRow | undefined
+    if (!row) return null
+    return {
+      projectId: row.project_id,
+      sourceRepo: row.source_repo,
+      sourceRevision: row.source_revision,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageGithubPromoExtraction,
+      createdAt: row.created_at,
+    }
+  }
+
+  saveProjectGithubPromoRender(projectId: string, state: OpenMontageGithubPromoRenderState): VideoProjectGithubPromoRenderRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid github promo render state')
+    }
+    assertJsonObject(state as unknown as Record<string, unknown>, 'state')
+    if (!this.getProject(id)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    const now = new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_github_promo_renders (project_id, state_json, output_json, updated_at)
+      VALUES (@projectId, @stateJson, @outputJson, @updatedAt)
+      ON CONFLICT(project_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        output_json = excluded.output_json,
+        updated_at = excluded.updated_at
+    `).run({
+      projectId: id,
+      stateJson: JSON.stringify(state),
+      outputJson: state.output ? JSON.stringify(state.output) : null,
+      updatedAt: now,
+    })
+    return this.getProjectGithubPromoRender(id) as VideoProjectGithubPromoRenderRecord
+  }
+
+  getProjectGithubPromoRender(projectId: string): VideoProjectGithubPromoRenderRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_github_promo_renders WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GithubPromoRenderRow | undefined
+    if (!row) return null
+    const state = parseJsonValue(row.state_json, null) as OpenMontageGithubPromoRenderState | null
+    if (!state) return null
+    const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageGithubPromoRenderState['output'] : null
     return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
   }
 
