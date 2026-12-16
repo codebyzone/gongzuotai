@@ -7,6 +7,8 @@ export class HostError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
+    readonly details?: Record<string, unknown>,
   ) {
     super(message)
     this.name = 'HostError'
@@ -27,11 +29,20 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
   if (!response.ok) {
     const contentType = response.headers.get('content-type') ?? ''
-    const body = (contentType.includes('json') ? await response.json().catch(() => null) : null) as { error?: string } | null
+    const body = (contentType.includes('json') ? await response.json().catch(() => null) : null) as {
+      error?: string
+      code?: string
+      details?: Record<string, unknown>
+    } | null
     const fallback = contentType.includes('json')
       ? `请求失败 (HTTP ${response.status})`
       : '本地服务响应异常（可能插件 Host 未启用）。请确认已通过 Harness 打开本插件。'
-    throw new HostError(body?.error ?? fallback, response.status)
+    throw new HostError(
+      body?.error ?? fallback,
+      response.status,
+      typeof body?.code === 'string' ? body.code : undefined,
+      body?.details && typeof body.details === 'object' ? body.details : undefined,
+    )
   }
   const contentType = response.headers.get('content-type') ?? ''
   const text = await response.text()

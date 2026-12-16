@@ -1,0 +1,306 @@
+{
+  "projectId": "t04-poc",
+  "checks": [
+    {
+      "name": "OPENMONTAGE_PROJECTS_DIR honored",
+      "ok": true,
+      "detail": {
+        "projectsDirMatchesEnv": true
+      }
+    },
+    {
+      "name": "research_brief fixture validates",
+      "ok": true,
+      "detail": {
+        "fixture": "research_brief.json",
+        "sources": 9,
+        "data_points": 9
+      }
+    },
+    {
+      "name": "project initialized under isolated PROJECTS_DIR",
+      "ok": true,
+      "detail": {
+        "project": "t04-poc"
+      }
+    },
+    {
+      "name": "canonical project subdirectories exist",
+      "ok": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    {
+      "name": "project marker fields and version",
+      "ok": true,
+      "detail": {
+        "fields": [
+          "created_at",
+          "pipeline_type",
+          "project_id",
+          "title",
+          "version"
+        ],
+        "version": "1.0"
+      }
+    },
+    {
+      "name": "pipeline stage order loaded",
+      "ok": true,
+      "detail": {
+        "stages": [
+          "research",
+          "proposal",
+          "script",
+          "scene_plan",
+          "assets",
+          "edit",
+          "compose",
+          "publish"
+        ]
+      }
+    },
+    {
+      "name": "initial next stage is research",
+      "ok": true
+    },
+    {
+      "name": "in_progress heartbeat written with default fields",
+      "ok": true,
+      "detail": {
+        "fields": [
+          "artifacts",
+          "checkpoint_policy",
+          "human_approval_required",
+          "human_approved",
+          "pipeline_type",
+          "project_id",
+          "stage",
+          "status",
+          "timestamp",
+          "version"
+        ],
+        "status": "in_progress"
+      }
+    },
+    {
+      "name": "in_progress is not counted as completed",
+      "ok": true
+    },
+    {
+      "name": "completed checkpoint written",
+      "ok": true,
+      "detail": {
+        "fields": [
+          "artifacts",
+          "checkpoint_policy",
+          "human_approval_required",
+          "human_approved",
+          "metadata",
+          "pipeline_type",
+          "project_id",
+          "stage",
+          "status",
+          "timestamp",
+          "version"
+        ]
+      }
+    },
+    {
+      "name": "completed stages and next stage advance",
+      "ok": true,
+      "detail": {
+        "nextStage": "proposal"
+      }
+    },
+    {
+      "name": "in_progress heartbeat was not archived",
+      "ok": true
+    },
+    {
+      "name": "superseded checkpoint archived to history",
+      "ok": true,
+      "detail": {
+        "historyFiles": 1
+      }
+    },
+    {
+      "name": "current checkpoint is v2 and history preserves v1",
+      "ok": true,
+      "detail": {
+        "currentRevision": 2,
+        "historyRevision": 1,
+        "historyFilenamePattern": "checkpoint_research_<sanitized-timestamp>.json"
+      }
+    },
+    {
+      "name": "get_latest_checkpoint returns valid current checkpoint",
+      "ok": true
+    },
+    {
+      "name": "missing intermediate stage is rejected",
+      "ok": true,
+      "detail": {
+        "errorType": "CheckpointValidationError",
+        "mentionsPrerequisite": true
+      }
+    },
+    {
+      "name": "mid-write serialization failure leaves current checkpoint intact",
+      "ok": true,
+      "detail": {
+        "errorType": "TypeError",
+        "currentFileUnchanged": true,
+        "tmpFileLeftBehind": true
+      }
+    },
+    {
+      "name": "truncated checkpoint JSON fails closed with explicit error",
+      "ok": true,
+      "detail": {
+        "errorType": "JSONDecodeError"
+      }
+    },
+    {
+      "name": "next-stage calculation fails closed on truncated checkpoint",
+      "ok": true,
+      "detail": {
+        "errorType": "JSONDecodeError"
+      }
+    },
+    {
+      "name": "structurally invalid checkpoint rejected",
+      "ok": true,
+      "detail": {
+        "errorType": "CheckpointValidationError",
+        "reason": "Invalid stage: None for pipeline None. Valid stages: ['assets', 'compose', 'edit', 'idea', 'proposal', 'publish', 'resea"
+      }
+    },
+    {
+      "name": "invalid canonical artifact rejected at checkpoint read",
+      "ok": true,
+      "detail": {
+        "errorType": "CheckpointValidationError",
+        "mentionsArtifactSchema": true
+      }
+    },
+    {
+      "name": "corrupt project marker safely re-initialized",
+      "ok": true,
+      "detail": {
+        "recoveredFields": [
+          "created_at",
+          "pipeline_type",
+          "project_id",
+          "title",
+          "version"
+        ]
+      }
+    },
+    {
+      "name": "events append with ts and read tolerates malformed line",
+      "ok": true,
+      "detail": {
+        "eventCount": 2,
+        "keys": [
+          "stage",
+          "status",
+          "tool",
+          "ts"
+        ]
+      }
+    },
+    {
+      "name": "event attribution respects PROJECTS_DIR boundary",
+      "ok": true,
+      "detail": {
+        "inferredProject": "t04-poc",
+        "outsideIsNone": true
+      }
+    },
+    {
+      "name": "emit_event to missing project dir creates nothing",
+      "ok": true
+    }
+  ],
+  "pipelineStages": [
+    "research",
+    "proposal",
+    "script",
+    "scene_plan",
+    "assets",
+    "edit",
+    "compose",
+    "publish"
+  ],
+  "schema": {
+    "checkpointSchemaId": "openmontage/checkpoints/checkpoint",
+    "checkpointVersionConst": "1.0",
+    "required": [
+      "version",
+      "project_id",
+      "pipeline_type",
+      "stage",
+      "status",
+      "timestamp",
+      "artifacts"
+    ],
+    "properties": [
+      "artifacts",
+      "checkpoint_policy",
+      "cost_snapshot",
+      "error",
+      "human_approval_required",
+      "human_approved",
+      "metadata",
+      "pipeline_type",
+      "project_id",
+      "review",
+      "stage",
+      "status",
+      "style_playbook",
+      "timestamp",
+      "version"
+    ],
+    "statusEnum": [
+      "completed",
+      "failed",
+      "awaiting_human",
+      "in_progress"
+    ],
+    "checkpointPolicyEnum": [
+      "guided",
+      "manual_all",
+      "auto_noncreative"
+    ],
+    "artifactSchemaCount": 20,
+    "artifactVersionConsts": [
+      "1.0"
+    ],
+    "artifactSchemasWithoutVersionConst": []
+  },
+  "projectMarkerFields": [
+    "created_at",
+    "pipeline_type",
+    "project_id",
+    "title",
+    "version"
+  ],
+  "checkpointV1Fields": [
+    "artifacts",
+    "checkpoint_policy",
+    "human_approval_required",
+    "human_approved",
+    "metadata",
+    "pipeline_type",
+    "project_id",
+    "stage",
+    "status",
+    "timestamp",
+    "version"
+  ],
+  "eventsFile": "events.jsonl",
+  "historyDir": "history",
+  "result": "PASS"
+}

@@ -9,8 +9,13 @@ const STORYBOOK_QUEUE_LIMIT = `
       AND json_extract(active.input_json, '$.origin.kind') = 'storybook') < 2))
 `
 
-export type TaskKind = 'text' | 'image' | 'video' | 'audio' | 'comic' | 'gzh'
+export const TASK_KINDS = ['text', 'image', 'video', 'audio', 'comic', 'gzh', 'openmontage-stage'] as const
+export type TaskKind = (typeof TASK_KINDS)[number]
 export type TaskStatus = 'queued' | 'running' | 'paused' | 'success' | 'failed' | 'cancelled'
+
+export function isTaskKind(value: string | null | undefined): value is TaskKind {
+  return typeof value === 'string' && (TASK_KINDS as readonly string[]).includes(value)
+}
 
 export interface TaskRecord {
   id: string
@@ -409,6 +414,15 @@ export class TaskRepository {
   getById(id: string): TaskRecord | null {
     const row = this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as TaskRow | undefined
     return row ? mapTask(row) : null
+  }
+
+  listActiveByKind(kind: TaskKind): TaskRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM tasks
+      WHERE kind = ? AND status IN ('queued', 'running', 'paused')
+      ORDER BY created_at ASC, rowid ASC
+    `).all(kind) as TaskRow[]
+    return rows.map(mapTask)
   }
 }
 

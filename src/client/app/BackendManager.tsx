@@ -174,7 +174,7 @@ export function BackendManager({ onToast }: { onToast: Toast }) {
   }
 
   return (
-    <section className="pa-panel pa-backend-manager">
+    <section id="pa-backend-manager" className="pa-panel pa-backend-manager">
       <div className="pa-imagegen-settings__head">
         <div className="pa-setting-card__icon"><Cpu aria-hidden="true" size={23} /></div>
         <div>

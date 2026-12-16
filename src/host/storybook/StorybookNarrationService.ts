@@ -406,7 +406,7 @@ function parseRemoteVoiceList(payload: unknown): Array<{ id: string; label?: str
   return out
 }
 
-function targetLanguagesForScope(scope: TtsBackendConfig['language']): StorybookLanguage[] {
+export function targetLanguagesForScope(scope: TtsBackendConfig['language']): StorybookLanguage[] {
   if (scope === 'en-US') return ['en-US']
   if (scope === 'both') return ['zh-CN', 'en-US']
   return ['zh-CN']

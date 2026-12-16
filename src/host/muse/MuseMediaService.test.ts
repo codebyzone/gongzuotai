@@ -127,8 +127,8 @@ describe('validateMuseVideoBuffer', () => {
   })
 })
 
-/** 手工构造一个最小 MP4：ftyp + moov(mvhd + trak(tkhd + mdia(minf(stbl(stts)))))。 */
-function buildProbeMp4(): Buffer {
+/** 手工构造一个最小 MP4：ftyp + moov(mvhd + trak(tkhd + mdia(mdhd + minf(stbl(stts)))))。 */
+function buildProbeMp4(options: { timescale?: number; delta?: number; withMdhd?: boolean } = {}): Buffer {
   const box = (type: string, payload: Buffer): Buffer => {
     const size = Buffer.alloc(4)
     size.writeUInt32BE(payload.length + 8)
@@ -147,16 +147,22 @@ function buildProbeMp4(): Buffer {
   tkhdPayload.writeUInt32BE(1080 << 16, 80) // height 16.16
   const tkhd = box('tkhd', tkhdPayload)
 
+  // mdhd v0: version+flags(4) + creation(4) + modification(4) + timescale(4) + duration(4)
+  const mdhdPayload = Buffer.alloc(20)
+  mdhdPayload.writeUInt32BE(options.timescale ?? 1000, 12)
+  mdhdPayload.writeUInt32BE(3000, 16)
+  const mdhd = box('mdhd', mdhdPayload)
+
   // stts: version+flags(4) + entry_count(4) + entries(count, delta)
   const sttsPayload = Buffer.alloc(16)
   sttsPayload.writeUInt32BE(1, 4) // entry count
   sttsPayload.writeUInt32BE(1, 8) // sample count
-  sttsPayload.writeUInt32BE(40, 12) // delta 40/1000s → 25 fps
+  sttsPayload.writeUInt32BE(options.delta ?? 40, 12) // delta 40/1000s → 25 fps
   const stts = box('stts', sttsPayload)
 
   const stbl = box('stbl', stts)
   const minf = box('minf', stbl)
-  const mdia = box('mdia', minf)
+  const mdia = box('mdia', options.withMdhd === false ? minf : Buffer.concat([mdhd, minf]))
   const trak = box('trak', Buffer.concat([tkhd, mdia]))
   const moov = box('moov', Buffer.concat([mvhd, trak]))
   const ftyp = box('ftyp', Buffer.from('isom', 'ascii'))
@@ -170,6 +176,16 @@ describe('probeMp4', () => {
     expect(probe.width).toBe(1920)
     expect(probe.height).toBe(1080)
     expect(probe.fps).toBe(25)
+  })
+
+  it('uses the media mdhd timescale for stts frame rate (12288/512 → 24fps)', () => {
+    const probe = probeMp4(buildProbeMp4({ timescale: 12288, delta: 512 }))
+    expect(probe.fps).toBe(24)
+  })
+
+  it('falls back to millisecond stts deltas when mdhd is absent', () => {
+    const probe = probeMp4(buildProbeMp4({ withMdhd: false, delta: 33 }))
+    expect(probe.fps).toBeCloseTo(30.3, 1)
   })
 
   it('畸形盒子不抛错，元数据留空', () => {

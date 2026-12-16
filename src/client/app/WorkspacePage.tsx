@@ -9,6 +9,7 @@ import { HistoryPage } from './history'
 import { AssetsPage, InspirationPage, PublishQueuePage } from './LibraryPages'
 import { AnalyticsPage } from './AnalyticsPage'
 import { BackendManager } from './BackendManager'
+import { OpenMontageSettingsPanel } from './videoStudio/OpenMontageSettingsPanel'
 import { BackupSettings } from './BackupSettings'
 import { ThemeSettings } from './ThemeSettings'
 import { HomeCarouselSettings } from './HomeCarouselSettings'
@@ -43,7 +44,7 @@ export function CreateHub({ onOpenStudio }: { onOpenStudio: (studio: StudioId) =
   )
 }
 
-export function WorkspacePage({ page, creations, storageSource, onNavigate, onOpenStudio, onOpenCreation, onStatus, onDelete, onToast, onRefresh, theme, onThemeChange, onResumeTask, templateResumeTask, onTemplateResumeConsumed, onTemplatesChanged, onUsePrompt, onUseMusePrompt, onOpenGzhProject }: {
+export function WorkspacePage({ page, creations, storageSource, onNavigate, onOpenStudio, onOpenCreation, onStatus, onDelete, onToast, onRefresh, theme, onThemeChange, onResumeTask, templateResumeTask, onTemplateResumeConsumed, onTemplatesChanged, onUsePrompt, onUseMusePrompt, onOpenGzhProject, showOpenMontage = false }: {
   page: Exclude<PageId, 'home' | 'create' | 'storybook'>
   creations: CreationRecord[]
   storageSource: 'host' | 'local' | 'loading'
@@ -63,6 +64,7 @@ export function WorkspacePage({ page, creations, storageSource, onNavigate, onOp
   onUsePrompt: (preset: PromptPreset) => void
   onUseMusePrompt: (entry: MusePromptEntry) => void
   onOpenGzhProject: (projectId: string) => void
+  showOpenMontage?: boolean
 }) {
   const meta = pageMeta[page]
   const subTabs = getSubTabsForPage(page)
@@ -137,6 +139,7 @@ export function WorkspacePage({ page, creations, storageSource, onNavigate, onOp
         <PageIntro title={meta.title} description={meta.description} />
         <div className="pa-settings-grid">
           <BackendManager onToast={onToast} />
+          {showOpenMontage && <OpenMontageSettingsPanel onToast={onToast} />}
           <WechatSettings onToast={onToast} />
           <HotSpotSettings onToast={onToast} />
           <HomeCarouselSettings onToast={onToast} />

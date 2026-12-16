@@ -74,6 +74,19 @@ fi
 log "1/7 构建插件并打包 tarball..."
 cd "$PROJECT_ROOT"
 pnpm build >/dev/null 2>&1 || fail "pnpm build 失败"
+
+# 记录本机私有 OpenMontage bridge 位置（仅写本地运行目录，不进仓库），
+# 供插件在 Harness 独立工作目录启动时自动发现本地素材与合成工具。
+BRIDGE_SIBLING="$(cd "$PROJECT_ROOT/.." && pwd)/paipiange-openmontage-bridge"
+# 运行目录指针由 Windows 进程（dsh/Electron）读取，必须是 Windows 原生路径；
+# Git Bash 的 pwd 会得到 /d/... 形式，Node 的 existsSync 无法识别。
+BRIDGE_PARENT_WIN="$(cd "$PROJECT_ROOT/.." && { pwd -W 2>/dev/null || pwd; })"
+BRIDGE_SIBLING_WIN="$BRIDGE_PARENT_WIN/paipiange-openmontage-bridge"
+if [ -f "$BRIDGE_SIBLING/bridge/openmontage_bridge.py" ]; then
+  mkdir -p "$DSH_HOME/paipiange/openmontage"
+  printf '%s\n' "$BRIDGE_SIBLING_WIN" > "$DSH_HOME/paipiange/openmontage/bridge-dir.txt"
+  ok "已记录本机 OpenMontage bridge 位置到运行目录"
+fi
 pnpm pack --pack-destination "$ARTIFACTS_DIR" >/dev/null 2>&1 \
   || fail "pnpm pack 失败"
 # 版本号会随发布变化，不能硬编码 tarball 名，取 pack 刚生成的最新一个

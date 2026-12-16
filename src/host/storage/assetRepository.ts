@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { StoragePaths } from './paths'
@@ -26,6 +26,12 @@ export interface AssetRecord {
   sourceCreationId: string | null
   privateBookId: string | null
   privatePurpose: PrivateAssetPurpose | null
+  contentSha256: string | null
+  sourceType: string | null
+  sourceProjectId: string | null
+  sourceRevision: number | null
+  sourceArtifactId: string | null
+  sourceDeliverable: string | null
   createdAt: string
   deletedAt: string | null
 }
@@ -41,6 +47,12 @@ export interface SaveAssetInput {
   sourceCreationId?: string | null
   privateBookId?: string | null
   privatePurpose?: PrivateAssetPurpose | null
+  contentSha256?: string | null
+  sourceType?: string | null
+  sourceProjectId?: string | null
+  sourceRevision?: number | null
+  sourceArtifactId?: string | null
+  sourceDeliverable?: string | null
 }
 
 interface AssetRow {
@@ -56,6 +68,12 @@ interface AssetRow {
   source_creation_id: string | null
   private_book_id: string | null
   private_purpose: PrivateAssetPurpose | null
+  content_sha256: string | null
+  source_type: string | null
+  source_project_id: string | null
+  source_revision: number | null
+  source_artifact_id: string | null
+  source_deliverable: string | null
   created_at: string
   deleted_at: string | null
 }
@@ -75,6 +93,23 @@ export class AssetRepository {
       || (input.privateBookId != null && !input.privateBookId.trim())
       || (input.privatePurpose != null && !['source', 'reference', 'illustration', 'audio'].includes(input.privatePurpose))) {
       throw new Error('Invalid private asset ownership or purpose')
+    }
+    const contentSha256 = input.contentSha256 ?? createHash('sha256').update(input.data).digest('hex')
+    if (!/^[a-f0-9]{64}$/.test(contentSha256)) {
+      throw new Error('Invalid asset content hash')
+    }
+    const sourceType = input.sourceType ?? null
+    const sourceProjectId = input.sourceProjectId ?? null
+    const sourceRevision = input.sourceRevision ?? null
+    const sourceArtifactId = input.sourceArtifactId ?? null
+    const sourceDeliverable = input.sourceDeliverable ?? null
+    for (const [field, value] of [['sourceType', sourceType], ['sourceProjectId', sourceProjectId], ['sourceArtifactId', sourceArtifactId], ['sourceDeliverable', sourceDeliverable]] as const) {
+      if (value !== null && (typeof value !== 'string' || !value.trim() || value.length > 200 || /[\x00-\x1f\x7f]/.test(value))) {
+        throw new Error(`Invalid asset ${field}`)
+      }
+    }
+    if (sourceRevision !== null && (!Number.isInteger(sourceRevision) || sourceRevision < 0)) {
+      throw new Error('Invalid asset sourceRevision')
     }
     const now = new Date().toISOString()
     const id = randomUUID()
@@ -100,6 +135,12 @@ export class AssetRepository {
       sourceCreationId: input.sourceCreationId ?? null,
       privateBookId: input.privateBookId ?? null,
       privatePurpose: input.privatePurpose ?? null,
+      contentSha256,
+      sourceType,
+      sourceProjectId,
+      sourceRevision,
+      sourceArtifactId,
+      sourceDeliverable,
       createdAt: now,
       deletedAt: null,
     }
@@ -108,10 +149,12 @@ export class AssetRepository {
       this.db.prepare(`
         INSERT INTO assets (
           id, kind, name, mime_type, relative_path, size_bytes, width, height,
-          tags_json, source_creation_id, private_book_id, private_purpose, created_at
+          tags_json, source_creation_id, private_book_id, private_purpose, created_at,
+          content_sha256, source_type, source_project_id, source_revision, source_artifact_id, source_deliverable
         ) VALUES (
           @id, @kind, @name, @mimeType, @relativePath, @sizeBytes, @width, @height,
-          @tagsJson, @sourceCreationId, @privateBookId, @privatePurpose, @createdAt
+          @tagsJson, @sourceCreationId, @privateBookId, @privatePurpose, @createdAt,
+          @contentSha256, @sourceType, @sourceProjectId, @sourceRevision, @sourceArtifactId, @sourceDeliverable
         )
       `).run({ ...record, tagsJson: JSON.stringify(record.tags) })
     } catch (cause) {
@@ -124,6 +167,24 @@ export class AssetRepository {
   getById(id: string) {
     const row = this.db.prepare('SELECT * FROM assets WHERE id = ?').get(id) as AssetRow | undefined
     return row ? mapAsset(row) : null
+  }
+
+  readVerifiedContent(id: string): Buffer | null {
+    const asset = this.getById(id)
+    if (!asset) return null
+    try {
+      const absolute = resolvePrivatePath(this.paths.root, asset.relativePath)
+      if (!existsSync(absolute)) return null
+      const stat = lstatSync(absolute)
+      if (stat.isSymbolicLink() || !stat.isFile()) return null
+      const data = readFileSync(absolute)
+      if (data.byteLength !== asset.sizeBytes) return null
+      const digest = createHash('sha256').update(data).digest('hex')
+      if (asset.contentSha256 && asset.contentSha256 !== digest) return null
+      return data
+    } catch {
+      return null
+    }
   }
 
   /**
@@ -166,6 +227,43 @@ export class AssetRepository {
       WHERE source_creation_id = ? AND deleted_at IS NULL AND private_book_id IS NULL
       ORDER BY created_at DESC
     `).all(creationId) as AssetRow[]
+    return rows.map(mapAsset)
+  }
+
+  findBySource(input: {
+    sourceType: string
+    sourceProjectId: string
+    sourceRevision: number
+    sourceDeliverable: string
+    includeDeleted?: boolean
+  }): AssetRecord | null {
+    const row = this.db.prepare(`
+      SELECT * FROM assets
+      WHERE source_type = @sourceType AND source_project_id = @sourceProjectId
+        AND source_revision = @sourceRevision AND source_deliverable = @sourceDeliverable
+        AND private_book_id IS NULL
+        AND (@includeDeleted = 1 OR deleted_at IS NULL)
+      ORDER BY deleted_at IS NULL DESC, created_at ASC
+      LIMIT 1
+    `).get({ ...input, includeDeleted: input.includeDeleted ? 1 : 0 }) as AssetRow | undefined
+    return row ? mapAsset(row) : null
+  }
+
+  listBySourceProject(projectId: string, sourceType = 'openmontage'): AssetRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM assets
+      WHERE source_type = ? AND source_project_id = ? AND deleted_at IS NULL AND private_book_id IS NULL
+      ORDER BY created_at ASC, id ASC
+    `).all(sourceType, projectId) as AssetRow[]
+    return rows.map(mapAsset)
+  }
+
+  listBySourceProjectIncludingDeleted(projectId: string, sourceType = 'openmontage'): AssetRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM assets
+      WHERE source_type = ? AND source_project_id = ? AND private_book_id IS NULL
+      ORDER BY created_at ASC, id ASC
+    `).all(sourceType, projectId) as AssetRow[]
     return rows.map(mapAsset)
   }
 
@@ -361,6 +459,13 @@ export class AssetRepository {
       const rows = this.db.prepare(sql).all()
       for (const match of JSON.stringify(rows).matchAll(/"([0-9a-f-]{36})"/g)) referenced.add(match[1])
     }
+
+    // Protect assets attached to OpenMontage artifacts.
+    const hasArtifacts = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'video_project_artifacts'").get()
+    if (hasArtifacts) {
+      const rows = this.db.prepare('SELECT asset_id FROM video_project_artifacts WHERE asset_id IS NOT NULL').all() as Array<{ asset_id: string }>
+      for (const row of rows) referenced.add(row.asset_id)
+    }
     return referenced
   }
 
@@ -407,6 +512,12 @@ function mapAsset(row: AssetRow): AssetRecord {
     sourceCreationId: row.source_creation_id,
     privateBookId: row.private_book_id,
     privatePurpose: row.private_purpose,
+    contentSha256: row.content_sha256 ?? null,
+    sourceType: row.source_type ?? null,
+    sourceProjectId: row.source_project_id ?? null,
+    sourceRevision: row.source_revision ?? null,
+    sourceArtifactId: row.source_artifact_id ?? null,
+    sourceDeliverable: row.source_deliverable ?? null,
     createdAt: row.created_at,
     deletedAt: row.deleted_at,
   }
@@ -429,6 +540,13 @@ function extensionFor(mimeType: string, name: string): string {
   if (known === 'svg+xml' || known === 'svg') return '.svg'
   if (known === 'mpeg' || known === 'mp3') return '.mp3'
   if (known === 'wav' || known === 'x-wav' || known === 'wave') return '.wav'
+  if (known === 'mp4') return '.mp4'
+  if (known === 'zip') return '.zip'
+  if (known === 'x-subrip' || known === 'srt') return '.srt'
+  if (known === 'plain') {
+    const fromName = name.match(/\.[a-zA-Z0-9]+$/)
+    return fromName ? fromName[0].toLowerCase() : '.txt'
+  }
   const match = name.match(/\.[a-zA-Z0-9]+$/)
   return match ? match[0].toLowerCase() : '.bin'
 }

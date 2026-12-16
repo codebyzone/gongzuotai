@@ -24,6 +24,14 @@ import { MuseRemoteTaskRepository, type MuseRemoteJobRow } from './MuseRemoteTas
 import { pollRemoteTask } from './polling'
 import { MuseApiError, resolveMuseConfig, type MusePhase, type ResolvedMuseConfig } from './types'
 
+export interface MuseAssetSourceInput {
+  sourceType?: string | null
+  sourceProjectId?: string | null
+  sourceRevision?: number | null
+  sourceArtifactId?: string | null
+  sourceDeliverable?: string | null
+}
+
 export interface MuseImageItemInput {
   localTaskId: string
   /** Stable sub-task index inside the local queue task (item_key = `image:{index}`). */
@@ -37,12 +45,19 @@ export interface MuseImageItemInput {
   referenceDataUrls: string[]
   sourceCreationId: string | null
   signal: AbortSignal
+  /** Optional workspace asset metadata for provenance and filtering. */
+  assetTags?: string[]
+  assetSource?: MuseAssetSourceInput
   onPhase?: (phase: MusePhase, remoteStatus?: string | null, elapsedMs?: number) => void
 }
 
 export interface MuseImageItemResult {
   assets: Array<{ id: string; mimeType: string; sizeBytes: number }>
   remoteTaskId: string | null
+  /** Wall-clock time spent inside this call (includes reuse and polling). */
+  elapsedMs: number
+  /** True when the saved asset from a previous checkpoint was reused without network calls. */
+  reused: boolean
 }
 
 export interface MuseVideoItemInput {
@@ -56,6 +71,9 @@ export interface MuseVideoItemInput {
   referenceDataUrls: string[]
   sourceCreationId: string | null
   signal: AbortSignal
+  /** Optional workspace asset metadata for provenance and filtering. */
+  assetTags?: string[]
+  assetSource?: MuseAssetSourceInput
   onPhase?: (phase: MusePhase, remoteStatus?: string | null, elapsedMs?: number) => void
 }
 
@@ -66,6 +84,10 @@ export interface MuseVideoItemResult {
   durationSec?: number
   fps?: number
   remoteTaskId: string | null
+  /** Wall-clock time spent inside this call (includes reuse and polling). */
+  elapsedMs: number
+  /** True when the saved asset from a previous checkpoint was reused without network calls. */
+  reused: boolean
 }
 
 export class MuseTaskService {
@@ -123,7 +145,9 @@ export class MuseTaskService {
     const existing = this.jobs.get(input.localTaskId, itemKey)
     this.assertCheckpointCompatible(existing, config, requestHash)
     const reused = this.reusableSavedAssets(existing, 'image')
-    if (reused.length > 0) return { assets: reused, remoteTaskId: existing?.remoteTaskId ?? null }
+    if (reused.length > 0) {
+      return { assets: reused, remoteTaskId: existing?.remoteTaskId ?? null, elapsedMs: Date.now() - startedAt, reused: true }
+    }
 
     let remoteTaskId = existing?.remoteTaskId ?? null
     if (!remoteTaskId) {
@@ -200,6 +224,12 @@ export class MuseTaskService {
         mimeType,
         data,
         sourceCreationId: input.sourceCreationId,
+        ...(input.assetTags?.length ? { tags: input.assetTags } : {}),
+        ...(input.assetSource?.sourceType !== undefined ? { sourceType: input.assetSource.sourceType } : {}),
+        ...(input.assetSource?.sourceProjectId !== undefined ? { sourceProjectId: input.assetSource.sourceProjectId } : {}),
+        ...(input.assetSource?.sourceRevision !== undefined ? { sourceRevision: input.assetSource.sourceRevision } : {}),
+        ...(input.assetSource?.sourceArtifactId !== undefined ? { sourceArtifactId: input.assetSource.sourceArtifactId } : {}),
+        ...(input.assetSource?.sourceDeliverable !== undefined ? { sourceDeliverable: input.assetSource.sourceDeliverable } : {}),
       })
       saved.push({ id: asset.id, mimeType: asset.mimeType, sizeBytes: asset.sizeBytes })
     }
@@ -218,7 +248,7 @@ export class MuseTaskService {
       remoteTaskId,
       assetId: encodeAssetIds(saved.map((item) => item.id)),
     })
-    return { assets: saved, remoteTaskId }
+    return { assets: saved, remoteTaskId, elapsedMs: Date.now() - startedAt, reused: false }
   }
 
   // ---- video item ----
@@ -238,11 +268,20 @@ export class MuseTaskService {
     const reused = this.reusableSavedAssets(existing, 'file')
     if (reused.length > 0) {
       const asset = this.assets.getById(reused[0].id)
+      const content = this.assets.readVerifiedContent(reused[0].id)
+      let meta: ReturnType<typeof probeMp4> = {}
+      if (content) {
+        try { meta = probeMp4(content) } catch { meta = {} }
+      }
       return {
         assetId: reused[0].id,
         ...(asset?.width != null ? { width: asset.width } : {}),
         ...(asset?.height != null ? { height: asset.height } : {}),
+        ...(meta.durationSec !== undefined ? { durationSec: meta.durationSec } : {}),
+        ...(meta.fps !== undefined ? { fps: meta.fps } : {}),
         remoteTaskId: existing?.remoteTaskId ?? null,
+        elapsedMs: Date.now() - startedAt,
+        reused: true,
       }
     }
 
@@ -344,6 +383,12 @@ export class MuseTaskService {
       ...(meta.width !== undefined ? { width: meta.width } : {}),
       ...(meta.height !== undefined ? { height: meta.height } : {}),
       sourceCreationId: input.sourceCreationId,
+      ...(input.assetTags?.length ? { tags: input.assetTags } : {}),
+      ...(input.assetSource?.sourceType !== undefined ? { sourceType: input.assetSource.sourceType } : {}),
+      ...(input.assetSource?.sourceProjectId !== undefined ? { sourceProjectId: input.assetSource.sourceProjectId } : {}),
+      ...(input.assetSource?.sourceRevision !== undefined ? { sourceRevision: input.assetSource.sourceRevision } : {}),
+      ...(input.assetSource?.sourceArtifactId !== undefined ? { sourceArtifactId: input.assetSource.sourceArtifactId } : {}),
+      ...(input.assetSource?.sourceDeliverable !== undefined ? { sourceDeliverable: input.assetSource.sourceDeliverable } : {}),
     })
     report('saved')
     this.jobs.upsert({
@@ -364,6 +409,8 @@ export class MuseTaskService {
       ...(meta.durationSec !== undefined ? { durationSec: meta.durationSec } : {}),
       ...(meta.fps !== undefined ? { fps: meta.fps } : {}),
       remoteTaskId,
+      elapsedMs: Date.now() - startedAt,
+      reused: false,
     }
   }
 

@@ -333,7 +333,13 @@ export interface ComfyWorkflowMapping {
     referenceImage?: ComfyNodeInputRef
     styleImage?: ComfyNodeInputRef
     characterImage?: ComfyNodeInputRef
+    frameCount?: ComfyNodeInputRef
+    fps?: ComfyNodeInputRef
   }
+  /** Output media kind declared by the configured workflow; defaults to image. */
+  outputKind?: 'image' | 'video'
+  /** Frame rate used when a video workflow emits an image frame sequence. */
+  fps?: number
   outputNodeIds: string[]
   note?: string
 }

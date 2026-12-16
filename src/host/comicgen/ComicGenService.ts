@@ -1119,8 +1119,13 @@ export class ComicGenService {
     if (!checked.ok) throw new ComicError('WORKFLOW_INVALID', checked.message, 400)
     const mapping = input.mapping as {
       schemaVersion?: number
+      name?: string
+      workflowId?: string
       inputs?: { positivePrompt?: { nodeId?: string; input?: string } }
+      outputKind?: string
+      fps?: number
       outputNodeIds?: string[]
+      note?: string
     }
     if (!mapping?.inputs?.positivePrompt?.nodeId || !mapping.inputs.positivePrompt.input) {
       throw new ComicError('WORKFLOW_INVALID', '工作流映射缺少 positivePrompt 节点配置', 400)
@@ -1129,6 +1134,14 @@ export class ComicGenService {
       throw new ComicError('WORKFLOW_INVALID', `映射的正向提示词节点 ${mapping.inputs.positivePrompt.nodeId} 在工作流中不存在`, 400)
     }
     const outputNodeIds = Array.isArray(mapping.outputNodeIds) ? mapping.outputNodeIds.filter((s) => typeof s === 'string' && s.trim()) : []
+    const outputKind = mapping.outputKind === 'image' || mapping.outputKind === 'video' ? mapping.outputKind : undefined
+    if (mapping.outputKind !== undefined && !outputKind) {
+      throw new ComicError('WORKFLOW_INVALID', '工作流映射 outputKind 仅支持 image / video', 400)
+    }
+    const fpsRaw = mapping.fps === undefined ? undefined : Number(mapping.fps)
+    if (fpsRaw !== undefined && (!Number.isFinite(fpsRaw) || fpsRaw <= 0 || fpsRaw > 240)) {
+      throw new ComicError('WORKFLOW_INVALID', '工作流映射 fps 必须是 0-240 之间的正数', 400)
+    }
     const caps = Array.isArray(input.capabilities) && input.capabilities.length > 0 ? input.capabilities : [input.purpose]
     return this.deps.comics.saveWorkflow({
       id: input.id,
@@ -1138,9 +1151,14 @@ export class ComicGenService {
       workflow: input.workflow,
       mapping: {
         schemaVersion: 1,
+        ...(typeof mapping.name === 'string' && mapping.name.trim() ? { name: mapping.name.trim() } : {}),
+        ...(typeof mapping.workflowId === 'string' && mapping.workflowId.trim() ? { workflowId: mapping.workflowId.trim() } : {}),
         capabilities: caps,
         inputs: mapping.inputs as any,
+        ...(outputKind ? { outputKind } : {}),
+        ...(fpsRaw !== undefined ? { fps: fpsRaw } : {}),
         outputNodeIds,
+        ...(typeof mapping.note === 'string' ? { note: mapping.note } : {}),
       },
       capabilities: caps,
       enabled: input.enabled ?? false,

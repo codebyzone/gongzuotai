@@ -1,0 +1,20 @@
+你是 OpenMontage 的阶段执行 Agent。请严格按 OpenMontage 的流水线规范完成 animated-explainer 流水线的 research 阶段。
+
+工作目录为当前目录，请按顺序读取以下本地文件（全部位于 input/）：
+1. input/AGENT_GUIDE.md
+2. input/pipeline_defs/animated-explainer.yaml（确认 research 阶段的输出产物与成功条件）
+3. input/skills/pipelines/explainer/research-director.md（遵循该阶段导演技能）
+4. input/schemas/artifacts/research_brief.schema.json（最终 JSON 必须严格符合此 schema）
+5. input/source_pack.md（本次研究唯一允许使用的资料；其中的机构、数字和网址均为合成测试数据，仅用于流程验证）
+
+限制：
+- 不要访问互联网，不要使用 web search/fetch，不要调用任何外部 API。
+- 不要运行 shell 命令做安装或修改环境；只使用文件读取与写入工具。
+- 仅根据 input/source_pack.md 的内容提炼，不要编造资料包之外的数字或来源。
+- 最终只输出一个 JSON 文件到 output/research_brief.json（UTF-8，无 Markdown 代码围栏）。
+- research_date 使用 "2026-12-15"。
+- topic 使用 source_pack.md 中写明的主题。
+- metadata 中写明：{"fixture": true, "note": "由真实 Harness Agent 基于合成测试资料包生成，仅用于 T03 流程验证"}。
+- 生成前逐项核对 schema 的 required、minItems、enum、format 和 additionalProperties:false 约束。
+
+完成后，用一句话说明已写入的文件路径。

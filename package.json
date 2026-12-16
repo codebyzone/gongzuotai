@@ -81,7 +81,8 @@
     "remotion": "4.0.542",
     "three": "^0.170.0",
     "typescript": "^5.8.3",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "yaml": "^2.6.0"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",

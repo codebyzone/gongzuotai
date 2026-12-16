@@ -30,6 +30,7 @@ export type PageId =
   | 'comic'
   | 'gzh'
   | 'muse'
+  | 'videoStudio'
   | 'templates'
   | 'assets'
   | 'analytics'
@@ -101,6 +102,7 @@ export interface QuickAction {
 export const navigation: NavItem[] = [
   { id: 'home', label: '首页', icon: House, group: 'create' },
   { id: 'create', label: 'AI 创作', icon: Sparkle, group: 'create' },
+  { id: 'videoStudio', label: 'AI 视频工坊', icon: VideoCamera, group: 'create' },
   { id: 'muse', label: 'Muse 创作', icon: CloudArrowUp, group: 'create' },
   { id: 'comic', label: '手绘漫画', icon: Palette, group: 'create' },
   { id: 'storybook', label: '专属童话书', icon: BookOpen, group: 'create' },
@@ -233,6 +235,7 @@ export const pageMeta: Record<PageId, { title: string; description: string }> = 
   comic: { title: '手绘漫画', description: '把文字、图片、图文一键变成中文漫画与发布文案' },
   gzh: { title: '公众号创作工坊', description: '从选题到排版质检的公众号长文一站式创作' },
   muse: { title: 'Muse 创作', description: 'Muse2API 远程文生图、图生图、文生视频、图生视频与对话' },
+  videoStudio: { title: 'AI 视频工坊', description: '本地知识视频流水线：研究、方案、剧本、分镜、素材、剪辑与渲染' },
   templates: { title: '模板中心', description: '选用创作模板，按字段快速生成内容' },
   assets: { title: '素材库', description: '统一管理图片、文字、提示词与文件' },
   analytics: { title: '数据分析', description: '查看本地创作趋势与类型分布' },

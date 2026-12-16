@@ -1,0 +1,214 @@
+{
+  "tools_total": 166,
+  "status_counts": {
+    "available": 44,
+    "unavailable": 120,
+    "degraded": 2
+  },
+  "composition_runtimes": {
+    "ffmpeg": true,
+    "remotion": true,
+    "hyperframes": true
+  },
+  "capabilities": [
+    {
+      "capability": "3d_asset_acquisition",
+      "configured": 1,
+      "total": 1
+    },
+    {
+      "capability": "3d_asset_generation",
+      "configured": 0,
+      "total": 3
+    },
+    {
+      "capability": "3d_world_generation",
+      "configured": 1,
+      "total": 1
+    },
+    {
+      "capability": "3d_world_rendering",
+      "configured": 0,
+      "total": 1
+    },
+    {
+      "capability": "analysis",
+      "configured": 7,
+      "total": 14
+    },
+    {
+      "capability": "audio_processing",
+      "configured": 2,
+      "total": 2
+    },
+    {
+      "capability": "avatar",
+      "configured": 0,
+      "total": 5
+    },
+    {
+      "capability": "character_animation",
+      "configured": 6,
+      "total": 6
+    },
+    {
+      "capability": "clip_acquisition",
+      "configured": 1,
+      "total": 1
+    },
+    {
+      "capability": "clip_retrieval",
+      "configured": 0,
+      "total": 1
+    },
+    {
+      "capability": "corpus_population",
+      "configured": 0,
+      "total": 1
+    },
+    {
+      "capability": "enhancement",
+      "configured": 2,
+      "total": 7
+    },
+    {
+      "capability": "graphics",
+      "configured": 1,
+      "total": 3
+    },
+    {
+      "capability": "image_generation",
+      "configured": 2,
+      "total": 31
+    },
+    {
+      "capability": "music_generation",
+      "configured": 0,
+      "total": 8
+    },
+    {
+      "capability": "music_library",
+      "configured": 0,
+      "total": 1
+    },
+    {
+      "capability": "music_search",
+      "configured": 1,
+      "total": 2
+    },
+    {
+      "capability": "publish",
+      "configured": 1,
+      "total": 1
+    },
+    {
+      "capability": "realtime_audio",
+      "configured": 0,
+      "total": 1
+    },
+    {
+      "capability": "screen_capture",
+      "configured": 2,
+      "total": 2
+    },
+    {
+      "capability": "sound_effects",
+      "configured": 0,
+      "total": 1
+    },
+    {
+      "capability": "source_ingest",
+      "configured": 0,
+      "total": 1
+    },
+    {
+      "capability": "subtitle",
+      "configured": 2,
+      "total": 2
+    },
+    {
+      "capability": "tts",
+      "configured": 1,
+      "total": 19
+    },
+    {
+      "capability": "video_generation",
+      "configured": 1,
+      "total": 36
+    },
+    {
+      "capability": "video_post",
+      "configured": 9,
+      "total": 10
+    },
+    {
+      "capability": "voice_conversion",
+      "configured": 0,
+      "total": 1
+    }
+  ],
+  "runtime_warnings": [
+    "diagram_gen: Mermaid CLI (mmdc) is unavailable; install with npm install -g @mermaid-js/mermaid-cli",
+    "comfyui_video: The top-level resource_profile is a ComfyUI provider floor, not a promise that every workflow fits 8GB VRAM. Bundled WAN 2.2 14B FP8 workflows recommend 16GB VRAM; custom low-VRAM workflows can target 8GB-12GB depending on model, quantization, resolution, and frame count."
+  ],
+  "selected_tools": {
+    "video_compose": {
+      "provider": "ffmpeg",
+      "status": "available",
+      "tier": "core",
+      "runtime": "local",
+      "dependencies": [
+        "cmd:ffmpeg"
+      ]
+    },
+    "tts_selector": {
+      "provider": "selector",
+      "status": "available",
+      "tier": "voice",
+      "runtime": "hybrid",
+      "dependencies": []
+    },
+    "image_selector": {
+      "provider": "selector",
+      "status": "available",
+      "tier": "generate",
+      "runtime": "hybrid",
+      "dependencies": []
+    },
+    "video_selector": {
+      "provider": "selector",
+      "status": "available",
+      "tier": "generate",
+      "runtime": "hybrid",
+      "dependencies": []
+    },
+    "piper_tts": {
+      "provider": "piper",
+      "status": "unavailable",
+      "tier": "voice",
+      "runtime": "local",
+      "dependencies": [
+        "cmd:piper"
+      ]
+    },
+    "audio_mixer": {
+      "provider": "ffmpeg",
+      "status": "available",
+      "tier": "core",
+      "runtime": "local",
+      "dependencies": [
+        "cmd:ffmpeg"
+      ]
+    },
+    "hyperframes_compose": {
+      "provider": "hyperframes",
+      "status": "available",
+      "tier": "core",
+      "runtime": "local",
+      "dependencies": [
+        "cmd:npx",
+        "cmd:ffmpeg"
+      ]
+    }
+  }
+}

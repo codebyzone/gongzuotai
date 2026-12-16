@@ -420,7 +420,7 @@ export interface HomeCarouselConfig {
   includeDefault: boolean
 }
 
-export type TaskKind = 'text' | 'image' | 'video' | 'audio' | 'comic' | 'gzh'
+export type TaskKind = 'text' | 'image' | 'video' | 'audio' | 'comic' | 'gzh' | 'openmontage-stage'
 export type TaskStatus = 'queued' | 'running' | 'paused' | 'success' | 'failed' | 'cancelled'
 
 export interface TaskRecord {

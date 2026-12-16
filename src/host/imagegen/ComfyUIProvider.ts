@@ -12,6 +12,8 @@ export interface MappedWorkflowParams {
   steps?: number
   cfg?: number
   denoise?: number
+  frameCount?: number
+  fps?: number
   referenceImageDataUrl?: string
   styleImageDataUrl?: string
   characterImageDataUrl?: string
@@ -66,6 +68,8 @@ export function applyComfyWorkflowMapping(
     steps?: number
     cfg?: number
     denoise?: number
+    frameCount?: number
+    fps?: number
     referenceImageName?: string
     styleImageName?: string
     characterImageName?: string
@@ -94,6 +98,8 @@ export function applyComfyWorkflowMapping(
   setInput(mapping.inputs.steps, values.steps)
   setInput(mapping.inputs.cfg, values.cfg)
   setInput(mapping.inputs.denoise, values.denoise)
+  setInput(mapping.inputs.frameCount, values.frameCount)
+  setInput(mapping.inputs.fps, values.fps)
   setInput(mapping.inputs.referenceImage, values.referenceImageName)
   setInput(mapping.inputs.styleImage, values.styleImageName)
   setInput(mapping.inputs.characterImage, values.characterImageName)
@@ -204,6 +210,8 @@ export class ComfyUIProvider implements ImageGenProvider {
         steps: params.steps,
         cfg: params.cfg,
         denoise: params.denoise,
+        frameCount: params.frameCount,
+        fps: params.fps,
         referenceImageName,
         styleImageName,
         characterImageName,

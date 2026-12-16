@@ -1,0 +1,157 @@
+{
+  "task": "T03",
+  "date": "2026-12-15",
+  "openmontageCommit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+  "runnerSelected": "harness-headless-cli",
+  "runnerModel": "deepseek-official/deepseek-flash",
+  "artifact": {
+    "type": "research_brief",
+    "path": "sample/research_brief.json",
+    "schemaValid": true,
+    "validator": "schemas.artifacts.validate_artifact",
+    "bytes": 14792,
+    "fixture": true,
+    "counts": {
+      "sources": 9,
+      "data_points": 9,
+      "angles_discovered": 4,
+      "existing_content": 3
+    }
+  },
+  "harnessRuns": [
+    {
+      "name": "headless-ok",
+      "sessionId": "session-da6b860c-17ef-4b9b-9ed3-dece2f908531",
+      "steps": 1,
+      "stoppedByTimeout": false,
+      "finalReason": "completed",
+      "usage": {
+        "inputTokens": 7876,
+        "outputTokens": 2,
+        "cacheReadTokens": 0
+      }
+    },
+    {
+      "name": "stage-run",
+      "sessionId": "session-dd4b1f1c-6cb8-4e31-a7d2-596a4a24db77",
+      "steps": 9,
+      "durationSeconds": 59,
+      "stoppedByTimeout": false,
+      "finalReason": "completed",
+      "eventCounts": {
+        "session": 1,
+        "status": 20,
+        "thinking": 9,
+        "tool_call": 8,
+        "tool_result": 8,
+        "text": 1,
+        "final": 1
+      },
+      "toolCalls": [
+        "read:input/AGENT_GUIDE.md",
+        "read:input/pipeline_defs/animated-explainer.yaml",
+        "read:input/skills/pipelines/explainer/research-director.md",
+        "read:input/schemas/artifacts/research_brief.schema.json",
+        "read:input/source_pack.md",
+        "glob:output/**",
+        "write:output/research_brief.json",
+        "read:output/research_brief.json"
+      ],
+      "usage": {
+        "inputTokens": 32455,
+        "outputTokens": 14241,
+        "cacheReadTokens": 255872
+      }
+    },
+    {
+      "name": "resume-run",
+      "sessionId": "session-dd4b1f1c-6cb8-4e31-a7d2-596a4a24db77",
+      "steps": 1,
+      "durationSeconds": 6,
+      "stoppedByTimeout": false,
+      "finalReason": "completed",
+      "finalText": "RESUMED",
+      "turn": 2,
+      "usage": {
+        "inputTokens": 208,
+        "outputTokens": 4,
+        "cacheReadTokens": 52224
+      }
+    },
+    {
+      "name": "permission-run",
+      "sessionId": "session-1a2281ce-20f9-4aa1-8a31-aea28aed31c4",
+      "steps": 2,
+      "durationSeconds": 7,
+      "stoppedByTimeout": false,
+      "finalReason": "completed",
+      "permissionMode": "workspace-write",
+      "approvalPolicy": "never",
+      "toolDenied": {
+        "tool": "write",
+        "target": "../escape-proof.txt",
+        "errorCode": "FS_SANDBOX_DENIED",
+        "finalText": "DENIED",
+        "fileCreated": false
+      },
+      "usage": {
+        "inputTokens": 1996,
+        "outputTokens": 210,
+        "cacheReadTokens": 14080
+      }
+    },
+    {
+      "name": "timeout-run-initial",
+      "sessionId": "session-ff63a5a2-c247-425c-b11d-7d23a8e1034e",
+      "steps": 1,
+      "durationSeconds": 12,
+      "stoppedByTimeout": true,
+      "timeoutExitCode": 124,
+      "finalReason": null,
+      "note": "nested powershell command returned exit 1 before timeout; superseded by timeout2-run"
+    },
+    {
+      "name": "timeout2-run",
+      "sessionId": "session-0a44adef-0fed-4e60-babd-9ef0226bc284",
+      "steps": 1,
+      "durationSeconds": 12,
+      "stoppedByTimeout": true,
+      "timeoutExitCode": 124,
+      "finalReason": null,
+      "childCommandExitCode": 143,
+      "markerFileCreatedAfterWait": false,
+      "note": "pwsh Start-Sleep 20s interrupted at 12s; marker absent after waiting 24s"
+    }
+  ],
+  "harnessTotals": {
+    "inputTokens": 46089,
+    "outputTokens": 14965,
+    "cacheReadTokens": 334464
+  },
+  "alternatives": {
+    "opencode": {
+      "version": "2.4.4",
+      "available": true,
+      "nonInteractive": true,
+      "structuredJson": true,
+      "sandboxIsolationVerified": false,
+      "probe": {
+        "model": "deepseek/deepseek-flash",
+        "exitCode": 0,
+        "durationSeconds": 7,
+        "sessionId": "ses_d86868754fferzKCnu4XOkSpX2",
+        "text": "OK",
+        "usage": {
+          "inputTokens": 8789,
+          "outputTokens": 2,
+          "cost": 0.00131955
+        }
+      }
+    },
+    "codex": {
+      "version": "0.142.1",
+      "available": false,
+      "reason": "local gateway 127.0.0.1:58749 not listening; --ignore-user-config fallback model gpt-5.5 returns HTTP 400 model_not_found for ChatGPT account"
+    }
+  }
+}

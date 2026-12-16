@@ -216,7 +216,12 @@ function walkMoov(view: DataView, start: number, end: number, probe: Mp4Probe) {
   })
 }
 
-function walkTrak(view: DataView, start: number, end: number, probe: Mp4Probe) {
+function walkTrak(view: DataView, start: number, end: number, probe: Mp4Probe): void {
+  const state: { timescale?: number } = {}
+  walkTrakBoxes(view, start, end, probe, state)
+}
+
+function walkTrakBoxes(view: DataView, start: number, end: number, probe: Mp4Probe, state: { timescale?: number }): void {
   walkBoxes(view, start, end, (type, boxStart, size) => {
     if (type === 'tkhd') {
       const version = view.getUint8(boxStart + 8)
@@ -228,16 +233,24 @@ function walkTrak(view: DataView, start: number, end: number, probe: Mp4Probe) {
         probe.width = Math.round(width)
         probe.height = Math.round(height)
       }
+    } else if (type === 'mdhd') {
+      const version = view.getUint8(boxStart + 8)
+      const timescaleOffset = version === 1 ? boxStart + 28 : boxStart + 20
+      const timescale = view.getUint32(timescaleOffset)
+      if (timescale > 0) state.timescale = timescale
     } else if (type === 'stts') {
       if (probe.fps === undefined) {
         const count = view.getUint32(boxStart + 12)
         if (count > 0 && count < 10000) {
           const delta = view.getUint32(boxStart + 20)
-          if (delta > 0) probe.fps = Number((1 / (delta / 1000)).toFixed(2))
+          if (delta > 0) {
+            const timescale = state.timescale && state.timescale > 0 ? state.timescale : 1000
+            probe.fps = Number((timescale / delta).toFixed(2))
+          }
         }
       }
     } else if (type === 'mdia' || type === 'minf' || type === 'stbl') {
-      walkTrak(view, boxStart + 8, boxStart + size, probe)
+      walkTrakBoxes(view, boxStart + 8, boxStart + size, probe, state)
     }
   })
 }

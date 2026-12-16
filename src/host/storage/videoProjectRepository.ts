@@ -1,0 +1,1780 @@
+import { randomUUID } from 'node:crypto'
+import type Database from 'better-sqlite3'
+
+export type VideoProjectStatus =
+  | 'draft'
+  | 'queued'
+  | 'running'
+  | 'awaiting_approval'
+  | 'paused'
+  | 'needs_reconciliation'
+  | 'failed'
+  | 'cancelling'
+  | 'cancelled'
+  | 'succeeded'
+
+export type VideoStageStatus =
+  | 'pending'
+  | 'queued'
+  | 'running'
+  | 'awaiting_approval'
+  | 'approved'
+  | 'succeeded'
+  | 'failed'
+  | 'stale'
+  | 'paused'
+  | 'cancelled'
+
+export type VideoRunStatus = 'active' | 'succeeded' | 'failed' | 'cancelled' | 'expired'
+export type VideoApprovalDecision = 'approved' | 'rejected'
+export type VideoCostStatus =
+  | 'reserved'
+  | 'submitted'
+  | 'succeeded'
+  | 'failed'
+  | 'unknown'
+  | 'released'
+  | 'reconciled'
+  | 'cancelled'
+export type VideoEngineInstallState = 'missing' | 'staged' | 'installing' | 'installed' | 'incompatible' | 'failed' | 'cancelled'
+
+export interface VideoProjectRecord {
+  id: string
+  title: string
+  pipeline: string
+  engineCommit: string
+  manifestHash: string
+  agentKind: string
+  revision: number
+  status: VideoProjectStatus
+  currentStage: string | null
+  sourceType: string | null
+  sourceId: string | null
+  sourceRevision: number | null
+  settings: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+  archivedAt: string | null
+}
+
+export interface CreateVideoProjectInput {
+  id?: string
+  title?: string
+  pipeline: string
+  engineCommit: string
+  manifestHash?: string
+  agentKind?: string
+  status?: VideoProjectStatus
+  currentStage?: string | null
+  sourceType?: string | null
+  sourceId?: string | null
+  sourceRevision?: number | null
+  settings?: Record<string, unknown>
+}
+
+export interface UpdateVideoProjectInput {
+  title?: string
+  pipeline?: string
+  engineCommit?: string
+  manifestHash?: string
+  agentKind?: string
+  status?: VideoProjectStatus
+  currentStage?: string | null
+  sourceType?: string | null
+  sourceId?: string | null
+  sourceRevision?: number | null
+  settings?: Record<string, unknown>
+}
+
+export interface ListVideoProjectsInput {
+  status?: VideoProjectStatus
+  includeArchived?: boolean
+  limit?: number
+  offset?: number
+}
+
+export interface VideoStageRecord {
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  status: VideoStageStatus
+  taskId: string | null
+  checkpointRef: string | null
+  checkpointHash: string | null
+  attempt: number
+  errorCode: string | null
+  updatedAt: string
+}
+
+export interface StageTransitionInput {
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  status: VideoStageStatus
+  fromStatus?: VideoStageStatus | VideoStageStatus[]
+  taskId?: string | null
+  checkpointRef?: string | null
+  checkpointHash?: string | null
+  errorCode?: string | null
+  incrementAttempt?: boolean
+  event?: {
+    runId?: string | null
+    eventType: string
+    payload?: Record<string, unknown>
+  }
+}
+
+export interface VideoArtifactRecord {
+  id: string
+  projectId: string
+  stageKey: string
+  type: string
+  artifactRevision: number
+  relativePath: string
+  sha256: string
+  mime: string
+  sizeBytes: number
+  metadata: Record<string, unknown>
+  assetId: string | null
+  createdAt: string
+}
+
+export interface CreateVideoArtifactInput {
+  id?: string
+  projectId: string
+  stageKey: string
+  type: string
+  artifactRevision?: number
+  relativePath: string
+  sha256: string
+  mime: string
+  sizeBytes?: number
+  metadata?: Record<string, unknown>
+  assetId?: string | null
+}
+
+export interface VideoApprovalRecord {
+  id: string
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  decision: VideoApprovalDecision
+  actor: string
+  artifactHash: string
+  budgetHash: string
+  comment: string
+  approvedAt: string
+}
+
+export interface RecordVideoApprovalInput {
+  id?: string
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  decision: VideoApprovalDecision
+  actor: string
+  artifactHash: string
+  budgetHash: string
+  comment?: string
+  expectedProjectRevision?: number
+}
+
+export interface VideoEventRecord {
+  projectId: string
+  seq: number
+  runId: string | null
+  eventType: string
+  payload: Record<string, unknown>
+  createdAt: string
+}
+
+export interface VideoEventSeqBounds {
+  oldest: number
+  latest: number
+  count: number
+}
+
+export interface VideoProjectOperationRecord {
+  scope: string
+  clientRequestId: string
+  projectId: string | null
+  requestHash: string
+  statusCode: number
+  response: Record<string, unknown>
+  createdAt: string
+}
+
+export interface RecordVideoProjectOperationInput {
+  scope: string
+  clientRequestId: string
+  projectId?: string | null
+  requestHash: string
+  statusCode?: number
+  response?: Record<string, unknown>
+}
+
+export type VideoDeliveryKind = 'video' | 'subtitles' | 'cover' | 'project_zip'
+
+export interface VideoDeliveryRecord {
+  id: string
+  projectId: string
+  composeArtifactId: string
+  composeRevision: number
+  bundleHash: string
+  deliverable: VideoDeliveryKind
+  format: string
+  fileName: string
+  relativePath: string
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  metadata: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RecordVideoDeliveryInput {
+  id?: string
+  projectId: string
+  composeArtifactId: string
+  composeRevision: number
+  bundleHash: string
+  deliverable: VideoDeliveryKind
+  format: string
+  fileName: string
+  relativePath: string
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  metadata?: Record<string, unknown>
+}
+
+interface DeliveryRow {
+  id: string
+  project_id: string
+  compose_artifact_id: string
+  compose_revision: number
+  bundle_hash: string
+  deliverable: VideoDeliveryKind
+  format: string
+  file_name: string
+  relative_path: string
+  mime_type: string
+  size_bytes: number
+  sha256: string
+  metadata_json: string
+  created_at: string
+  updated_at: string
+}
+
+export interface AppendVideoEventInput {
+  projectId: string
+  runId?: string | null
+  eventType: string
+  payload?: Record<string, unknown>
+}
+
+export interface VideoCostRecord {
+  id: string
+  projectId: string
+  operationId: string
+  provider: string
+  currency: string
+  estimatedMinor: number
+  reservedMinor: number
+  actualMinor: number | null
+  status: VideoCostStatus
+  remoteJobId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ReserveVideoCostInput {
+  id?: string
+  projectId: string
+  operationId: string
+  provider: string
+  currency: string
+  estimatedMinor: number
+  reservedMinor?: number
+  remoteJobId?: string | null
+}
+
+export interface SettleVideoCostInput {
+  status: Exclude<VideoCostStatus, 'reserved' | 'submitted'>
+  actualMinor?: number | null
+  remoteJobId?: string | null
+}
+
+export interface VideoEngineConfigRecord {
+  engineId: string
+  commit: string
+  protocolVersion: number
+  installState: VideoEngineInstallState
+  settings: Record<string, unknown>
+  updatedAt: string
+}
+
+export interface UpsertVideoEngineConfigInput {
+  engineId: string
+  commit: string
+  protocolVersion: number
+  installState: VideoEngineInstallState
+  settings?: Record<string, unknown>
+}
+
+export interface VideoRunRecord {
+  runId: string
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  taskId: string | null
+  leaseOwner: string | null
+  leaseExpiresAt: string | null
+  status: VideoRunStatus
+  remoteRef: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AcquireVideoRunInput {
+  runId?: string
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  leaseOwner: string
+  leaseExpiresAt: string
+  taskId?: string | null
+  remoteRef?: string | null
+}
+
+export class VideoProjectRepositoryError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'VideoProjectRepositoryError'
+  }
+}
+
+interface ProjectRow {
+  id: string
+  title: string
+  pipeline: string
+  engine_commit: string
+  manifest_hash: string
+  agent_kind: string
+  revision: number
+  status: VideoProjectStatus
+  current_stage: string | null
+  source_type: string | null
+  source_id: string | null
+  source_revision: number | null
+  settings_json: string
+  created_at: string
+  updated_at: string
+  archived_at: string | null
+}
+
+interface StageRow {
+  project_id: string
+  stage_key: string
+  stage_revision: number
+  status: VideoStageStatus
+  task_id: string | null
+  checkpoint_ref: string | null
+  checkpoint_hash: string | null
+  attempt: number
+  error_code: string | null
+  updated_at: string
+}
+
+interface ArtifactRow {
+  id: string
+  project_id: string
+  stage_key: string
+  type: string
+  artifact_revision: number
+  relative_path: string
+  sha256: string
+  mime: string
+  size_bytes: number
+  metadata_json: string
+  asset_id: string | null
+  created_at: string
+}
+
+interface ApprovalRow {
+  id: string
+  project_id: string
+  stage_key: string
+  stage_revision: number
+  decision: VideoApprovalDecision
+  actor: string
+  artifact_hash: string
+  budget_hash: string
+  comment: string
+  approved_at: string
+}
+
+interface EventRow {
+  project_id: string
+  seq: number
+  run_id: string | null
+  event_type: string
+  payload_json: string
+  created_at: string
+}
+
+interface CostRow {
+  id: string
+  project_id: string
+  operation_id: string
+  provider: string
+  currency: string
+  estimated_minor: number
+  reserved_minor: number
+  actual_minor: number | null
+  status: VideoCostStatus
+  remote_job_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+interface EngineConfigRow {
+  engine_id: string
+  commit: string
+  protocol_version: number
+  install_state: VideoEngineInstallState
+  settings_json: string
+  updated_at: string
+}
+
+interface OperationRow {
+  scope: string
+  client_request_id: string
+  project_id: string | null
+  request_hash: string
+  status_code: number
+  response_json: string
+  created_at: string
+}
+
+interface RunRow {
+  run_id: string
+  project_id: string
+  stage_key: string
+  stage_revision: number
+  task_id: string | null
+  lease_owner: string | null
+  lease_expires_at: string | null
+  status: VideoRunStatus
+  remote_ref: string | null
+  created_at: string
+  updated_at: string
+}
+
+const PROJECT_STATUSES: readonly VideoProjectStatus[] = [
+  'draft',
+  'queued',
+  'running',
+  'awaiting_approval',
+  'paused',
+  'needs_reconciliation',
+  'failed',
+  'cancelling',
+  'cancelled',
+  'succeeded',
+]
+const STAGE_STATUSES: readonly VideoStageStatus[] = [
+  'pending',
+  'queued',
+  'running',
+  'awaiting_approval',
+  'approved',
+  'succeeded',
+  'failed',
+  'stale',
+  'paused',
+  'cancelled',
+]
+const TERMINAL_COST_STATUSES: readonly VideoCostStatus[] = ['succeeded', 'failed', 'released', 'reconciled', 'cancelled']
+const ENGINE_INSTALL_STATES: readonly VideoEngineInstallState[] = [
+  'missing',
+  'staged',
+  'installing',
+  'installed',
+  'incompatible',
+  'failed',
+  'cancelled',
+]
+const SECRET_KEY_PATTERN = /(api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd|authorization|cookie|private[_-]?key|credential)/i
+
+export class VideoProjectRepository {
+  constructor(private readonly db: Database.Database) {}
+
+  createProject(input: CreateVideoProjectInput): VideoProjectRecord {
+    const now = new Date().toISOString()
+    const pipeline = assertNonEmptyString(input.pipeline, 'pipeline')
+    const engineCommit = assertNonEmptyString(input.engineCommit, 'engineCommit')
+    const status = input.status ?? 'draft'
+    assertProjectStatus(status)
+    const settings = input.settings ?? {}
+    assertJsonObject(settings, 'settings')
+    assertNoSecretKeys(settings, 'settings')
+    if (input.sourceRevision !== undefined && input.sourceRevision !== null) assertNonNegativeInteger(input.sourceRevision, 'sourceRevision')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    const record: VideoProjectRecord = {
+      id: input.id ?? randomUUID(),
+      title: input.title?.trim() ?? '',
+      pipeline,
+      engineCommit,
+      manifestHash: input.manifestHash ?? '',
+      agentKind: input.agentKind ?? '',
+      revision: 1,
+      status,
+      currentStage: input.currentStage ?? null,
+      sourceType: input.sourceType ?? null,
+      sourceId: input.sourceId ?? null,
+      sourceRevision: input.sourceRevision ?? null,
+      settings,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+    }
+    this.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO video_projects (
+          id, title, pipeline, engine_commit, manifest_hash, agent_kind, revision, status,
+          current_stage, source_type, source_id, source_revision, settings_json,
+          created_at, updated_at, archived_at
+        ) VALUES (
+          @id, @title, @pipeline, @engineCommit, @manifestHash, @agentKind, @revision, @status,
+          @currentStage, @sourceType, @sourceId, @sourceRevision, @settingsJson,
+          @createdAt, @updatedAt, @archivedAt
+        )
+      `).run({ ...record, settingsJson: JSON.stringify(record.settings) })
+    })
+    return record
+  }
+
+  getProject(id: string): VideoProjectRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_projects WHERE id = ?').get(id) as ProjectRow | undefined
+    return row ? mapProject(row) : null
+  }
+
+  listProjects(input: ListVideoProjectsInput = {}): VideoProjectRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_projects
+      WHERE (@includeArchived = 1 OR archived_at IS NULL)
+        AND (@status IS NULL OR status = @status)
+      ORDER BY updated_at DESC, id ASC
+      LIMIT @limit OFFSET @offset
+    `).all({
+      includeArchived: input.includeArchived ? 1 : 0,
+      status: input.status ?? null,
+      limit: clampInteger(input.limit, 50, 1, 500),
+      offset: clampInteger(input.offset, 0, 0, 100_000),
+    }) as ProjectRow[]
+    return rows.map(mapProject)
+  }
+
+  updateProject(id: string, expectedRevision: number, patch: UpdateVideoProjectInput): VideoProjectRecord {
+    assertPositiveInteger(expectedRevision, 'expectedRevision')
+    return this.transaction(() => {
+      const current = this.getProject(id)
+      if (!current) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      if (current.revision !== expectedRevision) {
+        throw new VideoProjectRepositoryError('REVISION_CONFLICT', `Expected revision ${expectedRevision}, current revision is ${current.revision}`)
+      }
+      if (patch.status !== undefined) assertProjectStatus(patch.status)
+      if (patch.sourceRevision !== undefined && patch.sourceRevision !== null) assertNonNegativeInteger(patch.sourceRevision, 'sourceRevision')
+      const settings = patch.settings === undefined ? current.settings : patch.settings
+      assertJsonObject(settings, 'settings')
+      assertNoSecretKeys(settings, 'settings')
+      const next: VideoProjectRecord = {
+        ...current,
+        title: patch.title === undefined ? current.title : patch.title.trim(),
+        pipeline: patch.pipeline === undefined ? current.pipeline : assertNonEmptyString(patch.pipeline, 'pipeline'),
+        engineCommit: patch.engineCommit === undefined ? current.engineCommit : assertNonEmptyString(patch.engineCommit, 'engineCommit'),
+        manifestHash: patch.manifestHash ?? current.manifestHash,
+        agentKind: patch.agentKind ?? current.agentKind,
+        status: patch.status ?? current.status,
+        currentStage: patch.currentStage === undefined ? current.currentStage : patch.currentStage,
+        sourceType: patch.sourceType === undefined ? current.sourceType : patch.sourceType,
+        sourceId: patch.sourceId === undefined ? current.sourceId : patch.sourceId,
+        sourceRevision: patch.sourceRevision === undefined ? current.sourceRevision : patch.sourceRevision,
+        settings,
+        revision: current.revision + 1,
+        updatedAt: new Date().toISOString(),
+      }
+      const result = this.db.prepare(`
+        UPDATE video_projects SET
+          title = @title,
+          pipeline = @pipeline,
+          engine_commit = @engineCommit,
+          manifest_hash = @manifestHash,
+          agent_kind = @agentKind,
+          revision = @revision,
+          status = @status,
+          current_stage = @currentStage,
+          source_type = @sourceType,
+          source_id = @sourceId,
+          source_revision = @sourceRevision,
+          settings_json = @settingsJson,
+          updated_at = @updatedAt
+        WHERE id = @id AND revision = @expectedRevision
+      `).run({ ...next, settingsJson: JSON.stringify(next.settings), expectedRevision })
+      if (result.changes !== 1) {
+        throw new VideoProjectRepositoryError('REVISION_CONFLICT', 'Video project was updated concurrently')
+      }
+      return next
+    })
+  }
+
+  archiveProject(id: string, expectedRevision: number): VideoProjectRecord {
+    assertPositiveInteger(expectedRevision, 'expectedRevision')
+    return this.transaction(() => {
+      const current = this.getProject(id)
+      if (!current) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      if (current.revision !== expectedRevision) {
+        throw new VideoProjectRepositoryError('REVISION_CONFLICT', `Expected revision ${expectedRevision}, current revision is ${current.revision}`)
+      }
+      if (current.archivedAt) throw new VideoProjectRepositoryError('INVALID_STATE', 'Video project is already archived')
+      const now = new Date().toISOString()
+      const result = this.db.prepare(`
+        UPDATE video_projects
+        SET archived_at = @now, updated_at = @now, revision = revision + 1
+        WHERE id = @id AND revision = @expectedRevision AND archived_at IS NULL
+      `).run({ id, now, expectedRevision })
+      if (result.changes !== 1) throw new VideoProjectRepositoryError('REVISION_CONFLICT', 'Video project was updated concurrently')
+      return { ...current, archivedAt: now, updatedAt: now, revision: current.revision + 1 }
+    })
+  }
+
+  deleteProject(id: string, expectedRevision: number): boolean {
+    assertPositiveInteger(expectedRevision, 'expectedRevision')
+    return this.transaction(() => {
+      const current = this.getProject(id)
+      if (!current) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      if (current.revision !== expectedRevision) {
+        throw new VideoProjectRepositoryError('REVISION_CONFLICT', `Expected revision ${expectedRevision}, current revision is ${current.revision}`)
+      }
+      if (['queued', 'running', 'cancelling'].includes(current.status)) {
+        throw new VideoProjectRepositoryError('INVALID_STATE', 'Video project has active work and cannot be deleted')
+      }
+      const activeRun = this.getActiveRun(id)
+      if (activeRun) throw new VideoProjectRepositoryError('INVALID_STATE', 'Video project has an active run and cannot be deleted')
+      const result = this.db.prepare('DELETE FROM video_projects WHERE id = ? AND revision = ?').run(id, expectedRevision)
+      return result.changes === 1
+    })
+  }
+
+  ensureStage(projectId: string, stageKey: string, stageRevision: number): VideoStageRecord {
+    assertPositiveInteger(stageRevision, 'stageRevision')
+    const key = assertNonEmptyString(stageKey, 'stageKey')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      this.db.prepare(`
+        INSERT INTO video_project_stages (
+          project_id, stage_key, stage_revision, status, task_id, checkpoint_ref, checkpoint_hash, attempt, error_code, updated_at
+        ) VALUES (@projectId, @stageKey, @stageRevision, 'pending', NULL, NULL, NULL, 0, NULL, @now)
+        ON CONFLICT(project_id, stage_key, stage_revision) DO NOTHING
+      `).run({ projectId, stageKey: key, stageRevision, now })
+      return this.getStage(projectId, key, stageRevision) as VideoStageRecord
+    })
+  }
+
+  getStage(projectId: string, stageKey: string, stageRevision: number): VideoStageRecord | null {
+    const row = this.db.prepare(`
+      SELECT * FROM video_project_stages
+      WHERE project_id = ? AND stage_key = ? AND stage_revision = ?
+    `).get(projectId, stageKey, stageRevision) as StageRow | undefined
+    return row ? mapStage(row) : null
+  }
+
+  listStages(projectId: string, stageRevision?: number): VideoStageRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_stages
+      WHERE project_id = @projectId
+        AND (@stageRevision IS NULL OR stage_revision = @stageRevision)
+      ORDER BY stage_key ASC, stage_revision DESC
+    `).all({ projectId, stageRevision: stageRevision ?? null }) as StageRow[]
+    return rows.map(mapStage)
+  }
+
+  transitionStage(input: StageTransitionInput): VideoStageRecord {
+    assertPositiveInteger(input.stageRevision, 'stageRevision')
+    const stageKey = assertNonEmptyString(input.stageKey, 'stageKey')
+    assertStageStatus(input.status)
+    const fromStatuses = input.fromStatus === undefined
+      ? []
+      : Array.isArray(input.fromStatus) ? input.fromStatus : [input.fromStatus]
+    for (const status of fromStatuses) assertStageStatus(status)
+    if (input.event) {
+      assertNonEmptyString(input.event.eventType, 'event.eventType')
+      assertJsonObject(input.event.payload ?? {}, 'event.payload')
+    }
+    return this.transaction(() => {
+      if (!this.getProject(input.projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const current = this.getStage(input.projectId, stageKey, input.stageRevision)
+      if (!current) throw new VideoProjectRepositoryError('STAGE_NOT_FOUND', 'Video stage not found')
+      if (fromStatuses.length > 0 && !fromStatuses.includes(current.status)) {
+        throw new VideoProjectRepositoryError('STAGE_TRANSITION_CONFLICT', `Cannot transition stage from ${current.status} to ${input.status}`)
+      }
+      const now = new Date().toISOString()
+      const result = this.db.prepare(`
+        UPDATE video_project_stages SET
+          status = @status,
+          task_id = CASE WHEN @taskIdSet = 1 THEN @taskId ELSE task_id END,
+          checkpoint_ref = CASE WHEN @checkpointRefSet = 1 THEN @checkpointRef ELSE checkpoint_ref END,
+          checkpoint_hash = CASE WHEN @checkpointHashSet = 1 THEN @checkpointHash ELSE checkpoint_hash END,
+          error_code = CASE WHEN @errorCodeSet = 1 THEN @errorCode ELSE error_code END,
+          attempt = attempt + @attemptDelta,
+          updated_at = @now
+        WHERE project_id = @projectId AND stage_key = @stageKey AND stage_revision = @stageRevision
+          AND (@fromEmpty = 1 OR status IN (SELECT value FROM json_each(@fromJson)))
+      `).run({
+        status: input.status,
+        taskIdSet: input.taskId === undefined ? 0 : 1,
+        taskId: input.taskId ?? null,
+        checkpointRefSet: input.checkpointRef === undefined ? 0 : 1,
+        checkpointRef: input.checkpointRef ?? null,
+        checkpointHashSet: input.checkpointHash === undefined ? 0 : 1,
+        checkpointHash: input.checkpointHash ?? null,
+        errorCodeSet: input.errorCode === undefined ? 0 : 1,
+        errorCode: input.errorCode ?? null,
+        attemptDelta: input.incrementAttempt ? 1 : 0,
+        now,
+        projectId: input.projectId,
+        stageKey,
+        stageRevision: input.stageRevision,
+        fromEmpty: fromStatuses.length === 0 ? 1 : 0,
+        fromJson: JSON.stringify(fromStatuses),
+      })
+      if (result.changes !== 1) {
+        throw new VideoProjectRepositoryError('STAGE_TRANSITION_CONFLICT', 'Video stage was updated concurrently')
+      }
+      if (input.event) {
+        this.appendEventTx({
+          projectId: input.projectId,
+          runId: input.event.runId ?? null,
+          eventType: input.event.eventType,
+          payload: input.event.payload ?? {},
+        })
+      }
+      return this.getStage(input.projectId, stageKey, input.stageRevision) as VideoStageRecord
+    })
+  }
+
+  createArtifact(input: CreateVideoArtifactInput): VideoArtifactRecord {
+    const stageKey = assertNonEmptyString(input.stageKey, 'stageKey')
+    const type = assertNonEmptyString(input.type, 'type')
+    const artifactRevision = input.artifactRevision ?? 1
+    assertPositiveInteger(artifactRevision, 'artifactRevision')
+    const relativePath = normalizeRelativeArtifactPath(input.relativePath)
+    const sha256 = assertSha256(input.sha256)
+    const mime = assertNonEmptyString(input.mime, 'mime')
+    const sizeBytes = input.sizeBytes ?? 0
+    assertNonNegativeInteger(sizeBytes, 'sizeBytes')
+    const metadata = input.metadata ?? {}
+    assertJsonObject(metadata, 'metadata')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    return this.transaction(() => {
+      if (!this.getProject(input.projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const duplicate = this.db.prepare(`
+        SELECT 1 FROM video_project_artifacts
+        WHERE project_id = ? AND type = ? AND artifact_revision = ? AND relative_path = ?
+      `).get(input.projectId, type, artifactRevision, relativePath)
+      if (duplicate) throw new VideoProjectRepositoryError('ARTIFACT_DUPLICATE', 'Video project artifact already exists')
+      const record: VideoArtifactRecord = {
+        id: input.id ?? randomUUID(),
+        projectId: input.projectId,
+        stageKey,
+        type,
+        artifactRevision,
+        relativePath,
+        sha256,
+        mime,
+        sizeBytes,
+        metadata,
+        assetId: input.assetId ?? null,
+        createdAt: new Date().toISOString(),
+      }
+      this.db.prepare(`
+        INSERT INTO video_project_artifacts (
+          id, project_id, stage_key, type, artifact_revision, relative_path, sha256, mime,
+          size_bytes, metadata_json, asset_id, created_at
+        ) VALUES (
+          @id, @projectId, @stageKey, @type, @artifactRevision, @relativePath, @sha256, @mime,
+          @sizeBytes, @metadataJson, @assetId, @createdAt
+        )
+      `).run({ ...record, metadataJson: JSON.stringify(record.metadata) })
+      return record
+    })
+  }
+
+  getArtifact(id: string): VideoArtifactRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_artifacts WHERE id = ?').get(id) as ArtifactRow | undefined
+    return row ? mapArtifact(row) : null
+  }
+
+  listArtifacts(projectId: string, filter: { stageKey?: string; type?: string } = {}): VideoArtifactRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_artifacts
+      WHERE project_id = @projectId
+        AND (@stageKey IS NULL OR stage_key = @stageKey)
+        AND (@type IS NULL OR type = @type)
+      ORDER BY stage_key ASC, type ASC, artifact_revision DESC, created_at DESC, id ASC
+    `).all({ projectId, stageKey: filter.stageKey ?? null, type: filter.type ?? null }) as ArtifactRow[]
+    return rows.map(mapArtifact)
+  }
+
+  recordApproval(input: RecordVideoApprovalInput): VideoApprovalRecord {
+    const stageKey = assertNonEmptyString(input.stageKey, 'stageKey')
+    assertPositiveInteger(input.stageRevision, 'stageRevision')
+    if (input.decision !== 'approved' && input.decision !== 'rejected') {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid approval decision')
+    }
+    const actor = assertNonEmptyString(input.actor, 'actor')
+    const artifactHash = assertNonEmptyString(input.artifactHash, 'artifactHash')
+    const budgetHash = assertNonEmptyString(input.budgetHash, 'budgetHash')
+    if (input.expectedProjectRevision !== undefined) assertPositiveInteger(input.expectedProjectRevision, 'expectedProjectRevision')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    return this.transaction(() => {
+      const project = this.getProject(input.projectId)
+      if (!project) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      if (input.expectedProjectRevision !== undefined && project.revision !== input.expectedProjectRevision) {
+        throw new VideoProjectRepositoryError('REVISION_CONFLICT', `Expected revision ${input.expectedProjectRevision}, current revision is ${project.revision}`)
+      }
+      if (project.archivedAt) throw new VideoProjectRepositoryError('INVALID_STATE', 'Video project is archived')
+      if (project.status !== 'awaiting_approval') {
+        throw new VideoProjectRepositoryError('INVALID_STATE', 'Video project is not awaiting approval')
+      }
+      const stage = this.getStage(input.projectId, stageKey, input.stageRevision)
+      if (!stage) throw new VideoProjectRepositoryError('STAGE_NOT_FOUND', 'Video stage not found')
+      if (stage.status !== 'awaiting_approval') {
+        throw new VideoProjectRepositoryError('INVALID_STATE', 'Video stage is not awaiting approval')
+      }
+      const now = new Date().toISOString()
+      const approval: VideoApprovalRecord = {
+        id: input.id ?? randomUUID(),
+        projectId: input.projectId,
+        stageKey,
+        stageRevision: input.stageRevision,
+        decision: input.decision,
+        actor,
+        artifactHash,
+        budgetHash,
+        comment: input.comment ?? '',
+        approvedAt: now,
+      }
+      this.db.prepare(`
+        INSERT INTO video_project_approvals (
+          id, project_id, stage_key, stage_revision, decision, actor,
+          artifact_hash, budget_hash, comment, approved_at
+        ) VALUES (
+          @id, @projectId, @stageKey, @stageRevision, @decision, @actor,
+          @artifactHash, @budgetHash, @comment, @approvedAt
+        )
+      `).run(approval)
+      const nextStageStatus: VideoStageStatus = input.decision === 'approved' ? 'approved' : 'pending'
+      const stageUpdate = this.db.prepare(`
+        UPDATE video_project_stages SET status = @status, updated_at = @now
+        WHERE project_id = @projectId AND stage_key = @stageKey AND stage_revision = @stageRevision
+          AND status = 'awaiting_approval'
+      `).run({ status: nextStageStatus, now, projectId: input.projectId, stageKey, stageRevision: input.stageRevision })
+      if (stageUpdate.changes !== 1) throw new VideoProjectRepositoryError('STAGE_TRANSITION_CONFLICT', 'Video stage was updated concurrently')
+      const nextProjectStatus: VideoProjectStatus = input.decision === 'approved' ? 'queued' : 'draft'
+      const projectUpdate = this.db.prepare(`
+        UPDATE video_projects
+        SET status = @status, revision = revision + 1, updated_at = @now
+        WHERE id = @id AND revision = @expectedRevision AND status = 'awaiting_approval'
+      `).run({
+        status: nextProjectStatus,
+        now,
+        id: input.projectId,
+        expectedRevision: project.revision,
+      })
+      if (projectUpdate.changes !== 1) throw new VideoProjectRepositoryError('REVISION_CONFLICT', 'Video project was updated concurrently')
+      this.appendEventTx({
+        projectId: input.projectId,
+        runId: null,
+        eventType: input.decision === 'approved' ? 'approval.approved' : 'approval.rejected',
+        payload: {
+          approvalId: approval.id,
+          stageKey,
+          stageRevision: input.stageRevision,
+          decision: input.decision,
+          actor,
+          artifactHash,
+          budgetHash,
+        },
+      })
+      return approval
+    })
+  }
+
+  listApprovals(projectId: string, filter: { stageKey?: string; stageRevision?: number } = {}): VideoApprovalRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_approvals
+      WHERE project_id = @projectId
+        AND (@stageKey IS NULL OR stage_key = @stageKey)
+        AND (@stageRevision IS NULL OR stage_revision = @stageRevision)
+      ORDER BY approved_at DESC, rowid DESC
+    `).all({ projectId, stageKey: filter.stageKey ?? null, stageRevision: filter.stageRevision ?? null }) as ApprovalRow[]
+    return rows.map(mapApproval)
+  }
+
+  appendEvent(input: AppendVideoEventInput): VideoEventRecord {
+    assertNonEmptyString(input.eventType, 'eventType')
+    assertJsonObject(input.payload ?? {}, 'payload')
+    return this.transaction(() => {
+      if (!this.getProject(input.projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      return this.appendEventTx(input)
+    })
+  }
+
+  listEvents(projectId: string, options: { afterSeq?: number; limit?: number } = {}): VideoEventRecord[] {
+    const afterSeq = options.afterSeq ?? 0
+    assertNonNegativeInteger(afterSeq, 'afterSeq')
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_events
+      WHERE project_id = @projectId AND seq > @afterSeq
+      ORDER BY seq ASC
+      LIMIT @limit
+    `).all({
+      projectId,
+      afterSeq,
+      limit: clampInteger(options.limit, 200, 1, 1000),
+    }) as EventRow[]
+    return rows.map(mapEvent)
+  }
+
+  eventSeqBounds(projectId: string): VideoEventSeqBounds {
+    const row = this.db.prepare(`
+      SELECT
+        COALESCE(MIN(seq), 0) AS oldest,
+        COALESCE(MAX(seq), 0) AS latest,
+        COUNT(*) AS count
+      FROM video_project_events
+      WHERE project_id = ?
+    `).get(projectId) as { oldest: number; latest: number; count: number } | undefined
+    return {
+      oldest: row?.oldest ?? 0,
+      latest: row?.latest ?? 0,
+      count: row?.count ?? 0,
+    }
+  }
+
+  getOperation(scope: string, clientRequestId: string): VideoProjectOperationRecord | null {
+    const operationScope = assertNonEmptyString(scope, 'scope')
+    const key = assertNonEmptyString(clientRequestId, 'clientRequestId')
+    const row = this.db.prepare(`
+      SELECT * FROM video_project_operations
+      WHERE scope = ? AND client_request_id = ?
+    `).get(operationScope, key) as OperationRow | undefined
+    return row ? mapOperation(row) : null
+  }
+
+  recordOperation(input: RecordVideoProjectOperationInput): VideoProjectOperationRecord {
+    const scope = assertNonEmptyString(input.scope, 'scope')
+    const clientRequestId = assertNonEmptyString(input.clientRequestId, 'clientRequestId')
+    const requestHash = assertSha256(input.requestHash)
+    const statusCode = input.statusCode ?? 200
+    if (!Number.isInteger(statusCode) || statusCode < 200 || statusCode > 599) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'statusCode must be an integer between 200 and 599')
+    }
+    const response = input.response ?? {}
+    assertJsonObject(response, 'response')
+    if (input.projectId !== undefined && input.projectId !== null) assertNonEmptyString(input.projectId, 'projectId')
+    const record: VideoProjectOperationRecord = {
+      scope,
+      clientRequestId,
+      projectId: input.projectId ?? null,
+      requestHash,
+      statusCode,
+      response,
+      createdAt: new Date().toISOString(),
+    }
+    try {
+      this.db.prepare(`
+        INSERT INTO video_project_operations (
+          scope, client_request_id, project_id, request_hash, status_code, response_json, created_at
+        ) VALUES (
+          @scope, @clientRequestId, @projectId, @requestHash, @statusCode, @responseJson, @createdAt
+        )
+      `).run({ ...record, responseJson: JSON.stringify(record.response) })
+    } catch (cause) {
+      if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+        throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Idempotency operation already exists')
+      }
+      throw cause
+    }
+    return record
+  }
+
+  listDeliveries(projectId: string): VideoDeliveryRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_deliveries
+      WHERE project_id = ?
+      ORDER BY created_at ASC, deliverable ASC, id ASC
+    `).all(projectId) as DeliveryRow[]
+    return rows.map(mapDelivery)
+  }
+
+  getDeliveryById(id: string): VideoDeliveryRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_deliveries WHERE id = ?').get(id) as DeliveryRow | undefined
+    return row ? mapDelivery(row) : null
+  }
+
+  getDeliveryByKey(input: {
+    projectId: string
+    composeArtifactId: string
+    bundleHash: string
+    deliverable: VideoDeliveryKind
+  }): VideoDeliveryRecord | null {
+    const row = this.db.prepare(`
+      SELECT * FROM video_project_deliveries
+      WHERE project_id = @projectId AND compose_artifact_id = @composeArtifactId
+        AND bundle_hash = @bundleHash AND deliverable = @deliverable
+    `).get(input) as DeliveryRow | undefined
+    return row ? mapDelivery(row) : null
+  }
+
+  recordDelivery(input: RecordVideoDeliveryInput): VideoDeliveryRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const composeArtifactId = assertNonEmptyString(input.composeArtifactId, 'composeArtifactId')
+    assertPositiveInteger(input.composeRevision, 'composeRevision')
+    const bundleHash = assertSha256(input.bundleHash)
+    if (!['video', 'subtitles', 'cover', 'project_zip'].includes(input.deliverable)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid delivery kind')
+    }
+    const format = assertNonEmptyString(input.format, 'format')
+    const fileName = assertNonEmptyString(input.fileName, 'fileName')
+    if (fileName.length > 240 || /[\\/\x00-\x1f\x7f]/.test(fileName)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'fileName must be a safe base name')
+    }
+    const relativePath = normalizeRelativeArtifactPath(input.relativePath)
+    const mimeType = assertNonEmptyString(input.mimeType, 'mimeType')
+    assertNonNegativeInteger(input.sizeBytes, 'sizeBytes')
+    const sha256 = assertSha256(input.sha256)
+    const metadata = input.metadata ?? {}
+    assertJsonObject(metadata, 'metadata')
+    assertNoSecretKeys(metadata, 'metadata')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const existing = this.getDeliveryByKey({
+        projectId,
+        composeArtifactId,
+        bundleHash,
+        deliverable: input.deliverable,
+      })
+      const now = new Date().toISOString()
+      if (existing) {
+        this.db.prepare(`
+          UPDATE video_project_deliveries SET
+            compose_revision = @composeRevision,
+            format = @format,
+            file_name = @fileName,
+            relative_path = @relativePath,
+            mime_type = @mimeType,
+            size_bytes = @sizeBytes,
+            sha256 = @sha256,
+            metadata_json = @metadataJson,
+            updated_at = @updatedAt
+          WHERE id = @id
+        `).run({
+          id: existing.id,
+          composeRevision: input.composeRevision,
+          format,
+          fileName,
+          relativePath,
+          mimeType,
+          sizeBytes: input.sizeBytes,
+          sha256,
+          metadataJson: JSON.stringify(metadata),
+          updatedAt: now,
+        })
+        return this.getDeliveryById(existing.id) as VideoDeliveryRecord
+      }
+      const record: VideoDeliveryRecord = {
+        id: input.id ?? randomUUID(),
+        projectId,
+        composeArtifactId,
+        composeRevision: input.composeRevision,
+        bundleHash,
+        deliverable: input.deliverable,
+        format,
+        fileName,
+        relativePath,
+        mimeType,
+        sizeBytes: input.sizeBytes,
+        sha256,
+        metadata,
+        createdAt: now,
+        updatedAt: now,
+      }
+      this.db.prepare(`
+        INSERT INTO video_project_deliveries (
+          id, project_id, compose_artifact_id, compose_revision, bundle_hash, deliverable,
+          format, file_name, relative_path, mime_type, size_bytes, sha256, metadata_json,
+          created_at, updated_at
+        ) VALUES (
+          @id, @projectId, @composeArtifactId, @composeRevision, @bundleHash, @deliverable,
+          @format, @fileName, @relativePath, @mimeType, @sizeBytes, @sha256, @metadataJson,
+          @createdAt, @updatedAt
+        )
+      `).run({ ...record, metadataJson: JSON.stringify(record.metadata) })
+      return record
+    })
+  }
+
+  hasBridgeEvent(projectId: string, runId: string, bridgeSeq: number): boolean {
+    assertNonEmptyString(projectId, 'projectId')
+    assertNonEmptyString(runId, 'runId')
+    assertPositiveInteger(bridgeSeq, 'bridgeSeq')
+    const row = this.db.prepare(`
+      SELECT 1 FROM video_project_events
+      WHERE project_id = ? AND run_id = ? AND event_type LIKE 'bridge.%'
+        AND json_extract(payload_json, '$.source') = 'bridge'
+        AND json_extract(payload_json, '$.bridgeSeq') = ?
+      LIMIT 1
+    `).get(projectId, runId, bridgeSeq)
+    return Boolean(row)
+  }
+
+  maxBridgeEventSeq(projectId: string, runId: string): number {
+    assertNonEmptyString(projectId, 'projectId')
+    assertNonEmptyString(runId, 'runId')
+    const row = this.db.prepare(`
+      SELECT COALESCE(MAX(CAST(json_extract(payload_json, '$.bridgeSeq') AS INTEGER)), 0) AS max_seq
+      FROM video_project_events
+      WHERE project_id = ? AND run_id = ? AND event_type LIKE 'bridge.%'
+        AND json_extract(payload_json, '$.source') = 'bridge'
+    `).get(projectId, runId) as { max_seq: number } | undefined
+    return row?.max_seq ?? 0
+  }
+
+  reserveCost(input: ReserveVideoCostInput): VideoCostRecord {
+    const operationId = assertNonEmptyString(input.operationId, 'operationId')
+    const provider = assertNonEmptyString(input.provider, 'provider')
+    const currency = assertNonEmptyString(input.currency, 'currency')
+    assertNonNegativeInteger(input.estimatedMinor, 'estimatedMinor')
+    const reservedMinor = input.reservedMinor ?? input.estimatedMinor
+    assertNonNegativeInteger(reservedMinor, 'reservedMinor')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    return this.transaction(() => {
+      if (!this.getProject(input.projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      if (this.getCostByOperationId(operationId)) {
+        throw new VideoProjectRepositoryError('COST_OPERATION_CONFLICT', 'Cost operation already exists')
+      }
+      const now = new Date().toISOString()
+      const record: VideoCostRecord = {
+        id: input.id ?? randomUUID(),
+        projectId: input.projectId,
+        operationId,
+        provider,
+        currency,
+        estimatedMinor: input.estimatedMinor,
+        reservedMinor,
+        actualMinor: null,
+        status: 'reserved',
+        remoteJobId: input.remoteJobId ?? null,
+        createdAt: now,
+        updatedAt: now,
+      }
+      this.db.prepare(`
+        INSERT INTO video_project_costs (
+          id, project_id, operation_id, provider, currency, estimated_minor, reserved_minor,
+          actual_minor, status, remote_job_id, created_at, updated_at
+        ) VALUES (
+          @id, @projectId, @operationId, @provider, @currency, @estimatedMinor, @reservedMinor,
+          NULL, @status, @remoteJobId, @createdAt, @updatedAt
+        )
+      `).run(record)
+      this.appendEventTx({
+        projectId: input.projectId,
+        runId: null,
+        eventType: 'cost.reserved',
+        payload: {
+          costId: record.id,
+          operationId,
+          provider,
+          currency,
+          estimatedMinor: record.estimatedMinor,
+          reservedMinor: record.reservedMinor,
+        },
+      })
+      return record
+    })
+  }
+
+  markCostSubmitted(operationId: string, remoteJobId: string): VideoCostRecord {
+    assertNonEmptyString(operationId, 'operationId')
+    const remoteRef = assertNonEmptyString(remoteJobId, 'remoteJobId')
+    return this.transaction(() => {
+      const current = this.getCostByOperationId(operationId)
+      if (!current) throw new VideoProjectRepositoryError('COST_NOT_FOUND', 'Cost operation not found')
+      if (current.status !== 'reserved') {
+        throw new VideoProjectRepositoryError('INVALID_STATE', `Cannot submit cost operation in status ${current.status}`)
+      }
+      const now = new Date().toISOString()
+      const result = this.db.prepare(`
+        UPDATE video_project_costs
+        SET status = 'submitted', remote_job_id = @remoteJobId, updated_at = @now
+        WHERE id = @id AND status = 'reserved'
+      `).run({ remoteJobId: remoteRef, now, id: current.id })
+      if (result.changes !== 1) throw new VideoProjectRepositoryError('INVALID_STATE', 'Cost operation was updated concurrently')
+      this.appendEventTx({
+        projectId: current.projectId,
+        runId: null,
+        eventType: 'cost.submitted',
+        payload: { costId: current.id, operationId, remoteJobId: remoteRef },
+      })
+      return this.getCostByOperationId(operationId) as VideoCostRecord
+    })
+  }
+
+  settleCost(operationId: string, input: SettleVideoCostInput): VideoCostRecord {
+    assertNonEmptyString(operationId, 'operationId')
+    const allowed: readonly VideoCostStatus[] = ['succeeded', 'failed', 'unknown', 'released', 'reconciled', 'cancelled']
+    if (!allowed.includes(input.status)) throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid cost settlement status')
+    if (input.status === 'succeeded' && (input.actualMinor === undefined || input.actualMinor === null)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'actualMinor is required for a succeeded cost')
+    }
+    if (input.actualMinor !== undefined && input.actualMinor !== null) assertNonNegativeInteger(input.actualMinor, 'actualMinor')
+    if (input.remoteJobId !== undefined && input.remoteJobId !== null) assertNonEmptyString(input.remoteJobId, 'remoteJobId')
+    return this.transaction(() => {
+      const current = this.getCostByOperationId(operationId)
+      if (!current) throw new VideoProjectRepositoryError('COST_NOT_FOUND', 'Cost operation not found')
+      if (TERMINAL_COST_STATUSES.includes(current.status)) {
+        throw new VideoProjectRepositoryError('INVALID_STATE', `Cost operation is already finalized as ${current.status}`)
+      }
+      const now = new Date().toISOString()
+      const actualMinor = input.actualMinor === undefined ? current.actualMinor : input.actualMinor
+      const remoteJobId = input.remoteJobId === undefined ? current.remoteJobId : input.remoteJobId
+      const result = this.db.prepare(`
+        UPDATE video_project_costs SET
+          status = @status,
+          actual_minor = @actualMinor,
+          remote_job_id = @remoteJobId,
+          updated_at = @now
+        WHERE id = @id AND status = @currentStatus
+      `).run({
+        status: input.status,
+        actualMinor,
+        remoteJobId,
+        now,
+        id: current.id,
+        currentStatus: current.status,
+      })
+      if (result.changes !== 1) throw new VideoProjectRepositoryError('INVALID_STATE', 'Cost operation was updated concurrently')
+      this.appendEventTx({
+        projectId: current.projectId,
+        runId: null,
+        eventType: `cost.${input.status}`,
+        payload: {
+          costId: current.id,
+          operationId,
+          status: input.status,
+          actualMinor,
+          currency: current.currency,
+        },
+      })
+      return this.getCostByOperationId(operationId) as VideoCostRecord
+    })
+  }
+
+  getCostByOperationId(operationId: string): VideoCostRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_costs WHERE operation_id = ?').get(operationId) as CostRow | undefined
+    return row ? mapCost(row) : null
+  }
+
+  listCosts(projectId: string, status?: VideoCostStatus): VideoCostRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_costs
+      WHERE project_id = @projectId
+        AND (@status IS NULL OR status = @status)
+      ORDER BY created_at ASC, id ASC
+    `).all({ projectId, status: status ?? null }) as CostRow[]
+    return rows.map(mapCost)
+  }
+
+  upsertEngineConfig(input: UpsertVideoEngineConfigInput): VideoEngineConfigRecord {
+    const engineId = assertNonEmptyString(input.engineId, 'engineId')
+    const commit = assertNonEmptyString(input.commit, 'commit')
+    assertPositiveInteger(input.protocolVersion, 'protocolVersion')
+    if (!ENGINE_INSTALL_STATES.includes(input.installState)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid engine install state')
+    }
+    const settings = input.settings ?? {}
+    assertJsonObject(settings, 'settings')
+    assertNoSecretKeys(settings, 'settings')
+    const now = new Date().toISOString()
+    const record: VideoEngineConfigRecord = {
+      engineId,
+      commit,
+      protocolVersion: input.protocolVersion,
+      installState: input.installState,
+      settings,
+      updatedAt: now,
+    }
+    this.db.prepare(`
+      INSERT INTO video_engine_configs (
+        engine_id, "commit", protocol_version, install_state, settings_json, updated_at
+      ) VALUES (@engineId, @commit, @protocolVersion, @installState, @settingsJson, @updatedAt)
+      ON CONFLICT(engine_id) DO UPDATE SET
+        "commit" = excluded."commit",
+        protocol_version = excluded.protocol_version,
+        install_state = excluded.install_state,
+        settings_json = excluded.settings_json,
+        updated_at = excluded.updated_at
+    `).run({ ...record, settingsJson: JSON.stringify(record.settings) })
+    return record
+  }
+
+  getEngineConfig(engineId: string): VideoEngineConfigRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_engine_configs WHERE engine_id = ?').get(engineId) as EngineConfigRow | undefined
+    return row ? mapEngineConfig(row) : null
+  }
+
+  listEngineConfigs(): VideoEngineConfigRecord[] {
+    const rows = this.db.prepare('SELECT * FROM video_engine_configs ORDER BY engine_id ASC').all() as EngineConfigRow[]
+    return rows.map(mapEngineConfig)
+  }
+
+  acquireRun(input: AcquireVideoRunInput, now: Date = new Date()): VideoRunRecord {
+    const stageKey = assertNonEmptyString(input.stageKey, 'stageKey')
+    assertPositiveInteger(input.stageRevision, 'stageRevision')
+    const leaseOwner = assertNonEmptyString(input.leaseOwner, 'leaseOwner')
+    const leaseExpiresAt = assertTimestamp(input.leaseExpiresAt, 'leaseExpiresAt')
+    const nowIso = now.toISOString()
+    if (Date.parse(leaseExpiresAt) <= now.getTime()) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'leaseExpiresAt must be in the future')
+    }
+    if (input.runId !== undefined) assertNonEmptyString(input.runId, 'runId')
+    return this.transaction(() => {
+      const project = this.getProject(input.projectId)
+      if (!project) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      if (project.archivedAt) throw new VideoProjectRepositoryError('INVALID_STATE', 'Video project is archived')
+      const active = this.getActiveRun(input.projectId)
+      if (active) {
+        const expired = active.leaseExpiresAt !== null && Date.parse(active.leaseExpiresAt) <= now.getTime()
+        if (!expired) {
+          throw new VideoProjectRepositoryError('ACTIVE_RUN_CONFLICT', `Video project already has an active run ${active.runId}`)
+        }
+        this.db.prepare(`
+          UPDATE video_project_runs SET status = 'expired', updated_at = @now
+          WHERE run_id = @runId AND status = 'active'
+        `).run({ now: nowIso, runId: active.runId })
+      }
+      const record: VideoRunRecord = {
+        runId: input.runId ?? randomUUID(),
+        projectId: input.projectId,
+        stageKey,
+        stageRevision: input.stageRevision,
+        taskId: input.taskId ?? null,
+        leaseOwner,
+        leaseExpiresAt,
+        status: 'active',
+        remoteRef: input.remoteRef ?? null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }
+      this.db.prepare(`
+        INSERT INTO video_project_runs (
+          run_id, project_id, stage_key, stage_revision, task_id, lease_owner,
+          lease_expires_at, status, remote_ref, created_at, updated_at
+        ) VALUES (
+          @runId, @projectId, @stageKey, @stageRevision, @taskId, @leaseOwner,
+          @leaseExpiresAt, @status, @remoteRef, @createdAt, @updatedAt
+        )
+      `).run(record)
+      return record
+    })
+  }
+
+  getRun(runId: string): VideoRunRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_runs WHERE run_id = ?').get(runId) as RunRow | undefined
+    return row ? mapRun(row) : null
+  }
+
+  getActiveRun(projectId: string): VideoRunRecord | null {
+    const row = this.db.prepare(`
+      SELECT * FROM video_project_runs WHERE project_id = ? AND status = 'active' LIMIT 1
+    `).get(projectId) as RunRow | undefined
+    return row ? mapRun(row) : null
+  }
+
+  listRuns(projectId: string, status?: VideoRunStatus): VideoRunRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_runs
+      WHERE project_id = @projectId
+        AND (@status IS NULL OR status = @status)
+      ORDER BY created_at DESC, rowid DESC
+    `).all({ projectId, status: status ?? null }) as RunRow[]
+    return rows.map(mapRun)
+  }
+
+  renewRunLease(runId: string, leaseOwner: string, leaseExpiresAt: string, now: Date = new Date()): VideoRunRecord {
+    assertNonEmptyString(leaseOwner, 'leaseOwner')
+    const nextExpiry = assertTimestamp(leaseExpiresAt, 'leaseExpiresAt')
+    const nowIso = now.toISOString()
+    if (Date.parse(nextExpiry) <= now.getTime()) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'leaseExpiresAt must be in the future')
+    }
+    return this.transaction(() => {
+      const current = this.getRun(runId)
+      if (!current) throw new VideoProjectRepositoryError('RUN_NOT_FOUND', 'Video run not found')
+      if (current.status !== 'active' || current.leaseOwner !== leaseOwner) {
+        throw new VideoProjectRepositoryError('RUN_LEASE_LOST', 'Video run lease is no longer held by this owner')
+      }
+      if (current.leaseExpiresAt !== null && Date.parse(current.leaseExpiresAt) <= now.getTime()) {
+        throw new VideoProjectRepositoryError('RUN_LEASE_LOST', 'Video run lease has expired')
+      }
+      const result = this.db.prepare(`
+        UPDATE video_project_runs
+        SET lease_expires_at = @leaseExpiresAt, updated_at = @now
+        WHERE run_id = @runId AND status = 'active' AND lease_owner = @leaseOwner
+      `).run({ leaseExpiresAt: nextExpiry, now: nowIso, runId, leaseOwner })
+      if (result.changes !== 1) throw new VideoProjectRepositoryError('RUN_LEASE_LOST', 'Video run lease is no longer held by this owner')
+      return this.getRun(runId) as VideoRunRecord
+    })
+  }
+
+  completeRun(
+    runId: string,
+    status: Exclude<VideoRunStatus, 'active' | 'expired'>,
+    patch: { remoteRef?: string | null; taskId?: string | null } = {},
+  ): VideoRunRecord {
+    if (!['succeeded', 'failed', 'cancelled'].includes(status)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid terminal run status')
+    }
+    return this.transaction(() => {
+      const current = this.getRun(runId)
+      if (!current) throw new VideoProjectRepositoryError('RUN_NOT_FOUND', 'Video run not found')
+      if (current.status !== 'active') {
+        throw new VideoProjectRepositoryError('INVALID_STATE', `Video run is already ${current.status}`)
+      }
+      const now = new Date().toISOString()
+      const result = this.db.prepare(`
+        UPDATE video_project_runs SET
+          status = @status,
+          remote_ref = CASE WHEN @remoteRefSet = 1 THEN @remoteRef ELSE remote_ref END,
+          task_id = CASE WHEN @taskIdSet = 1 THEN @taskId ELSE task_id END,
+          updated_at = @now
+        WHERE run_id = @runId AND status = 'active'
+      `).run({
+        status,
+        remoteRefSet: patch.remoteRef === undefined ? 0 : 1,
+        remoteRef: patch.remoteRef ?? null,
+        taskIdSet: patch.taskId === undefined ? 0 : 1,
+        taskId: patch.taskId ?? null,
+        now,
+        runId,
+      })
+      if (result.changes !== 1) throw new VideoProjectRepositoryError('INVALID_STATE', 'Video run was updated concurrently')
+      return this.getRun(runId) as VideoRunRecord
+    })
+  }
+
+  expireStaleRuns(now: Date = new Date()): number {
+    const nowIso = now.toISOString()
+    const result = this.db.prepare(`
+      UPDATE video_project_runs
+      SET status = 'expired', updated_at = @now
+      WHERE status = 'active' AND lease_expires_at IS NOT NULL AND lease_expires_at <= @now
+    `).run({ now: nowIso })
+    return result.changes
+  }
+
+  private appendEventTx(input: AppendVideoEventInput): VideoEventRecord {
+    const now = new Date().toISOString()
+    const row = this.db.prepare(`
+      SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq
+      FROM video_project_events WHERE project_id = ?
+    `).get(input.projectId) as { next_seq: number }
+    const record: VideoEventRecord = {
+      projectId: input.projectId,
+      seq: row.next_seq,
+      runId: input.runId ?? null,
+      eventType: input.eventType,
+      payload: input.payload ?? {},
+      createdAt: now,
+    }
+    this.db.prepare(`
+      INSERT INTO video_project_events (project_id, seq, run_id, event_type, payload_json, created_at)
+      VALUES (@projectId, @seq, @runId, @eventType, @payloadJson, @createdAt)
+    `).run({ ...record, payloadJson: JSON.stringify(record.payload) })
+    return record
+  }
+
+  runInTransaction<T>(fn: () => T): T {
+    return this.transaction(fn)
+  }
+
+  private transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn).immediate()
+  }
+}
+
+function mapProject(row: ProjectRow): VideoProjectRecord {
+  return {
+    id: row.id,
+    title: row.title,
+    pipeline: row.pipeline,
+    engineCommit: row.engine_commit,
+    manifestHash: row.manifest_hash,
+    agentKind: row.agent_kind,
+    revision: row.revision,
+    status: row.status,
+    currentStage: row.current_stage,
+    sourceType: row.source_type,
+    sourceId: row.source_id,
+    sourceRevision: row.source_revision,
+    settings: parseJsonObject(row.settings_json),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    archivedAt: row.archived_at,
+  }
+}
+
+function mapStage(row: StageRow): VideoStageRecord {
+  return {
+    projectId: row.project_id,
+    stageKey: row.stage_key,
+    stageRevision: row.stage_revision,
+    status: row.status,
+    taskId: row.task_id,
+    checkpointRef: row.checkpoint_ref,
+    checkpointHash: row.checkpoint_hash,
+    attempt: row.attempt,
+    errorCode: row.error_code,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapArtifact(row: ArtifactRow): VideoArtifactRecord {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    stageKey: row.stage_key,
+    type: row.type,
+    artifactRevision: row.artifact_revision,
+    relativePath: row.relative_path,
+    sha256: row.sha256,
+    mime: row.mime,
+    sizeBytes: row.size_bytes,
+    metadata: parseJsonObject(row.metadata_json),
+    assetId: row.asset_id,
+    createdAt: row.created_at,
+  }
+}
+
+function mapDelivery(row: DeliveryRow): VideoDeliveryRecord {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    composeArtifactId: row.compose_artifact_id,
+    composeRevision: row.compose_revision,
+    bundleHash: row.bundle_hash,
+    deliverable: row.deliverable,
+    format: row.format,
+    fileName: row.file_name,
+    relativePath: row.relative_path,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    sha256: row.sha256,
+    metadata: parseJsonObject(row.metadata_json),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapApproval(row: ApprovalRow): VideoApprovalRecord {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    stageKey: row.stage_key,
+    stageRevision: row.stage_revision,
+    decision: row.decision,
+    actor: row.actor,
+    artifactHash: row.artifact_hash,
+    budgetHash: row.budget_hash,
+    comment: row.comment,
+    approvedAt: row.approved_at,
+  }
+}
+
+function mapEvent(row: EventRow): VideoEventRecord {
+  return {
+    projectId: row.project_id,
+    seq: row.seq,
+    runId: row.run_id,
+    eventType: row.event_type,
+    payload: parseJsonObject(row.payload_json),
+    createdAt: row.created_at,
+  }
+}
+
+function mapCost(row: CostRow): VideoCostRecord {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    operationId: row.operation_id,
+    provider: row.provider,
+    currency: row.currency,
+    estimatedMinor: row.estimated_minor,
+    reservedMinor: row.reserved_minor,
+    actualMinor: row.actual_minor,
+    status: row.status,
+    remoteJobId: row.remote_job_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapEngineConfig(row: EngineConfigRow): VideoEngineConfigRecord {
+  return {
+    engineId: row.engine_id,
+    commit: row.commit,
+    protocolVersion: row.protocol_version,
+    installState: row.install_state,
+    settings: parseJsonObject(row.settings_json),
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapRun(row: RunRow): VideoRunRecord {
+  return {
+    runId: row.run_id,
+    projectId: row.project_id,
+    stageKey: row.stage_key,
+    stageRevision: row.stage_revision,
+    taskId: row.task_id,
+    leaseOwner: row.lease_owner,
+    leaseExpiresAt: row.lease_expires_at,
+    status: row.status,
+    remoteRef: row.remote_ref,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapOperation(row: OperationRow): VideoProjectOperationRecord {
+  return {
+    scope: row.scope,
+    clientRequestId: row.client_request_id,
+    projectId: row.project_id,
+    requestHash: row.request_hash,
+    statusCode: row.status_code,
+    response: parseJsonObject(row.response_json),
+    createdAt: row.created_at,
+  }
+}
+
+function parseJsonObject(value: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+function assertNonEmptyString(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', `${field} must be a non-empty string`)
+  }
+  return value.trim()
+}
+
+function assertPositiveInteger(value: unknown, field: string): asserts value is number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', `${field} must be a positive integer`)
+  }
+}
+
+function assertNonNegativeInteger(value: unknown, field: string): asserts value is number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', `${field} must be a non-negative integer`)
+  }
+}
+
+function assertTimestamp(value: unknown, field: string): string {
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', `${field} must be a valid timestamp`)
+  }
+  return value
+}
+
+function assertProjectStatus(status: unknown): asserts status is VideoProjectStatus {
+  if (typeof status !== 'string' || !PROJECT_STATUSES.includes(status as VideoProjectStatus)) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid video project status')
+  }
+}
+
+function assertStageStatus(status: unknown): asserts status is VideoStageStatus {
+  if (typeof status !== 'string' || !STAGE_STATUSES.includes(status as VideoStageStatus)) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid video stage status')
+  }
+}
+
+function assertJsonObject(value: unknown, field: string): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', `${field} must be a JSON object`)
+  }
+  try {
+    JSON.stringify(value)
+  } catch {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', `${field} must be JSON serializable`)
+  }
+}
+
+function assertNoSecretKeys(value: unknown, field: string): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertNoSecretKeys(item, `${field}[${index}]`))
+    return
+  }
+  if (!value || typeof value !== 'object') return
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (SECRET_KEY_PATTERN.test(key)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', `${field} must not contain secret-like key ${key}`)
+    }
+    assertNoSecretKeys(child, `${field}.${key}`)
+  }
+}
+
+function normalizeRelativeArtifactPath(value: unknown): string {
+  const raw = assertNonEmptyString(value, 'relativePath')
+  const normalized = raw.replace(/\\/g, '/')
+  if (
+    normalized.startsWith('/')
+    || /^[A-Za-z]:/.test(normalized)
+    || normalized.startsWith('//')
+    || normalized.includes('\0')
+  ) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'relativePath must be project-relative')
+  }
+  const segments = normalized.split('/')
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'relativePath must not contain empty or traversal segments')
+  }
+  return segments.join('/')
+}
+
+function assertSha256(value: unknown): string {
+  if (typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value)) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'sha256 must be a 64-character hex digest')
+  }
+  return value.toLowerCase()
+}
+
+function clampInteger(value: number | undefined, fallback: number, minimum: number, maximum: number) {
+  if (!Number.isInteger(value)) return fallback
+  return Math.min(maximum, Math.max(minimum, value as number))
+}

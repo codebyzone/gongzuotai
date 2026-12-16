@@ -24,6 +24,7 @@ export function Sidebar({
   activePage,
   collapsed,
   mobileOpen,
+  showVideoStudio = false,
   onNavigate,
   onCollapse,
   onCloseMobile,
@@ -31,6 +32,7 @@ export function Sidebar({
   activePage: PageId
   collapsed: boolean
   mobileOpen: boolean
+  showVideoStudio?: boolean
   recentCreations?: CreationRecord[]
   onNavigate: (page: PageId) => void
   onOpenCreation?: (creation: CreationRecord) => void
@@ -61,7 +63,7 @@ export function Sidebar({
 
         <nav className="pa-nav" aria-label="拍片哥工作台主导航">
           {groups.map((group) => {
-            const items = navigation.filter((item) => item.group === group)
+            const items = navigation.filter((item) => item.group === group && (item.id !== 'videoStudio' || showVideoStudio))
             return (
               <div key={group} className="pa-nav__group">
                 <div className="pa-nav__group-label">{navGroupLabels[group]}</div>

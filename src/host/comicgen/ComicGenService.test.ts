@@ -188,6 +188,73 @@ describe('Comic Studio Host Integration (real temp SQLite + explicit mock provid
     }
   })
 
+  it('persists outputKind, fps and frameCount/fps input mapping when saving a ComfyUI workflow', async () => {
+    const h = await createTestHarness()
+    try {
+      const saved = h.comics.saveComfyWorkflow({
+        name: '本地视频工作流',
+        purpose: 'textToImage',
+        backendId: 'comfy-local',
+        workflow: {
+          '1': { class_type: 'CLIPTextEncode', inputs: { text: '' } },
+          '2': { class_type: 'EmptyLatentVideo', inputs: { width: 512, height: 512, frame_count: 16, fps: 8 } },
+          '3': { class_type: 'SaveVideo', inputs: { frames: ['2', 0] } },
+        },
+        mapping: {
+          schemaVersion: 1,
+          name: '本地视频',
+          workflowId: 'local-video',
+          outputKind: 'video',
+          fps: 8,
+          inputs: {
+            positivePrompt: { nodeId: '1', input: 'text' },
+            width: { nodeId: '2', input: 'width' },
+            height: { nodeId: '2', input: 'height' },
+            frameCount: { nodeId: '2', input: 'frame_count' },
+            fps: { nodeId: '2', input: 'fps' },
+          },
+          outputNodeIds: ['3'],
+          note: 'test',
+        },
+      })
+      expect(saved.mapping).toMatchObject({
+        name: '本地视频',
+        workflowId: 'local-video',
+        outputKind: 'video',
+        fps: 8,
+        inputs: {
+          frameCount: { nodeId: '2', input: 'frame_count' },
+          fps: { nodeId: '2', input: 'fps' },
+        },
+        outputNodeIds: ['3'],
+        note: 'test',
+      })
+      const reloaded = h.comicRepo.getWorkflow(saved.id)
+      expect(reloaded?.mapping.outputKind).toBe('video')
+      expect(reloaded?.mapping.fps).toBe(8)
+      expect(reloaded?.mapping.inputs.frameCount).toEqual({ nodeId: '2', input: 'frame_count' })
+      expect(reloaded?.mapping.inputs.fps).toEqual({ nodeId: '2', input: 'fps' })
+
+      expect(() => h.comics.saveComfyWorkflow({
+        name: '坏类型',
+        purpose: 'textToImage',
+        backendId: 'comfy-local',
+        workflow: { '1': { class_type: 'CLIPTextEncode', inputs: { text: '' } } },
+        mapping: { inputs: { positivePrompt: { nodeId: '1', input: 'text' } }, outputKind: 'audio' },
+      })).toThrow(/outputKind/)
+      expect(() => h.comics.saveComfyWorkflow({
+        name: '坏帧率',
+        purpose: 'textToImage',
+        backendId: 'comfy-local',
+        workflow: { '1': { class_type: 'CLIPTextEncode', inputs: { text: '' } } },
+        mapping: { inputs: { positivePrompt: { nodeId: '1', input: 'text' } }, fps: 0 },
+      })).toThrow(/fps/)
+    } finally {
+      h.queue.stop()
+      h.storage.close()
+    }
+  })
+
   it('recognizes a Muse2API backend as a valid online image backend and as a text backend', async () => {
     const h = await createTestHarness()
     try {

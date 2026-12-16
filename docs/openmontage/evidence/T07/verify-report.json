@@ -1,0 +1,79 @@
+{
+  "result": "PASS",
+  "platform": "win32",
+  "commit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+  "policy": {
+    "installMode": "opt-in",
+    "autoInstall": false,
+    "modifiesGlobalPath": false
+  },
+  "status": "ready",
+  "engineReady": true,
+  "renderReady": true,
+  "agentReady": true,
+  "ready": true,
+  "issues": [],
+  "notes": [
+    "默认不自动安装引擎；安装必须由用户显式 opt-in（T08 实现）。",
+    "探测只读取本地路径与版本，不修改系统全局 PATH，不调用付费或远端生成接口。",
+    "诊断仅含版本与本地路径，不包含 API Key 或供应商凭证。"
+  ],
+  "directories": {
+    "root": "<STORAGE_ROOT>/openmontage",
+    "engines": "<STORAGE_ROOT>/openmontage\\engines",
+    "engine": "<STORAGE_ROOT>/openmontage\\engines\\f8caaff1a75e4ebd231748890d311dd7bed89e41",
+    "repo": "<STORAGE_ROOT>/openmontage\\engines\\f8caaff1a75e4ebd231748890d311dd7bed89e41\\repo",
+    "venv": "<STORAGE_ROOT>/openmontage\\engines\\f8caaff1a75e4ebd231748890d311dd7bed89e41\\venv",
+    "node": "<STORAGE_ROOT>/openmontage\\engines\\f8caaff1a75e4ebd231748890d311dd7bed89e41\\node",
+    "installState": "<STORAGE_ROOT>/openmontage\\engines\\f8caaff1a75e4ebd231748890d311dd7bed89e41\\install-state.json",
+    "projects": "<STORAGE_ROOT>/openmontage\\projects",
+    "exports": "<STORAGE_ROOT>/openmontage\\exports",
+    "logs": "<STORAGE_ROOT>/openmontage\\logs"
+  },
+  "probes": {
+    "repo": {
+      "status": "ok",
+      "path": "<ENGINE_REPO>",
+      "expectedCommit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+      "actualCommit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+      "message": "仓库存在且 commit 匹配"
+    },
+    "python": {
+      "status": "ok",
+      "executable": "<ENGINE_PYTHON>",
+      "version": "3.11.15",
+      "expected": "Python 3.11.x",
+      "message": "Python 3.11.15 可用"
+    },
+    "node": {
+      "status": "ok",
+      "executable": "<ENGINE_NODE>",
+      "version": "v22.23.4",
+      "expected": "Node 22.x",
+      "message": "Node v22.23.4 可用"
+    },
+    "ffmpeg": {
+      "status": "ok",
+      "executable": "<PATH_FFMPEG>",
+      "version": "7.1-full_build-www.gyan.dev",
+      "expected": "ffmpeg 可执行（系统 PATH 或配置路径）",
+      "message": "ffmpeg 7.1-full_build-www.gyan.dev 可用"
+    },
+    "ffprobe": {
+      "status": "ok",
+      "executable": "<PATH_FFPROBE>",
+      "version": "7.1-full_build-www.gyan.dev",
+      "expected": "ffprobe 可执行（系统 PATH 或配置路径）",
+      "message": "ffprobe 7.1-full_build-www.gyan.dev 可用"
+    },
+    "agent": {
+      "status": "ok",
+      "executable": "<AGENT_EXE>",
+      "version": "0.3.0-rc.1",
+      "expected": "Harness headless CLI",
+      "message": "Harness headless CLI 0.3.0-rc.1 可用",
+      "name": "harness-headless",
+      "entry": "<AGENT_ENTRY>"
+    }
+  }
+}

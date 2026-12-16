@@ -1,0 +1,267 @@
+{
+  "version": "1.0",
+  "topic": "城市图书馆“种子借阅计划”如何提高社区参与",
+  "research_date": "2026-12-15",
+  "landscape": {
+    "existing_content": [
+      {
+        "title": "《社区种子库入门指南》",
+        "url": "https://example.org/videos/seed-library-101",
+        "source": "video",
+        "angle": "入门科普",
+        "what_it_covers": "种子借阅的基本规则和准备工作",
+        "what_it_misses": "没有讨论长期参与和失败后的补救",
+        "engagement_signal": "合成数据 12,000 次播放"
+      },
+      {
+        "title": "《图书馆里的种子交换站》",
+        "url": "https://example.org/blogs/seed-swap-station",
+        "source": "blog",
+        "angle": "案例介绍",
+        "what_it_covers": "单个图书馆的种子交换站布局与活动流程",
+        "what_it_misses": "缺少跨社区对比数据与可复制指标",
+        "engagement_signal": "合成数据 340 次收藏"
+      },
+      {
+        "title": "《阳台种菜失败怎么办》",
+        "url": "https://example.org/videos/balcony-gardening-fails",
+        "source": "video",
+        "angle": "生活技巧",
+        "what_it_covers": "常见种植失败原因与补救方法",
+        "what_it_misses": "没有连接到公共图书馆的种子借阅服务",
+        "engagement_signal": "合成数据 28,000 次播放"
+      }
+    ],
+    "saturated_angles": [
+      "种子借阅入门规则介绍",
+      "阳台种植基础技巧",
+      "单个图书馆案例巡礼"
+    ],
+    "underserved_gaps": [
+      "缺少“如何用低维护机制提升长期参与”的操作框架",
+      "缺少对不同记录方式（纸质 vs 扫码）效果差异的解释",
+      "缺少关于种子种类衰减导致中断的预警指标"
+    ]
+  },
+  "trending": {
+    "recent_developments": [],
+    "active_discussions": [],
+    "timeliness_window": "evergreen"
+  },
+  "data_points": [
+    {
+      "claim": "在 12 个参与社区中，设置“种子借阅卡”的图书馆平均每季度新增 86 名活跃借阅者。",
+      "source_url": "https://example.org/reports/seed-library-annual-2026",
+      "source_name": "《社区种子库年度运行观察（合成报告）》",
+      "credibility": "primary_source",
+      "surprise_factor": "notable",
+      "usable_as": "stat_card"
+    },
+    {
+      "claim": "在设置“种子借阅卡”的图书馆中，64% 的首次借阅者同时报名了园艺工作坊。",
+      "source_url": "https://example.org/reports/seed-library-annual-2026",
+      "source_name": "《社区种子库年度运行观察（合成报告）》",
+      "credibility": "primary_source",
+      "surprise_factor": "notable",
+      "usable_as": "stat_card"
+    },
+    {
+      "claim": "低门槛的“借一包、还一包”规则比押金制度更能吸引新参与者。",
+      "source_url": "https://example.org/reports/seed-library-annual-2026",
+      "source_name": "《社区种子库年度运行观察（合成报告）》",
+      "credibility": "primary_source",
+      "surprise_factor": "notable",
+      "usable_as": "script_anchor"
+    },
+    {
+      "claim": "对比 8 个城市后发现，提供“发芽失败补种包”的图书馆，借阅者二次到访率为 58%，未提供者为 31%，相差 27 个百分点。",
+      "source_url": "https://example.org/whitepapers/seed-lending-participation",
+      "source_name": "《种子借阅与社区参与白皮书（合成版）》",
+      "credibility": "primary_source",
+      "surprise_factor": "surprising",
+      "usable_as": "hook"
+    },
+    {
+      "claim": "社区种子借阅最常见的障碍是“不知道有哪些种子”（47%）和“担心自己养不活”（39%）。",
+      "source_url": "https://example.org/briefs/urban-agriculture-public-space-2026",
+      "source_name": "《城市农业与公共空间简报（合成）》",
+      "credibility": "secondary_source",
+      "surprise_factor": "notable",
+      "usable_as": "script_anchor"
+    },
+    {
+      "claim": "仅 12% 的受访者表示主要障碍是缺少空间。",
+      "source_url": "https://example.org/briefs/urban-agriculture-public-space-2026",
+      "source_name": "《城市农业与公共空间简报（合成）》",
+      "credibility": "secondary_source",
+      "surprise_factor": "counterintuitive",
+      "usable_as": "hook"
+    },
+    {
+      "claim": "把种子借阅与“社区花园地图”“周末换苗市集”绑定后，参与者更愿意持续记录种植日志；单独摆放种子柜的效果较弱。",
+      "source_url": "https://example.org/interviews/library-innovation-2026",
+      "source_name": "《图书馆创新服务访谈集（合成）》",
+      "credibility": "secondary_source",
+      "surprise_factor": "notable",
+      "usable_as": "script_anchor"
+    },
+    {
+      "claim": "使用纸质种植卡片的参与者中 43% 会记录至少一次收获，使用扫码电子日志的参与者中仅 19% 完成记录。",
+      "source_url": "https://example.org/studies/digital-logging-community",
+      "source_name": "《数字记录与社区行为研究（合成）》",
+      "credibility": "primary_source",
+      "surprise_factor": "counterintuitive",
+      "usable_as": "hook"
+    },
+    {
+      "claim": "三个中途停止种子借阅计划的社区共同问题是缺少固定志愿者维护种子库存与标签；其中两个社区在开放 4 个月后种子包种类下降到不足 10 种，参与者觉得“没得选”而流失。",
+      "source_url": "https://example.org/cases/seed-lending-dropout",
+      "source_name": "《失败案例汇编：种子借阅为何中断（合成）》",
+      "credibility": "anecdotal",
+      "surprise_factor": "notable",
+      "usable_as": "closing_punch"
+    }
+  ],
+  "audience_insights": {
+    "common_questions": [
+      "没有园艺经验可以参加图书馆种子借阅吗？",
+      "种子借阅需要押金或借阅卡吗？",
+      "如果种子没有发芽，需要赔偿或归还吗？",
+      "哪种种植记录方式更容易坚持？"
+    ],
+    "misconceptions": [
+      {
+        "myth": "种子借阅的主要障碍是居民缺少种植空间。",
+        "reality": "合成资料显示只有 12% 的受访者把缺少空间列为主要障碍，更多人卡在“不知道有哪些种子”（47%）和“担心自己养不活”（39%）。",
+        "source": "《城市农业与公共空间简报（合成）》（https://example.org/briefs/urban-agriculture-public-space-2026）"
+      },
+      {
+        "myth": "电子扫码记录一定比纸质卡片更高效。",
+        "reality": "合成研究中纸质卡片记录率为 43%，扫码电子日志仅 19%。",
+        "source": "《数字记录与社区行为研究（合成）》（https://example.org/studies/digital-logging-community）"
+      }
+    ],
+    "knowledge_level": "从现有内容图谱看，目标受众可能已经了解种子借阅的基本规则和阳台种植基础技巧；但未必了解如何用低维护机制维持长期参与、失败后如何补救、纸质与扫码记录方式的效果差异，以及种子种类衰减导致计划中断的预警信号。",
+    "pain_points": [
+      "不知道图书馆有哪些种子可供借阅",
+      "担心自己养不活种子",
+      "担心种子没有发芽需要赔偿或归还",
+      "种子种类减少后觉得“没得选”而流失",
+      "缺少固定志愿者维护种子库存与标签"
+    ]
+  },
+  "expert_voices": [
+    {
+      "name": "林禾（虚构）",
+      "title_or_affiliation": "社区图书馆服务研究员（合成）",
+      "position": "种子借阅的核心不是发放种子，而是设计允许失败、方便记录、能持续补货的参与循环。",
+      "source_url": "https://example.org/interviews/library-innovation-2026",
+      "contrarian": true
+    }
+  ],
+  "angles_discovered": [
+    {
+      "name": "补种包如何把失败变成回访",
+      "hook": "提供一包补种种子，就把二次到访率从 31% 抬到 58%——图书馆最该借出的或许不是种子，而是允许失败的规则。",
+      "type": "data_driven",
+      "why_now": "合成白皮书对比 8 个城市发现，提供“发芽失败补种包”的图书馆二次到访率为 58%，未提供者仅 31%；而现有入门内容没有讨论长期参与和失败后的补救，这个可量化机制能直接补上内容缺口。",
+      "grounded_in": [
+        "数据点：提供“发芽失败补种包”的图书馆借阅者二次到访率为 58%，未提供者为 31%（相差 27 个百分点）",
+        "数据点：64% 的首次借阅者同时报名了园艺工作坊",
+        "未满足缺口：缺少“如何用低维护机制提升长期参与”的操作框架"
+      ]
+    },
+    {
+      "name": "纸质卡片为何打败扫码电子日志",
+      "hook": "在人人扫码的时代，放在窗台上的纸质种植卡记录率 43%，是扫码电子日志 19% 的两倍多。",
+      "type": "contrarian",
+      "why_now": "合成研究显示纸质卡片记录率为 43%、扫码电子日志仅 19%，但现有内容图谱缺少对不同记录方式效果差异的解释，这一反直觉发现适合做成记忆点。",
+      "grounded_in": [
+        "数据点：使用纸质种植卡片的参与者中 43% 会记录至少一次收获，使用扫码电子日志的参与者中仅 19% 完成记录",
+        "误区：电子扫码记录一定比纸质卡片更高效",
+        "未满足缺口：缺少对不同记录方式（纸质 vs 扫码）效果差异的解释"
+      ]
+    },
+    {
+      "name": "种子借阅的真正门槛不是空间",
+      "hook": "只有 12% 的受访者说缺空间，那为什么还有那么多人不参加种子借阅？",
+      "type": "evergreen",
+      "why_now": "合成简报显示 47% 的受访者不知道有哪些种子、39% 担心养不活，仅 12% 缺少空间；现有内容多讲阳台种植技巧，未回应“不知道有哪些种子”这一首要障碍。",
+      "grounded_in": [
+        "数据点：社区种子借阅最常见的障碍是“不知道有哪些种子”（47%）和“担心自己养不活”（39%）",
+        "数据点：仅 12% 的受访者表示主要障碍是缺少空间",
+        "误区：种子借阅的主要障碍是居民缺少种植空间",
+        "常见问题：种子借阅需要押金或借阅卡吗？"
+      ]
+    },
+    {
+      "name": "种子种类跌破十种前的预警",
+      "hook": "两个社区开放仅 4 个月，种子包种类就跌破 10 种——参与者不是不想种，而是“没得选”。",
+      "type": "narrative",
+      "why_now": "失败案例汇编指出，两个中断社区在开放 4 个月后种子种类不足 10 种，共同问题是缺少固定志愿者维护库存与标签；现有内容缺少种子种类衰减导致中断的预警指标，而访谈集提示可把种子借阅与社区花园地图、周末换苗市集绑定。",
+      "grounded_in": [
+        "数据点：两个中断社区在开放 4 个月后种子包种类下降到不足 10 种，参与者觉得“没得选”而流失",
+        "数据点：把种子借阅与“社区花园地图”“周末换苗市集”绑定后，参与者更愿意持续记录种植日志",
+        "未满足缺口：缺少关于种子种类衰减导致中断的预警指标"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://example.org/reports/seed-library-annual-2026",
+      "title": "《社区种子库年度运行观察（合成报告）》",
+      "used_for": "data_points（86 名活跃借阅者/季度、64% 首次借阅者报名工作坊、低门槛规则）；landscape 缺口与 angles_discovered 的 why_now",
+      "reliability": "primary"
+    },
+    {
+      "url": "https://example.org/whitepapers/seed-lending-participation",
+      "title": "《种子借阅与社区参与白皮书（合成版）》",
+      "used_for": "data_points（58% vs 31% 二次到访率、+27 个百分点）；angles_discovered 与 research_summary",
+      "reliability": "primary"
+    },
+    {
+      "url": "https://example.org/briefs/urban-agriculture-public-space-2026",
+      "title": "《城市农业与公共空间简报（合成）》",
+      "used_for": "data_points（47%/39%/12%）；audience_insights.misconceptions、knowledge_level 与 angles_discovered",
+      "reliability": "secondary"
+    },
+    {
+      "url": "https://example.org/interviews/library-innovation-2026",
+      "title": "《图书馆创新服务访谈集（合成）》",
+      "used_for": "data_points（社区花园地图/换苗市集绑定）；expert_voices 与 angles_discovered",
+      "reliability": "secondary"
+    },
+    {
+      "url": "https://example.org/studies/digital-logging-community",
+      "title": "《数字记录与社区行为研究（合成）》",
+      "used_for": "data_points（纸质卡片 43% vs 扫码电子日志 19%）；audience_insights.misconceptions 与 angles_discovered",
+      "reliability": "primary"
+    },
+    {
+      "url": "https://example.org/cases/seed-lending-dropout",
+      "title": "《失败案例汇编：种子借阅为何中断（合成）》",
+      "used_for": "data_points（种子种类不足 10 种、缺少固定志愿者）；underserved_gaps 与 angles_discovered",
+      "reliability": "anecdotal"
+    },
+    {
+      "url": "https://example.org/videos/seed-library-101",
+      "title": "《社区种子库入门指南》",
+      "used_for": "landscape.existing_content"
+    },
+    {
+      "url": "https://example.org/blogs/seed-swap-station",
+      "title": "《图书馆里的种子交换站》",
+      "used_for": "landscape.existing_content"
+    },
+    {
+      "url": "https://example.org/videos/balcony-gardening-fails",
+      "title": "《阳台种菜失败怎么办》",
+      "used_for": "landscape.existing_content"
+    }
+  ],
+  "research_summary": "合成资料包显示，城市图书馆“种子借阅计划”提高社区参与的关键不在于发放种子本身，而在于设计允许失败、方便记录、能持续补货的低维护参与循环：提供“发芽失败补种包”的图书馆借阅者二次到访率为 58%，未提供者仅 31%（相差 27 个百分点）；纸质种植卡片的记录率为 43%，显著高于扫码电子日志的 19%；同时，缺少固定志愿者维护库存与标签、种子种类在 4 个月后跌破 10 种，是计划中断的重要风险。对视频而言，最有价值的切入点是“低维护、允许失败、方便记录、持续补货”的参与机制，而不是重复入门规则或阳台种植技巧。",
+  "metadata": {
+    "fixture": true,
+    "note": "由真实 Harness Agent 基于合成测试资料包生成，仅用于 T03 流程验证"
+  }
+}

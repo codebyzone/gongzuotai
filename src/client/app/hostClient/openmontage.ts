@@ -1,0 +1,1610 @@
+/**
+ * OpenMontage Host API client: status probe, pipeline preflight, project
+ * list/create/detail. All routes require the Harness-authenticated Host.
+ */
+
+import { BASE, HostError, apiFetch } from './client'
+
+export type OpenMontageProjectStatus =
+  | 'draft'
+  | 'queued'
+  | 'running'
+  | 'awaiting_approval'
+  | 'paused'
+  | 'needs_reconciliation'
+  | 'failed'
+  | 'cancelling'
+  | 'cancelled'
+  | 'succeeded'
+
+export interface OpenMontageBudget {
+  currency?: string
+  capMinor?: number
+  requirePaidApproval?: boolean
+}
+
+export interface OpenMontageProjectSettings {
+  topic?: string
+  language?: string
+  durationSec?: number
+  aspectRatio?: string
+  fps?: number
+  budget?: OpenMontageBudget
+  sourceAssetIds?: string[]
+  providerPreferences?: Record<string, unknown>
+  researchSources?: unknown[]
+}
+
+export interface OpenMontageProjectRecord {
+  id: string
+  title: string
+  pipeline: string
+  engineCommit: string
+  manifestHash: string
+  agentKind: string
+  revision: number
+  status: OpenMontageProjectStatus
+  currentStage: string | null
+  sourceType: string | null
+  sourceId: string | null
+  sourceRevision: number | null
+  settings: OpenMontageProjectSettings
+  createdAt: string
+  updatedAt: string
+  archivedAt: string | null
+}
+
+export interface OpenMontageStageRecord {
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  status: string
+  taskId: string | null
+  checkpointRef: string | null
+  checkpointHash: string | null
+  attempt: number
+  errorCode: string | null
+  updatedAt: string
+}
+
+export interface OpenMontageArtifactRecord {
+  id: string
+  projectId: string
+  stageKey: string
+  type: string
+  artifactRevision: number
+  relativePath: string
+  sha256: string
+  mime: string
+  sizeBytes: number
+  metadata: Record<string, unknown>
+  assetId: string | null
+  createdAt: string
+}
+
+export interface OpenMontageApprovalRecord {
+  id: string
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  decision: string
+  actor: string
+  artifactHash: string
+  budgetHash: string
+  comment: string
+  approvedAt: string
+}
+
+export interface OpenMontageCostRecord {
+  id: string
+  projectId: string
+  operationId: string
+  provider: string
+  currency: string
+  estimatedMinor: number
+  reservedMinor: number
+  actualMinor: number | null
+  status: string
+  remoteJobId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OpenMontageRunRecord {
+  runId: string
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  taskId: string | null
+  leaseOwner: string | null
+  leaseExpiresAt: string | null
+  status: string
+  remoteRef: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OpenMontageStrictCostBudget {
+  currency: string
+  capMinor: number
+  requirePaidApproval: boolean
+}
+
+export interface OpenMontageCostOperationProtection {
+  operationId: string
+  provider: string
+  currency: string
+  status: string
+  estimatedMinor: number
+  reservedMinor: number
+  actualMinor: number | null
+  remoteJobId: string | null
+  active: boolean
+  unknown: boolean
+  duplicateRetryBlocked: boolean
+  retryableAfterFailure: boolean
+  remoteUnreconciled: boolean
+}
+
+export interface OpenMontageCostProviderSummary {
+  provider: string
+  currency: string
+  estimatedMinor: number
+  reservedMinor: number
+  confirmedMinor: number
+  unknownMinor: number
+  committedMinor: number
+  entryCount: number
+  activeCount: number
+  unknownCount: number
+  remoteUnreconciledCount: number
+  duplicateRetryBlockedCount: number
+}
+
+export interface OpenMontageCostCurrencySummary {
+  currency: string
+  estimatedMinor: number
+  reservedMinor: number
+  confirmedMinor: number
+  unknownMinor: number
+  committedMinor: number
+  budgetCapMinor: number | null
+  remainingMinor: number | null
+  overByMinor: number
+  overBudget: boolean
+  entryCount: number
+  activeCount: number
+  unknownCount: number
+  remoteUnreconciledCount: number
+  duplicateRetryBlockedCount: number
+  statusCounts: Record<string, number>
+  providers: OpenMontageCostProviderSummary[]
+}
+
+export interface OpenMontagePlannedCostItem {
+  stage: string
+  tool: string
+  operation: string
+  provider: string
+  currency: string
+  estimatedMinor: number
+  priceStatus: string
+  quantity: number | null
+  note: string | null
+}
+
+export interface OpenMontagePlannedUnknownCostItem {
+  stage: string
+  tool: string
+  operation: string
+  provider: string
+  priceStatus: string
+  reason: string
+}
+
+export interface OpenMontagePlannedPaidTool {
+  tool: string
+  provider: string
+  priceStatus: string
+  currency: string | null
+  estimatedMinor: number
+}
+
+export interface OpenMontagePlannedCostSummary {
+  artifactId: string | null
+  artifactRevision: number | null
+  artifactStageKey: string | null
+  approved: boolean
+  approvalId: string | null
+  costModelPresent: boolean
+  costModelCurrency: string | null
+  pricedItems: OpenMontagePlannedCostItem[]
+  unknownItems: OpenMontagePlannedUnknownCostItem[]
+  estimatedByCurrency: Array<{ currency: string; estimatedMinor: number; itemCount: number }>
+  unknownPriceCount: number
+  paidTools: OpenMontagePlannedPaidTool[]
+  budgetHash: string | null
+  providerPreferencesHash: string | null
+  inputHash: string | null
+}
+
+export interface OpenMontageCostProtectionIssue {
+  code: string
+  severity: 'block' | 'approval_required' | 'warning'
+  title: string
+  message: string
+  details: Record<string, unknown>
+}
+
+export interface OpenMontageCostProtectionState {
+  blocked: boolean
+  requiresApproval: boolean
+  issues: OpenMontageCostProtectionIssue[]
+  budgetChanged: boolean
+  providerChanged: boolean
+  paidToolsPendingApproval: OpenMontagePlannedPaidTool[]
+  approvedPaidToolCount: number
+  approvedUnknownPriceCount: number
+}
+
+export interface OpenMontageCostSummary {
+  budget: OpenMontageStrictCostBudget | null
+  budgetInvalid: boolean
+  currencies: OpenMontageCostCurrencySummary[]
+  primaryCurrency: string | null
+  operations: OpenMontageCostOperationProtection[]
+  statusCounts: Record<string, number>
+  planned: OpenMontagePlannedCostSummary | null
+  protections: OpenMontageCostProtectionState
+}
+
+export interface OpenMontageSnapshot {
+  project: OpenMontageProjectRecord
+  revision: number
+  stages: OpenMontageStageRecord[]
+  artifacts: OpenMontageArtifactRecord[]
+  approvals: OpenMontageApprovalRecord[]
+  costs: OpenMontageCostRecord[]
+  runs: OpenMontageRunRecord[]
+  activeRun: OpenMontageRunRecord | null
+  costSummary?: OpenMontageCostSummary
+  lastEventSeq: number
+  paidCalls?: false
+}
+
+export interface OpenMontagePipelineStage {
+  name: string
+  requiredArtifactsIn?: string[]
+  optionalArtifactsIn?: string[]
+  produces?: string[]
+  requiredTools?: string[]
+  optionalTools?: string[]
+  humanApprovalDefault?: boolean
+}
+
+export interface OpenMontagePipelineSummary {
+  name: string
+  version: string | null
+  description: string | null
+  category: string | null
+  stability: string | null
+  manifestHash: string | null
+  valid: boolean
+  available: boolean
+  errors: string[]
+  disabledReasons: string[]
+  stages: OpenMontagePipelineStage[]
+  requiredTools: string[]
+  optionalTools: string[]
+  paidCalls?: false
+}
+
+export interface OpenMontagePipelineList {
+  available: boolean
+  reason: string | null
+  pipelines: OpenMontagePipelineSummary[]
+  engine?: { engineReady: boolean; renderReady: boolean; issues: string[] } | null
+  agent?: { available: boolean; reason: string | null } | null
+  runtimeWarnings?: string[]
+  paidCalls?: false
+}
+
+export type OpenMontageStatusEngine =
+  | OpenMontageEngineDiagnostics
+  | { engineReady?: boolean; renderReady?: boolean; agentReady?: boolean; issues?: string[] }
+
+export interface OpenMontageStatus {
+  engine: OpenMontageStatusEngine | null
+  install: OpenMontageInstallProgress | null
+  engineConfigs: unknown[]
+  agentRunner: { available: boolean; reason?: string | null }
+  paidCalls: false
+}
+
+export interface OpenMontageProjectListResult {
+  projects: OpenMontageProjectRecord[]
+  pagination: { limit: number; offset: number; count: number; hasMore: boolean; nextOffset: number | null }
+  paidCalls?: false
+}
+
+export interface CreateOpenMontageProjectInput {
+  clientRequestId: string
+  title: string
+  pipeline: string
+  topic?: string
+  language?: string
+  durationSec?: number
+  aspectRatio?: string
+  fps?: number
+  budget?: OpenMontageBudget
+}
+
+export interface CreateOpenMontageProjectResult {
+  project: OpenMontageProjectRecord
+  snapshot: OpenMontageSnapshot
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export function getOpenMontageStatus(): Promise<OpenMontageStatus> {
+  return apiFetch<OpenMontageStatus>('.openmontage.status')
+}
+
+export function listOpenMontagePipelines(refresh = false): Promise<OpenMontagePipelineList> {
+  return apiFetch<OpenMontagePipelineList>(`.openmontage.pipelines${refresh ? '?refresh=true' : ''}`)
+}
+
+export function listOpenMontageProjects(input?: {
+  status?: OpenMontageProjectStatus | ''
+  includeArchived?: boolean
+  limit?: number
+  offset?: number
+}): Promise<OpenMontageProjectListResult> {
+  const params = new URLSearchParams()
+  if (input?.status) params.set('status', input.status)
+  if (input?.includeArchived) params.set('includeArchived', 'true')
+  if (input?.limit !== undefined) params.set('limit', String(input.limit))
+  if (input?.offset !== undefined) params.set('offset', String(input.offset))
+  const query = params.toString()
+  return apiFetch<OpenMontageProjectListResult>(`.openmontage.projects${query ? `?${query}` : ''}`)
+}
+
+export function createOpenMontageProject(input: CreateOpenMontageProjectInput): Promise<CreateOpenMontageProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<CreateOpenMontageProjectResult>('.openmontage.projects', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageProject(projectId: string): Promise<OpenMontageSnapshot> {
+  return apiFetch<OpenMontageSnapshot>(`.openmontage.project?id=${encodeURIComponent(projectId)}`)
+}
+
+export interface UpdateOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+  title?: string
+  topic?: string
+  language?: string
+  durationSec?: number
+  aspectRatio?: string
+  fps?: number
+  budget?: OpenMontageBudget
+  sourceAssetIds?: string[]
+  providerPreferences?: Record<string, unknown>
+  researchSources?: unknown[]
+}
+
+export interface UpdateOpenMontageProjectResult {
+  project: OpenMontageProjectRecord
+  snapshot: OpenMontageSnapshot
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export function updateOpenMontageProject(
+  projectId: string,
+  input: UpdateOpenMontageProjectInput,
+): Promise<UpdateOpenMontageProjectResult> {
+  const { clientRequestId, expectedRevision, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<UpdateOpenMontageProjectResult>(`.openmontage.project?id=${encodeURIComponent(projectId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface GenerateOpenMontageResearchResult {
+  artifact: OpenMontageArtifactRecord
+  artifactId: string
+  brief: Record<string, unknown>
+  networkUsed: false
+  paidCalls: false
+  duplicate?: boolean
+  snapshot: OpenMontageSnapshot
+}
+
+export function generateOpenMontageResearch(
+  projectId: string,
+  clientRequestId: string,
+): Promise<GenerateOpenMontageResearchResult> {
+  return apiFetch<GenerateOpenMontageResearchResult>(`.openmontage.project.research?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export interface OpenMontageResearchArtifactResponse {
+  artifact: OpenMontageArtifactRecord
+  artifactId: string
+  brief: Record<string, unknown>
+  networkUsed?: false
+  paidCalls?: false
+}
+
+export function getOpenMontageResearchArtifact(
+  projectId: string,
+  artifactId?: string,
+): Promise<OpenMontageResearchArtifactResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (artifactId) params.set('artifactId', artifactId)
+  return apiFetch<OpenMontageResearchArtifactResponse>(`.openmontage.project.artifact?${params.toString()}`)
+}
+
+export interface OpenMontageProposalResponse {
+  artifact: OpenMontageArtifactRecord
+  decisionArtifact: OpenMontageArtifactRecord
+  artifactId: string
+  decisionArtifactId: string
+  artifactHash: string
+  proposalRevision: number
+  packet: Record<string, unknown>
+  decisionLog: Record<string, unknown>
+  approvalRequired?: boolean
+  networkUsed?: false
+  paidCalls?: false
+  duplicate?: boolean
+  stale?: boolean
+  staleReason?: string | null
+  snapshot?: OpenMontageSnapshot
+}
+
+export function getOpenMontageProposal(projectId: string, artifactId?: string): Promise<OpenMontageProposalResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (artifactId) params.set('artifactId', artifactId)
+  return apiFetch<OpenMontageProposalResponse>(`.openmontage.project.proposal?${params.toString()}`)
+}
+
+export function generateOpenMontageProposal(
+  projectId: string,
+  clientRequestId: string,
+): Promise<OpenMontageProposalResponse> {
+  return apiFetch<OpenMontageProposalResponse>(`.openmontage.project.proposal?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export interface ApproveOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+  stageKey: string
+  stageRevision?: number
+  comment?: string
+  actor?: string
+  artifactHash?: string
+  budgetHash?: string
+  renderRuntime?: string
+}
+
+export interface OpenMontageReservedCost {
+  operationId: string
+  provider: string
+  currency: string
+  estimatedMinor: number
+}
+
+export interface ApproveOpenMontageProjectResult {
+  approval: OpenMontageApprovalRecord
+  artifact?: OpenMontageArtifactRecord
+  decisionArtifact?: OpenMontageArtifactRecord
+  artifactId?: string
+  decisionArtifactId?: string
+  proposalRevision?: number
+  reviewedArtifactHash?: string
+  approvedArtifactHash?: string
+  approvedBundleHash?: string
+  script?: Record<string, unknown>
+  scriptRevision?: number
+  scenePlan?: Record<string, unknown>
+  scenePlanRevision?: number
+  assetManifest?: Record<string, unknown>
+  assetManifestRevision?: number
+  renderRuntime?: string
+  reservedCosts?: OpenMontageReservedCost[]
+  unknownPriceCount?: number
+  networkUsed?: false
+  paidCalls?: false
+  duplicate?: boolean
+  snapshot: OpenMontageSnapshot
+}
+
+export function approveOpenMontageProject(
+  projectId: string,
+  input: ApproveOpenMontageProjectInput,
+): Promise<ApproveOpenMontageProjectResult> {
+  const { clientRequestId, expectedRevision, stageKey, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision, stageKey }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ApproveOpenMontageProjectResult>(`.openmontage.project.approve?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface RejectOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+  stageKey: string
+  stageRevision?: number
+  comment: string
+  reason?: string
+  actor?: string
+  artifactHash?: string
+  budgetHash?: string
+}
+
+export interface RejectOpenMontageProjectResult {
+  approval: OpenMontageApprovalRecord
+  networkUsed?: false
+  paidCalls?: false
+  duplicate?: boolean
+  snapshot: OpenMontageSnapshot
+}
+
+export function rejectOpenMontageProject(
+  projectId: string,
+  input: RejectOpenMontageProjectInput,
+): Promise<RejectOpenMontageProjectResult> {
+  const { clientRequestId, expectedRevision, stageKey, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision, stageKey }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RejectOpenMontageProjectResult>(`.openmontage.project.reject?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface OpenMontageScriptResponse {
+  artifact: OpenMontageArtifactRecord
+  artifactId: string
+  script: Record<string, unknown>
+  scriptRevision: number
+  artifactHash: string
+  approvalStatus: string
+  approvalRequired?: boolean
+  targetDurationSeconds?: number
+  ttsMeasurement?: Record<string, unknown>
+  previousArtifactId?: string
+  previousArtifactRevision?: number
+  networkUsed?: false
+  paidCalls?: false
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export function getOpenMontageScript(projectId: string, artifactId?: string): Promise<OpenMontageScriptResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (artifactId) params.set('artifactId', artifactId)
+  return apiFetch<OpenMontageScriptResponse>(`.openmontage.project.script?${params.toString()}`)
+}
+
+export function generateOpenMontageScript(projectId: string, clientRequestId: string): Promise<OpenMontageScriptResponse> {
+  return apiFetch<OpenMontageScriptResponse>(`.openmontage.project.script?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export interface UpdateOpenMontageScriptInput {
+  clientRequestId: string
+  expectedArtifactRevision?: number
+  script: Record<string, unknown>
+}
+
+export function updateOpenMontageScript(
+  projectId: string,
+  artifactId: string,
+  input: UpdateOpenMontageScriptInput,
+): Promise<OpenMontageScriptResponse> {
+  const { clientRequestId, expectedArtifactRevision, script } = input
+  const params = new URLSearchParams({ id: projectId, artifactId })
+  const body: Record<string, unknown> = { clientRequestId, script }
+  if (expectedArtifactRevision !== undefined) body.expectedArtifactRevision = expectedArtifactRevision
+  return apiFetch<OpenMontageScriptResponse>(`.openmontage.project.script?${params.toString()}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface OpenMontageScenePlanResponse {
+  artifact: OpenMontageArtifactRecord
+  artifactId: string
+  scenePlan: Record<string, unknown>
+  scenePlanRevision: number
+  artifactHash: string
+  approvalStatus: string
+  approvalRequired?: boolean
+  targetDurationSeconds?: number
+  variation?: Record<string, unknown>
+  cueCoverage?: Record<string, unknown>
+  previousArtifactId?: string
+  previousArtifactRevision?: number
+  networkUsed?: false
+  paidCalls?: false
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export function getOpenMontageScenePlan(
+  projectId: string,
+  options?: { artifactId?: string; sceneId?: string },
+): Promise<OpenMontageScenePlanResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (options?.artifactId) params.set('artifactId', options.artifactId)
+  if (options?.sceneId) params.set('sceneId', options.sceneId)
+  return apiFetch<OpenMontageScenePlanResponse>(`.openmontage.project.scene-plan?${params.toString()}`)
+}
+
+export function generateOpenMontageScenePlan(projectId: string, clientRequestId: string): Promise<OpenMontageScenePlanResponse> {
+  return apiFetch<OpenMontageScenePlanResponse>(`.openmontage.project.scene-plan?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export interface UpdateOpenMontageScenePlanInput {
+  clientRequestId: string
+  expectedArtifactRevision?: number
+  scenePlan: Record<string, unknown>
+}
+
+export function updateOpenMontageScenePlan(
+  projectId: string,
+  artifactId: string,
+  input: UpdateOpenMontageScenePlanInput,
+): Promise<OpenMontageScenePlanResponse> {
+  const { clientRequestId, expectedArtifactRevision, scenePlan } = input
+  const params = new URLSearchParams({ id: projectId, artifactId })
+  const body: Record<string, unknown> = { clientRequestId, scenePlan }
+  if (expectedArtifactRevision !== undefined) body.expectedArtifactRevision = expectedArtifactRevision
+  return apiFetch<OpenMontageScenePlanResponse>(`.openmontage.project.scene-plan?${params.toString()}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface OpenMontageAssetsResponse {
+  artifact: OpenMontageArtifactRecord
+  artifactId: string
+  assetManifest: Record<string, unknown>
+  assetManifestRevision: number
+  artifactHash: string
+  approvalStatus: string
+  approvalRequired?: boolean
+  assetCount?: number
+  totalCostUsd?: number
+  cachedHits?: number
+  generatedCount?: number
+  deferredCount?: number
+  samples?: Record<string, unknown>
+  previousArtifactId?: string
+  previousArtifactRevision?: number
+  sceneId?: string
+  regeneratedAssetIds?: string[]
+  preservedAssetIds?: string[]
+  networkUsed?: false
+  paidCalls?: boolean
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export function getOpenMontageAssets(
+  projectId: string,
+  options?: { artifactId?: string; assetId?: string },
+): Promise<OpenMontageAssetsResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (options?.artifactId) params.set('artifactId', options.artifactId)
+  if (options?.assetId) params.set('assetId', options.assetId)
+  return apiFetch<OpenMontageAssetsResponse>(`.openmontage.project.assets?${params.toString()}`)
+}
+
+export function generateOpenMontageAssets(projectId: string, clientRequestId: string): Promise<OpenMontageAssetsResponse> {
+  return apiFetch<OpenMontageAssetsResponse>(`.openmontage.project.assets?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export interface RegenerateOpenMontageSceneAssetsInput {
+  clientRequestId: string
+  sceneId: string
+  expectedArtifactRevision?: number
+}
+
+export function regenerateOpenMontageSceneAssets(
+  projectId: string,
+  input: RegenerateOpenMontageSceneAssetsInput,
+): Promise<OpenMontageAssetsResponse> {
+  const { clientRequestId, sceneId, expectedArtifactRevision } = input
+  const body: Record<string, unknown> = { clientRequestId, sceneId }
+  if (expectedArtifactRevision !== undefined) body.expectedArtifactRevision = expectedArtifactRevision
+  return apiFetch<OpenMontageAssetsResponse>(
+    `.openmontage.project.assets.regenerate?id=${encodeURIComponent(projectId)}`,
+    { method: 'POST', body: JSON.stringify(body) },
+  )
+}
+
+export interface OpenMontageProjectEvent {
+  seq: number
+  projectId: string
+  runId: string | null
+  eventType: string
+  payload: Record<string, unknown>
+  createdAt: string
+}
+
+export interface OpenMontageSnapshotFrame extends OpenMontageSnapshot {
+  cursor?: number
+  resumedFrom?: number | null
+}
+
+export interface OpenMontageResetEvent {
+  reason: string
+  cursor: number
+  snapshot?: OpenMontageSnapshotFrame
+}
+
+export interface OpenMontageSseFrame {
+  event: string
+  data: string
+}
+
+export interface OpenMontageProjectEventsOptions {
+  cursor?: number
+  signal?: AbortSignal
+  onOpen?: () => void
+  onSnapshot?: (snapshot: OpenMontageSnapshotFrame) => void
+  onEvent?: (event: OpenMontageProjectEvent) => void
+  onReset?: (event: OpenMontageResetEvent) => void
+  onError?: (error: HostError) => void
+}
+
+export function parseOpenMontageSseBlock(block: string): OpenMontageSseFrame | null {
+  let event = 'message'
+  const dataLines: string[] = []
+  for (const rawLine of block.split(/\r?\n/)) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    if (!line || line.startsWith(':')) continue
+    const colon = line.indexOf(':')
+    const field = colon === -1 ? line : line.slice(0, colon)
+    let value = colon === -1 ? '' : line.slice(colon + 1)
+    if (value.startsWith(' ')) value = value.slice(1)
+    if (field === 'event') event = value
+    else if (field === 'data') dataLines.push(value)
+  }
+  if (dataLines.length === 0) return null
+  return { event, data: dataLines.join('\n') }
+}
+
+export async function streamOpenMontageProjectEvents(
+  projectId: string,
+  options: OpenMontageProjectEventsOptions = {},
+): Promise<void> {
+  const params = new URLSearchParams({ id: projectId })
+  if (options.cursor !== undefined && Number.isSafeInteger(options.cursor) && options.cursor >= 0) {
+    params.set('cursor', String(options.cursor))
+  }
+  let response: Response
+  try {
+    response = await fetch(`${BASE}.openmontage.project.events?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream' },
+      signal: options.signal,
+    })
+  } catch (cause) {
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    throw new HostError(`无法连接到本地服务: ${cause instanceof Error ? cause.message : String(cause)}`, 0)
+  }
+  if (!response.ok) {
+    const contentType = response.headers.get('content-type') ?? ''
+    const body = (contentType.includes('json') ? await response.json().catch(() => null) : null) as {
+      error?: string
+      code?: string
+      details?: Record<string, unknown>
+    } | null
+    throw new HostError(
+      body?.error ?? `实时事件流请求失败 (HTTP ${response.status})`,
+      response.status,
+      typeof body?.code === 'string' ? body.code : undefined,
+      body?.details && typeof body.details === 'object' ? body.details : undefined,
+    )
+  }
+  const contentType = response.headers.get('content-type') ?? ''
+  if (!contentType.includes('text/event-stream') || !response.body) {
+    throw new HostError('实时事件流响应异常（可能插件 Host 未启用）。', response.status)
+  }
+  options.onOpen?.()
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const dispatch = (block: string) => {
+    const frame = parseOpenMontageSseBlock(block)
+    if (!frame) return
+    if (frame.event === 'snapshot') {
+      const parsed = JSON.parse(frame.data) as OpenMontageSnapshotFrame
+      options.onSnapshot?.(parsed)
+      return
+    }
+    if (frame.event === 'project-event') {
+      const parsed = JSON.parse(frame.data) as OpenMontageProjectEvent
+      options.onEvent?.(parsed)
+      return
+    }
+    if (frame.event === 'reset') {
+      const parsed = JSON.parse(frame.data) as OpenMontageResetEvent
+      options.onReset?.(parsed)
+      return
+    }
+    if (frame.event === 'error') {
+      const parsed = JSON.parse(frame.data) as { message?: string; code?: string; error?: string; details?: Record<string, unknown> }
+      const error = new HostError(
+        parsed.message ?? parsed.error ?? '实时事件流返回错误',
+        0,
+        typeof parsed.code === 'string' ? parsed.code : undefined,
+        parsed.details && typeof parsed.details === 'object' ? parsed.details : undefined,
+      )
+      options.onError?.(error)
+      throw error
+    }
+  }
+  try {
+    while (true) {
+      if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let match = /\r?\n\r?\n/.exec(buffer)
+      while (match) {
+        const block = buffer.slice(0, match.index)
+        buffer = buffer.slice(match.index + match[0].length)
+        dispatch(block)
+        match = /\r?\n\r?\n/.exec(buffer)
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) {
+      dispatch(buffer)
+    }
+  } catch (cause) {
+    if (cause instanceof SyntaxError) {
+      throw new HostError('实时事件帧无法解析', 0)
+    }
+    throw cause
+  } finally {
+    try { await reader.cancel() } catch { /* stream already closed */ }
+  }
+}
+
+export interface RunOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+  stageKey?: string
+  stageRevision?: number
+  priority?: number
+  maxAttempts?: number
+}
+
+export interface RunOpenMontageProjectResult {
+  taskId: string
+  taskDuplicate?: boolean
+  duplicate?: boolean
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  snapshot: OpenMontageSnapshot
+  paidCalls?: false
+}
+
+export function runOpenMontageProject(
+  projectId: string,
+  input: RunOpenMontageProjectInput,
+): Promise<RunOpenMontageProjectResult> {
+  const { clientRequestId, expectedRevision, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RunOpenMontageProjectResult>(`.openmontage.project.run?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface PauseOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+  reason?: string
+}
+
+export interface PauseOpenMontageProjectResult {
+  requested: boolean
+  taskId: string | null
+  reason?: string
+  duplicate?: boolean
+  snapshot: OpenMontageSnapshot
+}
+
+export function pauseOpenMontageProject(
+  projectId: string,
+  input: PauseOpenMontageProjectInput,
+): Promise<PauseOpenMontageProjectResult> {
+  const { clientRequestId, expectedRevision, reason } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision }
+  if (reason !== undefined) body.reason = reason
+  return apiFetch<PauseOpenMontageProjectResult>(`.openmontage.project.pause?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface ResumeOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+}
+
+export interface ResumeOpenMontageProjectResult {
+  resumed: boolean
+  taskId: string
+  duplicate?: boolean
+  snapshot: OpenMontageSnapshot
+}
+
+export function resumeOpenMontageProject(
+  projectId: string,
+  input: ResumeOpenMontageProjectInput,
+): Promise<ResumeOpenMontageProjectResult> {
+  return apiFetch<ResumeOpenMontageProjectResult>(`.openmontage.project.resume?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export interface CancelOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+  reason?: string
+}
+
+export interface CancelOpenMontageProjectResult {
+  cancelled: boolean
+  taskId: string | null
+  costReconciliation: { cancelled: number; unknown: number; needsReconciliation: boolean }
+  duplicate?: boolean
+  snapshot: OpenMontageSnapshot
+}
+
+export function cancelOpenMontageProject(
+  projectId: string,
+  input: CancelOpenMontageProjectInput,
+): Promise<CancelOpenMontageProjectResult> {
+  const { clientRequestId, expectedRevision, reason } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision }
+  if (reason !== undefined) body.reason = reason
+  return apiFetch<CancelOpenMontageProjectResult>(`.openmontage.project.cancel?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface RetryOpenMontageProjectInput {
+  clientRequestId: string
+  expectedRevision: number
+  stageKey?: string
+  stageRevision?: number
+  artifactId?: string
+  priority?: number
+  maxAttempts?: number
+}
+
+export interface RetryOpenMontageProjectResult {
+  taskId: string
+  taskDuplicate?: boolean
+  duplicate?: boolean
+  projectId: string
+  stageKey: string
+  stageRevision: number
+  artifactId?: string | null
+  snapshot: OpenMontageSnapshot
+  paidCalls?: false
+}
+
+export function retryOpenMontageProject(
+  projectId: string,
+  input: RetryOpenMontageProjectInput,
+): Promise<RetryOpenMontageProjectResult> {
+  const { clientRequestId, expectedRevision, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId, expectedRevision }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RetryOpenMontageProjectResult>(`.openmontage.project.retry?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export type OpenMontageInstallStage =
+  | 'queued'
+  | 'fetching-repo'
+  | 'installing-node'
+  | 'creating-venv'
+  | 'installing-python'
+  | 'installing-composer'
+  | 'validating'
+  | 'activating'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export interface OpenMontageInstallProgress {
+  jobId: string
+  commit: string
+  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  stage: OpenMontageInstallStage
+  completedStages: string[]
+  progress: number
+  message: string
+  resumed: boolean
+  alreadyInstalled: boolean
+  startedAt: string
+  updatedAt: string
+  finishedAt: string | null
+  error: { code: string; message: string } | null
+  warnings: string[]
+}
+
+export interface OpenMontageToolProbe {
+  status: string
+  executable: string | null
+  version: string | null
+  expected: string
+  message: string
+  hint?: string
+}
+
+export interface OpenMontageEngineDiagnostics {
+  generatedAt: string
+  platform: string
+  commit: string
+  featureFlag?: { name: string; enabled: boolean }
+  policy?: { installMode: string; autoInstall: boolean; modifiesGlobalPath: boolean }
+  directories?: Record<string, string>
+  probes: {
+    repo: {
+      status: string
+      path: string
+      expectedCommit: string
+      actualCommit: string | null
+      message: string
+    }
+    python: OpenMontageToolProbe
+    node: OpenMontageToolProbe
+    ffmpeg: OpenMontageToolProbe
+    ffprobe: OpenMontageToolProbe
+    agent: OpenMontageToolProbe
+  }
+  engineReady: boolean
+  renderReady: boolean
+  agentReady: boolean
+  ready: boolean
+  status: string
+  issues: string[]
+  notes: string[]
+}
+
+export interface OpenMontageCapabilityItem {
+  name: string
+  available: boolean
+  reason: string | null
+}
+
+export interface OpenMontageCapabilitySummaryItem {
+  capability: string
+  configured: number
+  total: number
+  availableProviders: string[]
+  unavailableProviders: string[]
+}
+
+export interface OpenMontageToolStatus {
+  available: boolean
+  status: string
+  provider?: string | null
+  capability?: string | null
+  runtime?: string | null
+  cancelSupported?: boolean
+  cancelNote?: string | null
+  requiresConsent?: boolean
+}
+
+export interface OpenMontageCapabilitiesResponse {
+  capabilities: OpenMontageCapabilityItem[]
+  engineReady: boolean
+  renderReady: boolean
+  agentReady: boolean
+  issues: string[]
+  notes: string[]
+  capabilitySource?: string | null
+  capabilityGeneratedAt?: string | null
+  capabilityCached?: boolean
+  renderers?: { ffmpeg: boolean; remotion: boolean; hyperframes: boolean }
+  tools?: Record<string, OpenMontageToolStatus>
+  capabilitySummary?: OpenMontageCapabilitySummaryItem[]
+  runtimeWarnings?: string[]
+  paidCalls?: false
+}
+
+export interface OpenMontageEngineResponse {
+  engine: OpenMontageEngineDiagnostics | null
+}
+
+export interface OpenMontageInstallResponse {
+  install: OpenMontageInstallProgress | null
+}
+
+export function getOpenMontageEngine(): Promise<OpenMontageEngineResponse> {
+  return apiFetch<OpenMontageEngineResponse>('.openmontage.engine')
+}
+
+export function getOpenMontageInstall(): Promise<OpenMontageInstallResponse> {
+  return apiFetch<OpenMontageInstallResponse>('.openmontage.install')
+}
+
+export function startOpenMontageInstall(input: { confirm: true; reinstall?: boolean }): Promise<OpenMontageInstallResponse> {
+  const body: Record<string, unknown> = { confirm: input.confirm === true }
+  if (input.reinstall === true) body.reinstall = true
+  return apiFetch<OpenMontageInstallResponse>('.openmontage.install', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function cancelOpenMontageInstall(): Promise<OpenMontageInstallResponse> {
+  return apiFetch<OpenMontageInstallResponse>('.openmontage.install.cancel', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export function getOpenMontageCapabilities(): Promise<OpenMontageCapabilitiesResponse> {
+  return apiFetch<OpenMontageCapabilitiesResponse>('.openmontage.capabilities')
+}
+
+export type OpenMontageDeliveryKind = 'video' | 'audio' | 'subtitles' | 'cover' | 'project_zip'
+export type OpenMontageDeliverableKind = 'video' | 'subtitles' | 'cover' | 'project_zip'
+export type OpenMontageDeliveryStatus =
+  | 'ready'
+  | 'pending_approval'
+  | 'qc_failed'
+  | 'rejected'
+  | 'stale'
+  | 'stage_not_succeeded'
+  | 'blocked'
+  | 'not_ready'
+export type OpenMontageDeliveryApprovalStatus = 'not_required' | 'pending' | 'approved' | 'rejected'
+
+export interface OpenMontageDeliveryIssue {
+  code: string
+  message: string
+  blocking: boolean
+  details?: Record<string, unknown>
+}
+
+export interface OpenMontageDeliveryComposeSummary {
+  artifactId: string
+  composeRevision: number
+  bundleHash: string
+  inputHash: string | null
+  qcPassed: boolean
+  approvalStatus: OpenMontageDeliveryApprovalStatus
+  renderRuntime: string
+  rendererFamily: string
+  stageStatus: string | null
+  stageRevision: number | null
+  checkpointHashMatched: boolean
+  inputHashFresh: boolean
+}
+
+export interface OpenMontageDeliveryVideoInfo {
+  format: 'mp4'
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  width: number
+  height: number
+  fps: number
+  durationSeconds: number
+  videoCodec: string
+  audioCodec: string
+  hasAudio: boolean
+}
+
+export interface OpenMontageDeliveryAudioInfo {
+  format: 'wav'
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  durationSeconds: number
+  sampleRate: number
+  channels: number
+  hasAudio: true
+}
+
+export interface OpenMontageDeliveryCue {
+  index: number
+  startMs: number
+  endMs: number
+  startTime: string
+  endTime: string
+  text: string
+}
+
+export interface OpenMontageDeliverySubtitleInfo {
+  format: 'srt'
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  cueCount: number
+  cues: OpenMontageDeliveryCue[]
+}
+
+export interface OpenMontageDeliveryCoverInfo {
+  format: 'png'
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  width: number
+  height: number
+}
+
+export interface OpenMontageDeliveryExportView {
+  id: string
+  projectId: string
+  composeArtifactId: string
+  composeRevision: number
+  bundleHash: string
+  deliverable: OpenMontageDeliverableKind
+  format: string
+  fileName: string
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  createdAt: string
+  updatedAt: string
+  downloadAvailable: boolean
+  duplicate?: boolean
+}
+
+export interface OpenMontageDeliveryLibraryImportView {
+  id: string
+  kind: string
+  name: string
+  mimeType: string
+  sizeBytes: number
+  contentSha256: string | null
+  sourceType: string | null
+  sourceProjectId: string | null
+  sourceRevision: number | null
+  sourceArtifactId: string | null
+  sourceDeliverable: string | null
+  tags: string[]
+  createdAt: string
+}
+
+export interface OpenMontageEditResponse {
+  artifact: OpenMontageArtifactRecord
+  artifactId: string
+  editDecisions: Record<string, unknown>
+  editDecisionsRevision: number
+  artifactHash: string
+  approvalStatus: string
+  approvalRequired?: boolean
+  timeline?: Record<string, unknown>
+  subtitles?: Record<string, unknown>
+  audioMix?: Record<string, unknown>
+  runtimeCards?: Array<Record<string, unknown>>
+  cutCount?: number
+  narrationSegmentCount?: number
+  musicUsed?: boolean
+  renderRuntime?: string
+  networkUsed?: false
+  paidCalls?: boolean
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export function getOpenMontageEdit(projectId: string, artifactId?: string): Promise<OpenMontageEditResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (artifactId) params.set('artifactId', artifactId)
+  return apiFetch<OpenMontageEditResponse>(`.openmontage.project.edit?${params.toString()}`)
+}
+
+export function generateOpenMontageEdit(projectId: string, clientRequestId: string): Promise<OpenMontageEditResponse> {
+  return apiFetch<OpenMontageEditResponse>(`.openmontage.project.edit?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export interface OpenMontageComposeQc {
+  passed?: boolean
+  issues?: string[]
+  checks?: Record<string, unknown>
+}
+
+export interface OpenMontageComposeOutput {
+  path?: string
+  sha256?: string
+  sizeBytes?: number
+  width?: number
+  height?: number
+  fps?: number
+  durationSeconds?: number
+  videoCodec?: string
+  audioCodec?: string
+  hasAudio?: boolean
+}
+
+export interface OpenMontageComposeResponse {
+  artifact: OpenMontageArtifactRecord
+  artifactId: string
+  renderReportArtifactId?: string
+  finalReviewArtifactId?: string | null
+  finalReviewArtifact?: OpenMontageArtifactRecord | null
+  renderReport: Record<string, unknown>
+  finalReview: Record<string, unknown>
+  composeRevision: number
+  bundleHash: string
+  approvalStatus: string
+  approvalRequired?: boolean
+  qcPassed: boolean
+  qc: OpenMontageComposeQc
+  output: OpenMontageComposeOutput | null
+  renderRuntime?: string
+  rendererFamily?: string
+  attempt?: number
+  networkUsed?: false
+  paidCalls?: boolean
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export function getOpenMontageCompose(projectId: string, artifactId?: string): Promise<OpenMontageComposeResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (artifactId) params.set('artifactId', artifactId)
+  return apiFetch<OpenMontageComposeResponse>(`.openmontage.project.compose?${params.toString()}`)
+}
+
+export function generateOpenMontageCompose(projectId: string, clientRequestId: string): Promise<OpenMontageComposeResponse> {
+  return apiFetch<OpenMontageComposeResponse>(`.openmontage.project.compose?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export interface OpenMontageComposeJobError {
+  error: string
+  code: string
+  details?: Record<string, unknown>
+}
+
+export interface OpenMontageComposeJobView {
+  projectId: string
+  clientRequestId: string
+  state: 'running' | 'succeeded' | 'failed'
+  startedAt: string
+  finishedAt: string | null
+  status?: number
+  response?: OpenMontageComposeResponse
+  error?: OpenMontageComposeJobError
+}
+
+export interface OpenMontageComposeStartResponse {
+  accepted: boolean
+  job: OpenMontageComposeJobView
+}
+
+export function startOpenMontageCompose(projectId: string, clientRequestId: string): Promise<OpenMontageComposeStartResponse> {
+  return apiFetch<OpenMontageComposeStartResponse>(`.openmontage.project.compose?id=${encodeURIComponent(projectId)}&background=1`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export function getOpenMontageComposeJob(projectId: string): Promise<{ job: OpenMontageComposeJobView }> {
+  return apiFetch<{ job: OpenMontageComposeJobView }>(`.openmontage.project.compose.job?id=${encodeURIComponent(projectId)}`)
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+export async function waitForOpenMontageCompose(
+  projectId: string,
+  options: { pollIntervalMs?: number } = {},
+): Promise<OpenMontageComposeResponse> {
+  const pollIntervalMs = Math.max(100, options.pollIntervalMs ?? 2000)
+  let transientFailures = 0
+  for (;;) {
+    let job: OpenMontageComposeJobView
+    try {
+      job = (await getOpenMontageComposeJob(projectId)).job
+      transientFailures = 0
+    } catch (cause) {
+      if (cause instanceof HostError && cause.status === 404) {
+        throw new HostError('成片渲染任务状态已丢失（Host 可能已重启），请刷新项目后重试。', 409, 'COMPOSE_JOB_LOST')
+      }
+      transientFailures += 1
+      if (transientFailures >= 3) throw cause
+      await delay(pollIntervalMs)
+      continue
+    }
+    if (job.state === 'succeeded' && job.response) return job.response
+    if (job.state === 'failed') {
+      const failure = job.error
+      throw new HostError(
+        failure?.error ?? '成片渲染失败，请刷新项目后重试',
+        job.status ?? 500,
+        failure?.code,
+        failure?.details,
+      )
+    }
+    await delay(pollIntervalMs)
+  }
+}
+
+export interface OpenMontageDeliveryInspection {
+  projectId: string
+  title: string
+  pipeline: string
+  status: OpenMontageDeliveryStatus
+  ready: boolean
+  previewable: boolean
+  exportable: boolean
+  approvalStatus: OpenMontageDeliveryApprovalStatus
+  issues: OpenMontageDeliveryIssue[]
+  compose: OpenMontageDeliveryComposeSummary | null
+  video: OpenMontageDeliveryVideoInfo | null
+  audio: OpenMontageDeliveryAudioInfo | null
+  subtitles: OpenMontageDeliverySubtitleInfo | null
+  cover: OpenMontageDeliveryCoverInfo | null
+  exports: OpenMontageDeliveryExportView[]
+  libraryImports: OpenMontageDeliveryLibraryImportView[]
+  networkUsed: false
+  paidCalls: false
+}
+
+export interface OpenMontageDeliveryResponse extends OpenMontageDeliveryInspection {
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export interface OpenMontageDeliveryExportResult {
+  projectId: string
+  compose: OpenMontageDeliveryComposeSummary
+  exports: OpenMontageDeliveryExportView[]
+  networkUsed: false
+  paidCalls: false
+}
+
+export interface OpenMontageDeliveryExportResponse extends OpenMontageDeliveryExportResult {
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export interface OpenMontageDeliveryImportEntry {
+  deliverable: OpenMontageDeliverableKind
+  assetId: string
+  kind: string
+  name: string
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  duplicate: boolean
+  reused: boolean
+  sourceType: 'openmontage'
+  sourceProjectId: string
+  sourceRevision: number
+  sourceArtifactId: string
+  sourceDeliverable: OpenMontageDeliverableKind
+}
+
+export interface OpenMontageDeliveryImportResult {
+  projectId: string
+  compose: OpenMontageDeliveryComposeSummary
+  imports: OpenMontageDeliveryImportEntry[]
+  libraryImports: OpenMontageDeliveryLibraryImportView[]
+  networkUsed: false
+  paidCalls: false
+}
+
+export interface OpenMontageDeliveryImportResponse extends OpenMontageDeliveryImportResult {
+  duplicate?: boolean
+  snapshot?: OpenMontageSnapshot
+}
+
+export interface OpenMontageDeliveryMutationInput {
+  clientRequestId: string
+  deliverables?: OpenMontageDeliverableKind[]
+}
+
+export function getOpenMontageDelivery(projectId: string, artifactId?: string): Promise<OpenMontageDeliveryResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  if (artifactId) params.set('artifactId', artifactId)
+  return apiFetch<OpenMontageDeliveryResponse>(`.openmontage.project.delivery?${params.toString()}`)
+}
+
+export function exportOpenMontageDelivery(
+  projectId: string,
+  input: OpenMontageDeliveryMutationInput,
+): Promise<OpenMontageDeliveryExportResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  const body: Record<string, unknown> = { clientRequestId: input.clientRequestId }
+  if (input.deliverables && input.deliverables.length > 0) body.deliverables = input.deliverables
+  return apiFetch<OpenMontageDeliveryExportResponse>(`.openmontage.project.delivery.export?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function importOpenMontageDeliveryAssets(
+  projectId: string,
+  input: OpenMontageDeliveryMutationInput,
+): Promise<OpenMontageDeliveryImportResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  const body: Record<string, unknown> = { clientRequestId: input.clientRequestId }
+  if (input.deliverables && input.deliverables.length > 0) body.deliverables = input.deliverables
+  return apiFetch<OpenMontageDeliveryImportResponse>(`.openmontage.project.delivery.import-assets?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function openMontageDeliveryMediaUrl(
+  projectId: string,
+  kind: OpenMontageDeliveryKind,
+  options?: { artifactId?: string; download?: boolean },
+): string {
+  const params = new URLSearchParams({ id: projectId, kind })
+  if (options?.artifactId) params.set('artifactId', options.artifactId)
+  if (options?.download) params.set('download', '1')
+  return `${BASE}.openmontage.project.delivery.media?${params.toString()}`
+}
+
+export function openMontageDeliveryDownloadUrl(projectId: string, exportId: string): string {
+  const params = new URLSearchParams({ id: projectId, exportId })
+  return `${BASE}.openmontage.project.delivery.download?${params.toString()}`
+}

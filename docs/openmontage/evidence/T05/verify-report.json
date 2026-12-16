@@ -1,0 +1,482 @@
+{
+  "task": "T05",
+  "date": "2026-12-15",
+  "checks": [
+    {
+      "name": "built-in tool registry discovers upstream tools",
+      "ok": true,
+      "detail": {
+        "discoveredCount": 166,
+        "seconds": 0.61,
+        "hasVideoCompose": true,
+        "hasHyperframesCompose": true,
+        "hasTtsSelector": true
+      }
+    },
+    {
+      "name": "external module is not auto-discovered by default tools discovery",
+      "ok": true,
+      "detail": {
+        "customInBuiltinRegistry": false
+      }
+    },
+    {
+      "name": "register_module registers minimal custom tools",
+      "ok": true,
+      "detail": {
+        "registered": [
+          "t05_quote_only",
+          "t05_synthetic_tts"
+        ]
+      }
+    },
+    {
+      "name": "registered custom tool is retrievable and listed",
+      "ok": true,
+      "detail": {
+        "listed": true,
+        "inSupportEnvelope": true,
+        "inProviderMenu": true
+      }
+    },
+    {
+      "name": "register accepts a tool instance directly",
+      "ok": true
+    },
+    {
+      "name": "discover(package_name=...) loads an external package tree",
+      "ok": true,
+      "detail": {
+        "discovered": [
+          "t05_quote_only",
+          "t05_synthetic_tts"
+        ]
+      }
+    },
+    {
+      "name": "custom tool exposes full contract metadata",
+      "ok": true,
+      "detail": {
+        "name": "t05_synthetic_tts",
+        "capability": "tts",
+        "provider": "t05_synthetic",
+        "modulePath": "openmontage_t05_ext.synthetic",
+        "required": [
+          "text",
+          "output_path"
+        ],
+        "properties": [
+          "output_path",
+          "text"
+        ],
+        "tier": "voice",
+        "stability": "beta",
+        "determinism": "deterministic",
+        "runtime": "local"
+      }
+    },
+    {
+      "name": "custom tool declares estimated cost through dry_run",
+      "ok": true,
+      "detail": {
+        "tool": "t05_synthetic_tts",
+        "estimated_cost_usd": 0.00042,
+        "cost_status": "estimated",
+        "quote_reason": null,
+        "estimated_runtime_seconds": 0.05,
+        "status": "available",
+        "would_execute": true
+      }
+    },
+    {
+      "name": "PriceQuoteRequired surfaces as quote_required cost status",
+      "ok": true,
+      "detail": {
+        "tool": "t05_quote_only",
+        "estimated_cost_usd": null,
+        "cost_status": "quote_required",
+        "quote_reason": "T05 synthetic quote-only provider",
+        "estimated_runtime_seconds": 0.0,
+        "status": "available",
+        "would_execute": true
+      }
+    },
+    {
+      "name": "custom tool executes and writes a real WAV artifact",
+      "ok": true,
+      "detail": {
+        "outputExists": true,
+        "bytes": 380,
+        "riffHeader": true,
+        "waveHeader": true,
+        "costUsd": 0.00042,
+        "model": "t05-sine-v1",
+        "artifacts": [
+          "t05-direct.wav"
+        ],
+        "sampleCount": 168
+      }
+    },
+    {
+      "name": "custom tool returns structured failure for missing parameters",
+      "ok": true,
+      "detail": {
+        "success": false,
+        "error": "text and output_path are required"
+      }
+    },
+    {
+      "name": "BaseTool execute instrumentation writes events with cost",
+      "ok": true,
+      "detail": {
+        "eventCount": 2,
+        "tools": [
+          "t05_synthetic_tts"
+        ],
+        "finishCostUsd": 0.00042
+      }
+    },
+    {
+      "name": "selector auto-discovers custom provider by capability",
+      "ok": true,
+      "detail": {
+        "providers": [
+          "t05_quote_only",
+          "t05_synthetic_tts"
+        ],
+        "selectorStatus": "available",
+        "fallbackTools": [
+          "t05_quote_only",
+          "t05_synthetic_tts"
+        ]
+      }
+    },
+    {
+      "name": "selector routes to and executes preferred custom provider",
+      "ok": true,
+      "detail": {
+        "success": true,
+        "selectedTool": "t05_synthetic_tts",
+        "selectedProvider": "t05_synthetic",
+        "costUsd": 0.00042,
+        "outputExists": true,
+        "hasSelectionReason": true
+      }
+    },
+    {
+      "name": "selector and provider events are both recorded with depth",
+      "ok": true,
+      "detail": {
+        "selectorEvents": [
+          "finish",
+          "start"
+        ],
+        "providerDepthSeen": [
+          null,
+          1
+        ]
+      }
+    },
+    {
+      "name": "provider contract and pricing surfaces are inventoried",
+      "ok": true,
+      "detail": {
+        "jsonCatalogs": [
+          "atlas_refresh.json",
+          "bfl_flux3.json",
+          "fal_models.json",
+          "heygen_catalog.json",
+          "ltx_refresh.json",
+          "pika_h3_flex.json",
+          "replicate_refresh.json"
+        ],
+        "pythonContractModules": [],
+        "providerPricingSymbols": [
+          "PriceQuoteRequired"
+        ],
+        "costTrackerMethods": [
+          "estimate",
+          "reserve",
+          "reconcile",
+          "refund",
+          "cost_snapshot"
+        ],
+        "note": "Provider contracts are JSON catalogs read by specific tool modules, not a generic external contract loader. Cost is declared per tool via estimate_cost()/dry_run() and tracked by CostTracker."
+      }
+    },
+    {
+      "name": "registry reports render engine availability",
+      "ok": true,
+      "detail": {
+        "renderEngines": {
+          "ffmpeg": true,
+          "remotion": true,
+          "hyperframes": true
+        },
+        "remotionNote": "Remotion is available for React-based rendering. Use it for image-to-video with spring animations, animated text/stat cards, charts, callouts, comparisons, and ",
+        "hyperframesRuntime": {
+          "runtime_available": true,
+          "node_major": 24,
+          "ffmpeg_available": true,
+          "npx_available": true,
+          "npm_package": "hyperframes",
+          "npm_package_version": "0.10.46",
+          "npm_resolve_error": null,
+          "cli_probe_status": "ok",
+          "cli_probe_error": null,
+          "reasons": []
+        }
+      }
+    },
+    {
+      "name": "FFmpeg actually encodes a video+audio sample",
+      "ok": true,
+      "detail": {
+        "outputBytes": 33526,
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 320,
+            "height": 180,
+            "duration": "1.000000"
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "duration": "1.000000"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Remotion composes and renders a short real video",
+      "ok": true,
+      "detail": {
+        "outputBytes": 12657,
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 480,
+            "height": 270,
+            "duration": "0.166667",
+            "nb_frames": "5",
+            "side_data_list": [
+              {}
+            ]
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "duration": "0.213333",
+            "nb_frames": "10"
+          }
+        ],
+        "browserProvided": true,
+        "errorTail": ""
+      }
+    },
+    {
+      "name": "HyperFrames doctor executes through its OpenMontage tool",
+      "ok": true,
+      "detail": {
+        "runtimeCheck": {
+          "runtime_available": true,
+          "node_major": 24,
+          "ffmpeg_available": true,
+          "npx_available": true,
+          "npm_package": "hyperframes",
+          "npm_package_version": "0.10.46",
+          "npm_resolve_error": null,
+          "cli_probe_status": "ok",
+          "cli_probe_error": null,
+          "reasons": []
+        },
+        "cliDoctorExitCode": 0,
+        "cliDoctorStdoutPrefix": "\nhyperframes doctor\n\n  ✓ Version          0.10.46 (not checked yet)\n  ✓ CLI binary       npx / bunx (temporary cache) · <HOME>\\AppData\\Local\\npm-cache\\_npx\\702923228c2ce1e6\\node_modules\\hyperframes\\bin\\hyperframes.mjs\n  ✓ No",
+        "cliDoctorStderrPrefix": "[hyperframes] .env: ignoring FAL_KEY, FAL_AI_API_KEY, MINIMAX_API_KEY, MINIMAX_REGION, REPLICATE_API_TOKEN, HIGGSFIELD_API_KEY, HIGGSFIELD_API_SECRET, KLING_API_KEY, KLING_API_BASE_URL, GOOGLE_APPLICATION_CREDENTIALS, GOOGLE_CLOUD_PROJECT, ",
+        "error": null
+      }
+    },
+    {
+      "name": "HyperFrames package metadata/license recorded",
+      "ok": true,
+      "detail": {
+        "name": "hyperframes",
+        "version": "0.10.46",
+        "license": "Apache-2.0"
+      }
+    },
+    {
+      "name": "extension mechanism classification recorded",
+      "ok": true,
+      "detail": {
+        "supported": [
+          "ToolRegistry.register(tool_instance)",
+          "ToolRegistry.register_module(module)",
+          "ToolRegistry.discover(package_name=...) for importable package trees",
+          "selectors auto-discover providers from the global registry by capability"
+        ],
+        "notSupportedAutomatically": [
+          "No entry-point/env/config auto-loader for external tool packages",
+          "Default discover() only walks the built-in tools package; external tools require a private fork/overlay inside tools/ or programmatic registration in the engine process"
+        ],
+        "recommendation": "For production provider reuse, prefer a bridge-owned private fork or an engine-hosted Python process that registers adapter tools via register_module()/discover() before invoking selectors; do not edit upstream providers and do not copy AGPL source into the MIT repo."
+      }
+    }
+  ],
+  "registry": {
+    "discoveredCount": 166,
+    "hasRegister": true,
+    "hasRegisterModule": true,
+    "discoverSignature": "(self, package_name: 'str' = 'tools') -> 'list[str]'",
+    "hasEntryPointLoader": false
+  },
+  "providerContracts": {
+    "jsonCatalogs": [
+      "atlas_refresh.json",
+      "bfl_flux3.json",
+      "fal_models.json",
+      "heygen_catalog.json",
+      "ltx_refresh.json",
+      "pika_h3_flex.json",
+      "replicate_refresh.json"
+    ],
+    "pythonContractModules": [],
+    "providerPricingSymbols": [
+      "PriceQuoteRequired"
+    ],
+    "costTrackerMethods": [
+      "estimate",
+      "reserve",
+      "reconcile",
+      "refund",
+      "cost_snapshot"
+    ],
+    "note": "Provider contracts are JSON catalogs read by specific tool modules, not a generic external contract loader. Cost is declared per tool via estimate_cost()/dry_run() and tracked by CostTracker."
+  },
+  "runtimeCapabilities": {
+    "ffmpeg": {
+      "available": true,
+      "version": "ffmpeg version 7.1-full_build-www.gyan.dev Copyright (c) 2000-2024 the FFmpeg developers",
+      "gplFlag": true,
+      "version3Flag": true,
+      "licenseNote": "Local build enables GPL/version3 (GPLv3-style obligations); redistribution requires GPL compliance review.",
+      "sampleEncode": {
+        "success": true,
+        "bytes": 33526,
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 320,
+            "height": 180,
+            "duration": "1.000000"
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "duration": "1.000000"
+          }
+        ]
+      }
+    },
+    "remotion": {
+      "available": true,
+      "packageVersion": "4.0.484",
+      "packageLicense": "SEE LICENSE IN LICENSE.md",
+      "licenseNote": "Remotion uses a special license (README: company license may be required); not an OSI license. Must be reviewed before commercial distribution.",
+      "composerPresent": true,
+      "nodeModulesPresent": true,
+      "browserNativeDownloadPresent": false,
+      "externalBrowserUsed": true,
+      "sampleRender": {
+        "success": true,
+        "bytes": 12657,
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 480,
+            "height": 270,
+            "duration": "0.166667",
+            "nb_frames": "5",
+            "side_data_list": [
+              {}
+            ]
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "duration": "0.213333",
+            "nb_frames": "10"
+          }
+        ]
+      },
+      "engineNodeVersion": "v22.23.4"
+    },
+    "hyperframes": {
+      "available": true,
+      "runtimeCheck": {
+        "runtime_available": true,
+        "node_major": 24,
+        "ffmpeg_available": true,
+        "npx_available": true,
+        "npm_package": "hyperframes",
+        "npm_package_version": "0.10.46",
+        "npm_resolve_error": null,
+        "cli_probe_status": "ok",
+        "cli_probe_error": null,
+        "reasons": []
+      },
+      "doctor": {
+        "runtimeCheck": {
+          "runtime_available": true,
+          "node_major": 24,
+          "ffmpeg_available": true,
+          "npx_available": true,
+          "npm_package": "hyperframes",
+          "npm_package_version": "0.10.46",
+          "npm_resolve_error": null,
+          "cli_probe_status": "ok",
+          "cli_probe_error": null,
+          "reasons": []
+        },
+        "cliDoctorExitCode": 0,
+        "cliDoctorStdoutPrefix": "\nhyperframes doctor\n\n  ✓ Version          0.10.46 (not checked yet)\n  ✓ CLI binary       npx / bunx (temporary cache) · <HOME>\\AppData\\Local\\npm-cache\\_npx\\702923228c2ce1e6\\node_modules\\hyperframes\\bin\\hyperframes.mjs\n  ✓ No",
+        "cliDoctorStderrPrefix": "[hyperframes] .env: ignoring FAL_KEY, FAL_AI_API_KEY, MINIMAX_API_KEY, MINIMAX_REGION, REPLICATE_API_TOKEN, HIGGSFIELD_API_KEY, HIGGSFIELD_API_SECRET, KLING_API_KEY, KLING_API_BASE_URL, GOOGLE_APPLICATION_CREDENTIALS, GOOGLE_CLOUD_PROJECT, ",
+        "error": null
+      },
+      "npmMetadata": {
+        "name": "hyperframes",
+        "version": "0.10.46",
+        "license": "Apache-2.0"
+      },
+      "licenseNote": "hyperframes npm package reports Apache-2.0 (from npm view); CLI is fetched via npx and was already cached/doctor-tested."
+    }
+  },
+  "licenses": {
+    "openMontageRepo": "AGPL-3.0 (repo LICENSE header: GNU AFFERO GENERAL PUBLIC LICENSE Version 3)",
+    "openMontageSourceHandling": "Must not copy AGPL engine source into the MIT workbench repo; integration goes through an external engine checkout/process boundary.",
+    "ffmpegLocalBuild": "GPL/version3 build flags (see runtimeCapabilities.ffmpeg)",
+    "remotion": "SEE LICENSE IN LICENSE.md",
+    "hyperframes": "Apache-2.0",
+    "node": "MIT (Node.js runtime; engine node binary v22.23.4 and PATH node also available)"
+  },
+  "extensionMechanism": {
+    "supported": [
+      "ToolRegistry.register(tool_instance)",
+      "ToolRegistry.register_module(module)",
+      "ToolRegistry.discover(package_name=...) for importable package trees",
+      "selectors auto-discover providers from the global registry by capability"
+    ],
+    "notSupportedAutomatically": [
+      "No entry-point/env/config auto-loader for external tool packages",
+      "Default discover() only walks the built-in tools package; external tools require a private fork/overlay inside tools/ or programmatic registration in the engine process"
+    ],
+    "recommendation": "For production provider reuse, prefer a bridge-owned private fork or an engine-hosted Python process that registers adapter tools via register_module()/discover() before invoking selectors; do not edit upstream providers and do not copy AGPL source into the MIT repo."
+  },
+  "result": "PASS",
+  "checkCount": 22
+}

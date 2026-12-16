@@ -25,8 +25,8 @@ const STUDIO_TO_TYPE: Partial<Record<StudioId, string>> = {
 /** 发布漏斗状态（后端真实状态为 draft/ready/exported/published）。 */
 const FUNNEL_STEPS = ['draft', 'ready', 'exported', 'published'] as const
 const FUNNEL_LABELS = ['草稿', '待发布', '已导出', '已发布']
-const KIND_LABELS = ['文字', '图片', '视频']
-const KIND_KEYS = ['text', 'image', 'video'] as const
+const KIND_LABELS = ['文字', '图片', '视频', '语音', '漫画', '公众号', '工坊']
+const KIND_KEYS = ['text', 'image', 'video', 'audio', 'comic', 'gzh', 'openmontage-stage'] as const
 
 export function AnalyticsPage({ creations, storageSource, studioLabels }: {
   creations: CreationRecord[]

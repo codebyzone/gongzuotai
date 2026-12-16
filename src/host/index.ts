@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { PaipiangeDatabase } from './storage/database'
 import { seedCoupleComicAssets, seedTemplateCovers, downloadMissingBuiltinAssets } from './storage/builtinContent'
@@ -17,6 +17,7 @@ import { AnalyticsRepository } from './storage/AnalyticsRepository'
 import { ExportService } from './storage/exportService'
 import { ImageGenService } from './imagegen/ImageGenService'
 import { registerApiRoutes } from './api/routes'
+import { createOpenMontageEventsHandler } from './api/routes/openmontage'
 import { sendWebResponse, toWebRequest } from './api/webServerAdapter'
 import { generateText, generateTextDirect } from './textgen/textGenService'
 import type { TextGenRequest } from './textgen/textGenService'
@@ -39,8 +40,66 @@ import { SavedInspirationRepository } from './storage/SavedInspirationRepository
 import { RedFoxApiClient } from './redfox/RedFoxApiClient'
 import { HotSpotService } from './hotspot/HotSpotService'
 import { MuseTaskService } from './muse/MuseTaskService'
+import { EngineManager } from './openmontage/EngineManager'
+import { OpenMontageInstaller } from './openmontage/OpenMontageInstaller'
+import { AgentRunnerError, type AgentRunner } from './openmontage/AgentRunner'
+import { HarnessHeadlessAgentRunner } from './openmontage/HarnessHeadlessAgentRunner'
+import { OpenMontageLlmAdapter } from './openmontage/OpenMontageLlmAdapter'
+import { OpenMontageStageQueue } from './openmontage/OpenMontageStageQueue'
+import { PipelineService, UpstreamCapabilityProbe, type CapabilityProbe } from './openmontage/PipelineService'
+import { ProjectWorkspaceService } from './openmontage/ProjectWorkspace'
+import { ResearchBriefService } from './openmontage/ResearchBrief'
+import { ProposalService } from './openmontage/Proposal'
+import { ScriptService } from './openmontage/Script'
+import { ScenePlanService } from './openmontage/ScenePlan'
+import { AssetService } from './openmontage/Asset'
+import { EditService } from './openmontage/Edit'
+import { ComposeService } from './openmontage/Compose'
+import { DeliveryService } from './openmontage/Delivery'
+import { BridgeComposeToolRunner, resolveComposeBridgePaths, type ComposeToolRunner } from './openmontage/ComposeTools'
+import { BridgeAssetToolRunner, CompositeAssetToolRunner, type AssetToolRunner } from './openmontage/AssetTools'
+import { LocalSapiCapabilityProbe } from './openmontage/LocalSapiCapabilityProbe'
+import {
+  HostTtsAssetToolRunner,
+  HostTtsCapabilityProbe,
+  HostTtsNarrationMeasurer,
+} from './openmontage/HostTtsProvider'
+import { MuseImageCapabilityProbe } from './openmontage/MuseImageCapabilityProbe'
+import { MuseImageAssetToolRunner } from './openmontage/MuseImageAssetToolRunner'
+import { MuseVideoCapabilityProbe } from './openmontage/MuseVideoCapabilityProbe'
+import { MuseVideoAssetToolRunner } from './openmontage/MuseVideoAssetToolRunner'
+import { ComfyUiCapabilityProbe } from './openmontage/ComfyUiCapabilityProbe'
+import { ComfyUiAssetToolRunner, ComfyUiResourceScheduler } from './openmontage/ComfyUiAssetToolRunner'
+import type { ScriptTtsMeasurer } from './openmontage/ScriptTts'
+import { StageContextBuilder, type StageContextProvider } from './openmontage/StageContext'
+import { VideoProjectRepository } from './storage/videoProjectRepository'
 
 export const name = 'paipiange'
+
+function resolveLocalBridgeDir(directories: ReturnType<EngineManager['getDirectories']>): string {
+  const configured = resolveComposeBridgePaths({ env: process.env })
+  const usable = (dir: string): boolean => (
+    isAbsolute(dir) && existsSync(join(dir, 'bridge', 'openmontage_bridge.py'))
+  )
+  if (usable(configured)) return configured
+  try {
+    const pointerFile = join(directories.root, 'bridge-dir.txt')
+    if (existsSync(pointerFile)) {
+      const value = readFileSync(pointerFile, 'utf8').trim()
+      if (value && usable(value)) return value
+    }
+  } catch { /* fall through to sibling discovery */ }
+  let current = process.cwd()
+  for (let depth = 0; depth < 4; depth += 1) {
+    const parent = resolve(current, '..')
+    for (const candidate of [join(parent, 'paipiange-openmontage-bridge'), join(current, 'paipiange-openmontage-bridge')]) {
+      if (usable(candidate)) return candidate
+    }
+    if (parent === current) break
+    current = parent
+  }
+  return configured
+}
 
 /**
  * Declare the Harness services this plugin needs:
@@ -57,6 +116,55 @@ export interface Config {
   restartScript?: string
   /** Maximum number of durable generation jobs running at the same time. */
   queueConcurrency?: number
+  /** OpenMontage feature flag; defaults to enabled with read-only environment diagnostics. */
+  openmontageEnabled?: boolean
+  /** Optional capability probe override for embedding/testing; defaults to the real upstream registry probe. */
+  openmontageCapabilityProbe?: CapabilityProbe
+  /** Optional workspace service override for embedding/testing. */
+  openmontageWorkspace?: ProjectWorkspaceService
+  /** Optional stage context provider override for embedding/testing. */
+  openmontageStageContext?: StageContextProvider
+  /** Optional research brief service override for embedding/testing. */
+  openmontageResearch?: ResearchBriefService
+  /** Optional proposal service override for embedding/testing. */
+  openmontageProposal?: ProposalService
+  /** Optional script service override for embedding/testing. */
+  openmontageScript?: ScriptService
+  /** Optional scene plan service override for embedding/testing. */
+  openmontageScenePlan?: ScenePlanService
+  /** Optional asset service override for embedding/testing. */
+  openmontageAssets?: AssetService
+  /** Optional edit service override for embedding/testing. */
+  openmontageEdit?: EditService
+  /** Optional compose service override for embedding/testing. */
+  openmontageCompose?: ComposeService
+  /** Optional delivery service override for embedding/testing. */
+  openmontageDelivery?: DeliveryService
+  /** Optional compose tool runner override for embedding/testing. */
+  openmontageComposeToolRunner?: ComposeToolRunner
+  /** Optional asset tool runner override for embedding/testing. */
+  openmontageAssetToolRunner?: AssetToolRunner
+  /** Optional narration runner override for embedding/testing. */
+  openmontageNarrationRunner?: AssetToolRunner
+  /** Optional TTS duration measurer override for embedding/testing. */
+  openmontageTtsMeasurer?: ScriptTtsMeasurer
+  /** Optional OpenMontage stage Agent runner override for embedding/testing. */
+  openmontageAgentRunner?: AgentRunner
+  /** Optional Harness headless CLI executable override for OpenMontage stage runs. */
+  openmontageAgentExecutable?: string
+  /** Optional Harness headless CLI entry (`lib/bin.js`) override for OpenMontage stage runs. */
+  openmontageAgentEntry?: string
+  /** Optional dedicated isolated DSH home for the headless Agent runner. */
+  openmontageAgentDshHome?: string
+  /** Optional OpenMontage LLM adapter override for embedding/testing. */
+  openmontageLlm?: OpenMontageLlmAdapter
+}
+
+function resolveDefaultHarnessAgentEntry(): string | undefined {
+  const resourcesPath = (process as unknown as { resourcesPath?: string }).resourcesPath
+  return resourcesPath
+    ? resolve(resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+    : undefined
 }
 
 /** The official Harness web-server route shape (`kind: 'exact'`). */
@@ -189,7 +297,249 @@ export async function apply(ctx: Context, config: Config = {}) {
   })
   hotspotRef = hotspot
   const museTasks = new MuseTaskService(storage.db, settings, assets)
+  const openmontageEngine = config.openmontageEnabled === false
+    ? undefined
+    : new EngineManager({
+        storageRoot: storage.paths.root,
+        ...(config.openmontageAgentExecutable ? { agentExecutable: config.openmontageAgentExecutable } : {}),
+        ...(config.openmontageAgentEntry ? { agentEntry: config.openmontageAgentEntry } : {}),
+      })
+  const openmontageInstaller = config.openmontageEnabled === false
+    ? undefined
+    : new OpenMontageInstaller({ storageRoot: storage.paths.root })
+  const openmontageRepo = config.openmontageEnabled === false
+    ? undefined
+    : new VideoProjectRepository(storage.db)
+  const openmontageWorkspace = config.openmontageEnabled === false || !openmontageEngine
+    ? undefined
+    : config.openmontageWorkspace ?? new ProjectWorkspaceService({ engine: openmontageEngine })
+  const openmontageLlm = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageLlm ?? new OpenMontageLlmAdapter({
+        llm: host.llm ?? null,
+        settings,
+        decisionLogPath: join(storage.paths.root, 'openmontage', 'llm-decisions.jsonl'),
+        usageLogPath: join(storage.paths.root, 'openmontage', 'llm-usage.jsonl'),
+      })
+  let openmontageStageQueue: OpenMontageStageQueue | undefined
+  const openmontagePipeline = config.openmontageEnabled === false || !openmontageEngine
+    ? undefined
+    : new PipelineService({
+        engine: openmontageEngine,
+        capabilityProbe: config.openmontageCapabilityProbe
+          ?? new MuseVideoCapabilityProbe(
+            new MuseImageCapabilityProbe(
+              new HostTtsCapabilityProbe(
+                new LocalSapiCapabilityProbe(
+                  new ComfyUiCapabilityProbe(new UpstreamCapabilityProbe(openmontageEngine), settings, comicRepo),
+                ),
+                settings,
+              ),
+              settings,
+            ),
+            settings,
+          ),
+        ...(!config.openmontageCapabilityProbe && openmontageRepo
+          ? {
+              agentProbe: async () => {
+                if (!openmontageStageQueue) {
+                  return { available: false, reason: '阶段队列尚未初始化' }
+                }
+                const probe = await openmontageStageQueue.probeRunner()
+                return { available: probe.available, reason: probe.reason ?? null }
+              },
+            }
+          : {}),
+      })
+  const openmontageStageContext = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageStageContext
+      ?? (openmontageWorkspace && openmontagePipeline
+        ? new StageContextBuilder({ workspace: openmontageWorkspace, pipeline: openmontagePipeline })
+        : undefined)
+  const openmontageResearch = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageResearch
+      ?? (openmontageRepo && openmontagePipeline && openmontageWorkspace
+        ? new ResearchBriefService({ repo: openmontageRepo, pipeline: openmontagePipeline, workspace: openmontageWorkspace })
+        : undefined)
+  const openmontageProposal = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageProposal
+      ?? (openmontageRepo && openmontagePipeline && openmontageWorkspace
+        ? new ProposalService({
+            repo: openmontageRepo,
+            pipeline: openmontagePipeline,
+            workspace: openmontageWorkspace,
+            ...(openmontageResearch ? { research: openmontageResearch } : {}),
+          })
+        : undefined)
+  const openmontageScript = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageScript
+      ?? (openmontageRepo && openmontagePipeline && openmontageWorkspace && openmontageProposal
+        ? new ScriptService({
+            repo: openmontageRepo,
+            pipeline: openmontagePipeline,
+            workspace: openmontageWorkspace,
+            proposal: openmontageProposal,
+            ...(openmontageResearch ? { research: openmontageResearch } : {}),
+            tts: config.openmontageTtsMeasurer ?? new HostTtsNarrationMeasurer(settings),
+          })
+        : undefined)
+  const openmontageScenePlan = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageScenePlan
+      ?? (openmontageRepo && openmontagePipeline && openmontageWorkspace && openmontageProposal && openmontageScript
+        ? new ScenePlanService({
+            repo: openmontageRepo,
+            pipeline: openmontagePipeline,
+            workspace: openmontageWorkspace,
+            proposal: openmontageProposal,
+            script: openmontageScript,
+          })
+        : undefined)
+  const openmontageAssets = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageAssets
+      ?? (openmontageRepo && openmontagePipeline && openmontageWorkspace && openmontageProposal && openmontageScript && openmontageScenePlan
+        ? (() => {
+            let assetToolRunner = config.openmontageAssetToolRunner
+            if (!assetToolRunner && openmontageEngine) {
+              const runners: AssetToolRunner[] = []
+              const directories = openmontageEngine.getDirectories()
+              const bridgeDir = resolveLocalBridgeDir(directories)
+              let projectsDir: string | null = null
+              try { projectsDir = openmontageWorkspace.getProjectsRoot() } catch { projectsDir = directories.projects }
+              const bridgeScript = join(bridgeDir, 'bridge', 'openmontage_bridge.py')
+              if (projectsDir && existsSync(bridgeScript) && existsSync(join(directories.engine, 'repo'))) {
+                runners.push(new BridgeAssetToolRunner({
+                  bridgeDir,
+                  engineRoot: directories.engine,
+                  projectsDir,
+                  engineCommit: directories.engine.split(/[\\/]/).pop() ?? '',
+                }))
+              }
+              runners.push(new MuseImageAssetToolRunner({
+                settings,
+                museTasks,
+                assets,
+              }))
+              runners.push(new MuseVideoAssetToolRunner({
+                settings,
+                museTasks,
+                assets,
+              }))
+              runners.push(new ComfyUiAssetToolRunner({
+                settings,
+                workflows: comicRepo,
+                scheduler: new ComfyUiResourceScheduler(),
+              }))
+              if (runners.length > 0) assetToolRunner = new CompositeAssetToolRunner(runners)
+            }
+            return new AssetService({
+              repo: openmontageRepo,
+              pipeline: openmontagePipeline,
+              workspace: openmontageWorkspace,
+              proposal: openmontageProposal,
+              script: openmontageScript,
+              scenePlan: openmontageScenePlan,
+              ...(assetToolRunner ? { assetToolRunner } : {}),
+              narrationRunner: config.openmontageNarrationRunner ?? new HostTtsAssetToolRunner(settings),
+            })
+          })()
+        : undefined)
+  const openmontageEdit = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageEdit
+      ?? (openmontageRepo && openmontagePipeline && openmontageWorkspace && openmontageProposal && openmontageScript && openmontageScenePlan && openmontageAssets
+        ? new EditService({
+            repo: openmontageRepo,
+            pipeline: openmontagePipeline,
+            workspace: openmontageWorkspace,
+            proposal: openmontageProposal,
+            script: openmontageScript,
+            scenePlan: openmontageScenePlan,
+            assetService: openmontageAssets,
+          })
+        : undefined)
+  const openmontageCompose = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageCompose
+      ?? (openmontageRepo && openmontagePipeline && openmontageWorkspace && openmontageProposal && openmontageScript && openmontageScenePlan && openmontageAssets && openmontageEdit
+        ? (() => {
+            let toolRunner = config.openmontageComposeToolRunner
+            if (!toolRunner && openmontageEngine) {
+              const directories = openmontageEngine.getDirectories()
+              const bridgeDir = resolveLocalBridgeDir(directories)
+              let projectsDir: string | null = null
+              try { projectsDir = openmontageWorkspace.getProjectsRoot() } catch { projectsDir = directories.projects }
+              const bridgeScript = join(bridgeDir, 'bridge', 'openmontage_bridge.py')
+              if (projectsDir && existsSync(bridgeScript) && existsSync(join(directories.engine, 'repo'))) {
+                toolRunner = new BridgeComposeToolRunner({
+                  bridgeDir,
+                  engineRoot: directories.engine,
+                  projectsDir,
+                  engineCommit: openmontageEngine.getDirectories().engine.split(/[\\/]/).pop() ?? '',
+                })
+              }
+            }
+            return new ComposeService({
+              repo: openmontageRepo,
+              pipeline: openmontagePipeline,
+              workspace: openmontageWorkspace,
+              proposal: openmontageProposal,
+              script: openmontageScript,
+              scenePlan: openmontageScenePlan,
+              assetService: openmontageAssets,
+              editService: openmontageEdit,
+              ...(toolRunner ? { toolRunner } : {}),
+            })
+          })()
+        : undefined)
+  const openmontageDelivery = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageDelivery
+      ?? (openmontageRepo && openmontageWorkspace && openmontageCompose && openmontageEdit
+        ? new DeliveryService({
+            repo: openmontageRepo,
+            workspace: openmontageWorkspace,
+            compose: openmontageCompose,
+            edit: openmontageEdit,
+            assets,
+            exportsRoot: storage.paths.exports,
+          })
+        : undefined)
+  openmontageStageQueue = config.openmontageEnabled === false || !openmontageRepo
+    ? undefined
+    : new OpenMontageStageQueue({
+        repo: openmontageRepo,
+        tasks,
+        runner: config.openmontageAgentRunner ?? new HarnessHeadlessAgentRunner({
+          executable: config.openmontageAgentExecutable ?? process.execPath,
+          entry: config.openmontageAgentEntry ?? resolveDefaultHarnessAgentEntry(),
+          ...(openmontageWorkspace
+            ? {
+                workspaceRootFor: (input) => {
+                  try {
+                    return openmontageWorkspace.getProjectDir(input.projectId)
+                  } catch (cause) {
+                    throw new AgentRunnerError(
+                      'AGENT_WORKSPACE_UNAVAILABLE',
+                      cause instanceof Error ? cause.message : String(cause),
+                      false,
+                    )
+                  }
+                },
+              }
+            : { projectsRoot: openmontageEngine?.getDirectories().projects }),
+          ...(openmontageEngine ? { engineRepoDir: openmontageEngine.getDirectories().repo } : {}),
+          ...(config.openmontageAgentDshHome ? { dshHomeDir: config.openmontageAgentDshHome } : {}),
+        }),
+        ...(openmontageStageContext ? { contextProvider: openmontageStageContext } : {}),
+      })
   registerGenerationHandlers(generationQueue, { assets, settings, buildImageGen, llm: host.llm, storybooks, comics, gzh, muse: museTasks })
+  const detachOpenMontageStageQueue = openmontageStageQueue?.attach(generationQueue)
   generationQueue.onTaskChange(() => {
     storybooks.reconcile()
     comics.reconcile()
@@ -932,7 +1282,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageLlm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({
@@ -961,6 +1311,30 @@ export async function apply(ctx: Context, config: Config = {}) {
         )
       },
     )
+
+    if (openmontageRepo) {
+      const openMontageEventsHandler = createOpenMontageEventsHandler({ repo: openmontageRepo })
+      disposers.push(
+        webServer.register({
+          kind: 'exact',
+          path: '/api/paipiange.openmontage.project.events',
+          async handler(req, res) {
+            if (trust) {
+              const rejection = trust(req)
+              if (rejection !== undefined) {
+                await sendWebResponse(res, Response.json({ error: '未授权' }, { status: 401 }))
+                return
+              }
+            }
+            if (req.method !== 'GET') {
+              await sendWebResponse(res, Response.json({ error: '方法不允许' }, { status: 405 }))
+              return
+            }
+            openMontageEventsHandler(req, res)
+          },
+        }),
+      )
+    }
   } catch (error) {
     for (const dispose of disposers.reverse()) {
       try {
@@ -985,6 +1359,7 @@ export async function apply(ctx: Context, config: Config = {}) {
   ctx.effect(() => () => {
     gzh.stopLocalScheduler()
     generationQueue.stop()
+    detachOpenMontageStageQueue?.()
     for (const dispose of disposers.reverse()) {
       try {
         dispose()

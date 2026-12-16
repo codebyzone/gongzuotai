@@ -1,0 +1,3322 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { OPENMONTAGE_ENGINE_COMMIT, type OpenMontageEngineDiagnostics } from '../../shared/openmontage/types'
+import { isPrivateAsset, type AssetRepository } from '../storage/assetRepository'
+import type { TaskRecord, TaskRepository } from '../storage/taskRepository'
+import {
+  VideoProjectRepositoryError,
+  type VideoArtifactRecord,
+  type VideoProjectRecord,
+  type VideoProjectRepository,
+  type VideoProjectStatus,
+  type VideoStageRecord,
+} from '../storage/videoProjectRepository'
+import { redactBridgeText } from './BridgeClient'
+import {
+  CostProtectionError,
+  assertBudgetAllowsAdditional,
+  assertNoUnreconciledCosts,
+  buildCostSummary,
+  parseStrictBudget,
+} from './CostProtection'
+import type { EngineManager } from './EngineManager'
+import type { OpenMontageInstaller } from './OpenMontageInstaller'
+import { OpenMontageStageError, OpenMontageStageQueue } from './OpenMontageStageQueue'
+import { PipelineServiceError, type PipelinePreflight, type PipelineService } from './PipelineService'
+import { ProjectWorkspaceError, type ProjectWorkspaceProjectInput, type ProjectWorkspaceService } from './ProjectWorkspace'
+import { normalizeResearchSources, ResearchError, type ResearchBriefService } from './ResearchBrief'
+import { ProposalError, type ProposalService } from './Proposal'
+import { ScriptError, type ScriptService } from './Script'
+import { ScenePlanError, type ScenePlanService } from './ScenePlan'
+import { AssetError, type AssetService } from './Asset'
+import { EditError, type EditService } from './Edit'
+import { ComposeError, type ComposeService } from './Compose'
+import { DeliveryError, type DeliveryService } from './Delivery'
+
+const SECRET_KEY_PATTERN = /(api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd|authorization|cookie|private[_-]?key|credential)/i
+const MAX_STRING_LENGTH = 4000
+const MAX_CLIENT_REQUEST_ID_LENGTH = 200
+const PROJECT_STATUSES: readonly VideoProjectStatus[] = [
+  'draft',
+  'queued',
+  'running',
+  'awaiting_approval',
+  'paused',
+  'needs_reconciliation',
+  'failed',
+  'cancelling',
+  'cancelled',
+  'succeeded',
+]
+const EDITABLE_PROJECT_STATUSES: readonly VideoProjectStatus[] = [
+  'draft',
+  'awaiting_approval',
+  'paused',
+  'failed',
+  'needs_reconciliation',
+  'cancelled',
+]
+const LOCKED_PROJECT_STATUSES: readonly VideoProjectStatus[] = ['queued', 'running', 'cancelling']
+const CREATE_KEYS = new Set([
+  'clientRequestId',
+  'title',
+  'topic',
+  'pipeline',
+  'language',
+  'durationSec',
+  'aspectRatio',
+  'fps',
+  'budget',
+  'sourceAssetIds',
+  'providerPreferences',
+  'researchSources',
+])
+const UPDATE_KEYS = new Set([
+  'clientRequestId',
+  'expectedRevision',
+  'title',
+  'topic',
+  'language',
+  'durationSec',
+  'aspectRatio',
+  'fps',
+  'budget',
+  'sourceAssetIds',
+  'providerPreferences',
+  'researchSources',
+  'settings',
+])
+const SETTINGS_KEYS = new Set([
+  'topic',
+  'language',
+  'durationSec',
+  'aspectRatio',
+  'fps',
+  'budget',
+  'sourceAssetIds',
+  'providerPreferences',
+  'researchSources',
+])
+const BUDGET_KEYS = new Set(['currency', 'capMinor', 'requirePaidApproval'])
+
+export class OpenMontageApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: number = httpStatusForOpenMontageCode(code),
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message)
+    this.name = 'OpenMontageApiError'
+  }
+}
+
+export interface OpenMontageApiServiceOptions {
+  repo: VideoProjectRepository
+  tasks: TaskRepository
+  stageQueue: OpenMontageStageQueue
+  assets?: AssetRepository
+  engine?: EngineManager
+  installer?: OpenMontageInstaller
+  pipeline?: PipelineService
+  workspace?: ProjectWorkspaceService
+  research?: ResearchBriefService
+  proposal?: ProposalService
+  script?: ScriptService
+  scenePlan?: ScenePlanService
+  assetService?: AssetService
+  editService?: EditService
+  composeService?: ComposeService
+  delivery?: DeliveryService
+}
+
+export interface OpenMontageApiResult {
+  status: number
+  response: Record<string, unknown>
+}
+
+interface OperationExecution extends OpenMontageApiResult {
+  projectId?: string | null
+}
+
+type JsonObject = Record<string, unknown>
+
+export function httpStatusForOpenMontageCode(code: string): number {
+  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
+    if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
+    return 422
+  }
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE') return 404
+  if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE') return 403
+  if (
+    code === 'REVISION_CONFLICT'
+    || code === 'IDEMPOTENCY_CONFLICT'
+    || code === 'OPERATION_CONFLICT'
+    || code === 'CLIENT_REQUEST_CONFLICT'
+    || code === 'ACTIVE_STAGE_CONFLICT'
+    || code === 'ACTIVE_RUN_CONFLICT'
+    || code === 'STAGE_TRANSITION_CONFLICT'
+    || code === 'INVALID_STATE'
+    || code === 'INVALID_PROJECT_STATUS'
+    || code === 'INVALID_STAGE_STATUS'
+    || code === 'PROJECT_ARCHIVED'
+    || code === 'PROJECT_LOCKED'
+    || code === 'APPROVAL_REQUIRED'
+    || code === 'BUDGET_EXCEEDED'
+    || code === 'COST_RECONCILIATION_REQUIRED'
+    || code === 'COST_APPROVAL_REQUIRED'
+    || code === 'COST_LEDGER_INVALID'
+    || code === 'ASSET_COST_RECONCILIATION_REQUIRED'
+    || code === 'ARTIFACT_INVALID'
+    || code === 'ARTIFACT_DUPLICATE'
+    || code === 'REMOTE_STATUS_UNKNOWN'
+    || code === 'NO_LEGAL_STAGE'
+    || code === 'DELIVERY_NOT_READY'
+    || code === 'DELIVERY_QC_FAILED'
+    || code === 'DELIVERY_APPROVAL_REQUIRED'
+    || code === 'DELIVERY_REJECTED'
+    || code === 'DELIVERY_STALE'
+    || code === 'DELIVERY_STAGE_NOT_SUCCEEDED'
+    || code === 'DELIVERY_ARTIFACT_INVALID'
+    || code === 'DELIVERY_LIBRARY_INTEGRITY'
+  ) return 409
+  if (
+    code === 'RESEARCH_SOURCES_INVALID'
+    || code === 'RESEARCH_SCHEMA_INVALID'
+    || code === 'RESEARCH_SOURCE_UNAUTHORIZED'
+    || code === 'RESEARCH_CITATION_MISSING'
+    || code === 'RESEARCH_QUALITY_INSUFFICIENT'
+    || code === 'PROPOSAL_SCHEMA_INVALID'
+    || code === 'PROPOSAL_QUALITY_INSUFFICIENT'
+    || code === 'PROPOSAL_CITATION_MISSING'
+    || code === 'PROPOSAL_RUNTIME_SELECTION_INVALID'
+    || code === 'PROPOSAL_APPROVAL_INVALID'
+    || code === 'APPROVAL_RUNTIME_REQUIRED'
+    || code === 'SCRIPT_SCHEMA_INVALID'
+    || code === 'SCRIPT_QUALITY_INSUFFICIENT'
+    || code === 'SCRIPT_CITATION_MISSING'
+    || code === 'SCRIPT_APPROVAL_INVALID'
+    || code === 'SCENE_PLAN_SCHEMA_INVALID'
+    || code === 'SCENE_PLAN_QUALITY_INSUFFICIENT'
+    || code === 'SCENE_PLAN_TIMELINE_INVALID'
+    || code === 'SCENE_PLAN_VARIETY_INSUFFICIENT'
+    || code === 'SCENE_PLAN_UNKNOWN_REFERENCE'
+    || code === 'SCENE_PLAN_PROVIDER_UNAVAILABLE'
+    || code === 'SCENE_PLAN_APPROVAL_INVALID'
+    || code === 'ASSET_SCHEMA_INVALID'
+    || code === 'ASSET_QUALITY_INSUFFICIENT'
+    || code === 'ASSET_UNKNOWN_REFERENCE'
+    || code === 'ASSET_PROVIDER_UNAVAILABLE'
+    || code === 'ASSET_APPROVAL_INVALID'
+    || code === 'ASSET_TOOL_COST_REQUIRED'
+    || code === 'EDIT_SCHEMA_INVALID'
+    || code === 'EDIT_QUALITY_INSUFFICIENT'
+    || code === 'EDIT_UNKNOWN_REFERENCE'
+    || code === 'EDIT_SUBTITLE_OUT_OF_BOUNDS'
+    || code === 'EDIT_SUBTITLE_INVALID'
+    || code === 'EDIT_RUNTIME_MISMATCH'
+    || code === 'EDIT_RESOLUTION_MISMATCH'
+    || code === 'EDIT_MEDIA_DURATION_MISMATCH'
+    || code === 'EDIT_AUDIO_MISSING'
+    || code === 'EDIT_MEDIA_MISSING'
+    || code === 'EDIT_APPROVAL_INVALID'
+    || code === 'COMPOSE_SCHEMA_INVALID'
+    || code === 'COMPOSE_QC_FAILED'
+    || code === 'COMPOSE_REPAIR_LIMIT'
+    || code === 'COMPOSE_APPROVAL_INVALID'
+  ) return 422
+  if (
+    code === 'RESEARCH_BLOCKED'
+    || code === 'RESEARCH_ARTIFACT_INVALID'
+    || code === 'PROPOSAL_BLOCKED'
+    || code === 'PROPOSAL_ARTIFACT_INVALID'
+    || code === 'PROPOSAL_STALE'
+    || code === 'SCRIPT_BLOCKED'
+    || code === 'SCRIPT_APPROVAL_REQUIRED'
+    || code === 'SCRIPT_ARTIFACT_INVALID'
+    || code === 'SCRIPT_STALE'
+    || code === 'SCENE_PLAN_BLOCKED'
+    || code === 'SCENE_PLAN_APPROVAL_REQUIRED'
+    || code === 'SCENE_PLAN_ARTIFACT_INVALID'
+    || code === 'SCENE_PLAN_STALE'
+    || code === 'ASSET_BLOCKED'
+    || code === 'ASSET_APPROVAL_REQUIRED'
+    || code === 'ASSET_ARTIFACT_INVALID'
+    || code === 'ASSET_STALE'
+    || code === 'EDIT_BLOCKED'
+    || code === 'EDIT_APPROVAL_REQUIRED'
+    || code === 'EDIT_ARTIFACT_INVALID'
+    || code === 'EDIT_STALE'
+    || code === 'EDIT_MEDIA_INVALID'
+    || code === 'COMPOSE_BLOCKED'
+    || code === 'COMPOSE_APPROVAL_REQUIRED'
+    || code === 'COMPOSE_ARTIFACT_INVALID'
+    || code === 'COMPOSE_STALE'
+    || code === 'APPROVAL_HASH_MISMATCH'
+  ) return 409
+  if (code === 'ASSET_GENERATION_FAILED' || code === 'ASSET_TOOL_FAILED' || code === 'EDIT_PROBE_FAILED' || code === 'EDIT_MIX_FAILED' || code === 'COMPOSE_RENDER_FAILED') return 502
+  if (code === 'RESEARCH_ARTIFACT_NOT_FOUND' || code === 'PROPOSAL_ARTIFACT_NOT_FOUND' || code === 'SCRIPT_ARTIFACT_NOT_FOUND' || code === 'SCENE_PLAN_ARTIFACT_NOT_FOUND' || code === 'ASSET_ARTIFACT_NOT_FOUND' || code === 'EDIT_ARTIFACT_NOT_FOUND' || code === 'COMPOSE_ARTIFACT_NOT_FOUND') return 404
+  if (
+    code === 'ENGINE_MISSING'
+    || code === 'AGENT_UNAVAILABLE'
+    || code === 'CAPABILITY_UNAVAILABLE'
+    || code === 'RESEARCH_STAGE_UNAVAILABLE'
+    || code === 'RESEARCH_SCHEMA_UNAVAILABLE'
+    || code === 'RESEARCH_ARTIFACT_WRITE_FAILED'
+    || code === 'RESEARCH_WORKSPACE_UNAVAILABLE'
+    || code === 'RESEARCH_SERVICE_UNAVAILABLE'
+    || code === 'PROPOSAL_STAGE_UNAVAILABLE'
+    || code === 'PROPOSAL_SCHEMA_UNAVAILABLE'
+    || code === 'PROPOSAL_ARTIFACT_WRITE_FAILED'
+    || code === 'PROPOSAL_WORKSPACE_UNAVAILABLE'
+    || code === 'PROPOSAL_SERVICE_UNAVAILABLE'
+    || code === 'SCRIPT_STAGE_UNAVAILABLE'
+    || code === 'SCRIPT_SCHEMA_UNAVAILABLE'
+    || code === 'SCRIPT_ARTIFACT_WRITE_FAILED'
+    || code === 'SCRIPT_WORKSPACE_UNAVAILABLE'
+    || code === 'SCRIPT_SERVICE_UNAVAILABLE'
+    || code === 'SCRIPT_TTS_UNAVAILABLE'
+    || code === 'SCRIPT_TTS_FAILED'
+    || code === 'SCENE_PLAN_STAGE_UNAVAILABLE'
+    || code === 'SCENE_PLAN_SCHEMA_UNAVAILABLE'
+    || code === 'SCENE_PLAN_ARTIFACT_WRITE_FAILED'
+    || code === 'SCENE_PLAN_WORKSPACE_UNAVAILABLE'
+    || code === 'SCENE_PLAN_SERVICE_UNAVAILABLE'
+    || code === 'ASSET_STAGE_UNAVAILABLE'
+    || code === 'ASSET_SCHEMA_UNAVAILABLE'
+    || code === 'ASSET_TOOL_UNAVAILABLE'
+    || code === 'ASSET_ARTIFACT_WRITE_FAILED'
+    || code === 'ASSET_WORKSPACE_UNAVAILABLE'
+    || code === 'ASSET_SERVICE_UNAVAILABLE'
+    || code === 'EDIT_STAGE_UNAVAILABLE'
+    || code === 'EDIT_SCHEMA_UNAVAILABLE'
+    || code === 'EDIT_ARTIFACT_WRITE_FAILED'
+    || code === 'EDIT_WORKSPACE_UNAVAILABLE'
+    || code === 'EDIT_SERVICE_UNAVAILABLE'
+    || code === 'COMPOSE_STAGE_UNAVAILABLE'
+    || code === 'COMPOSE_SCHEMA_UNAVAILABLE'
+    || code === 'COMPOSE_ARTIFACT_WRITE_FAILED'
+    || code === 'COMPOSE_WORKSPACE_UNAVAILABLE'
+    || code === 'COMPOSE_SERVICE_UNAVAILABLE'
+    || code === 'COMPOSE_TOOL_UNAVAILABLE'
+    || code === 'DELIVERY_WORKSPACE_UNAVAILABLE'
+    || code === 'DELIVERY_SERVICE_UNAVAILABLE'
+  ) return 503
+  if (code === 'COST_NOT_FOUND') return 404
+  if (code === 'COST_OPERATION_CONFLICT') return 409
+  return 500
+}
+
+export class OpenMontageApiService {
+  private readonly repo: VideoProjectRepository
+  private readonly tasks: TaskRepository
+  private readonly stageQueue: OpenMontageStageQueue
+  private readonly assets?: AssetRepository
+  private readonly engine?: EngineManager
+  private readonly installer?: OpenMontageInstaller
+  private readonly pipeline?: PipelineService
+  private readonly workspace?: ProjectWorkspaceService
+  private readonly research?: ResearchBriefService
+  private readonly proposal?: ProposalService
+  private readonly script?: ScriptService
+  private readonly scenePlan?: ScenePlanService
+  private readonly assetService?: AssetService
+  private readonly editService?: EditService
+  private readonly composeService?: ComposeService
+  private readonly delivery?: DeliveryService
+  private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
+
+  constructor(options: OpenMontageApiServiceOptions) {
+    this.repo = options.repo
+    this.tasks = options.tasks
+    this.stageQueue = options.stageQueue
+    this.assets = options.assets
+    this.engine = options.engine
+    this.installer = options.installer
+    this.pipeline = options.pipeline
+    this.workspace = options.workspace
+    this.research = options.research
+    this.proposal = options.proposal
+    this.script = options.script
+    this.scenePlan = options.scenePlan
+    this.assetService = options.assetService
+    this.editService = options.editService
+    this.composeService = options.composeService
+    this.delivery = options.delivery
+  }
+
+  async getStatus(): Promise<OpenMontageApiResult> {
+    const engine = this.engine ? await this.engine.diagnose() : null
+    const install = this.installer?.getStatus() ?? null
+    const agentRunner = await this.stageQueue.probeRunner()
+    const response = sanitizeForOutput({
+      engine,
+      install,
+      engineConfigs: this.repo.listEngineConfigs(),
+      agentRunner,
+      paidCalls: false,
+    }) as JsonObject
+    return { status: 200, response }
+  }
+
+  async getCapabilities(): Promise<OpenMontageApiResult> {
+    const engine: OpenMontageEngineDiagnostics | null = this.engine ? await this.engine.diagnose() : null
+    const agentRunner = await this.stageQueue.probeRunner()
+    const issues = engine?.issues ?? ['未启用 OpenMontage 引擎诊断']
+    const engineReady = Boolean(engine?.engineReady)
+    const renderReady = Boolean(engine?.renderReady)
+    let snapshot: Awaited<ReturnType<PipelineService['getCapabilities']>> | null = null
+    if (this.pipeline) {
+      try {
+        snapshot = await this.pipeline.getCapabilities()
+      } catch {
+        snapshot = null
+      }
+    }
+    const snapshotValue = snapshot?.snapshot ?? null
+    const effectiveEngineReady = snapshotValue ? snapshotValue.engineReady : engineReady
+    const effectiveRenderReady = snapshotValue ? snapshotValue.renderReady : renderReady
+    const effectiveAgent = snapshotValue ? snapshotValue.agent : { available: agentRunner.available, reason: agentRunner.available ? null : agentRunner.reason ?? 'Agent 不可用' }
+    const capabilitySource = snapshotValue?.source ?? null
+    const capabilities = [
+      {
+        name: 'engine',
+        available: effectiveEngineReady,
+        reason: effectiveEngineReady ? null : issues.join('；') || '引擎未就绪',
+      },
+      {
+        name: 'render',
+        available: effectiveRenderReady,
+        reason: effectiveRenderReady ? null : '渲染依赖未就绪',
+      },
+      {
+        name: 'agent',
+        available: effectiveAgent.available,
+        reason: effectiveAgent.available ? null : effectiveAgent.reason ?? 'Agent 不可用',
+      },
+      {
+        name: 'paid_generation',
+        available: false,
+        reason: '付费生成供应商尚未接入；当前读取与预检接口不会发起付费调用',
+      },
+    ]
+    const response = sanitizeForOutput({
+      capabilities,
+      engineReady: effectiveEngineReady,
+      renderReady: effectiveRenderReady,
+      agentReady: effectiveAgent.available,
+      issues: snapshotValue?.issues ?? issues,
+      notes: engine?.notes ?? [],
+      ...(snapshotValue
+        ? {
+            capabilitySource,
+            capabilityGeneratedAt: snapshotValue.generatedAt,
+            capabilityCached: snapshot?.cached ?? false,
+            renderers: snapshotValue.renderers,
+            tools: snapshotValue.tools,
+            capabilitySummary: snapshotValue.capabilitySummary,
+            runtimeWarnings: snapshotValue.runtimeWarnings,
+          }
+        : {}),
+      paidCalls: false,
+    }) as JsonObject
+    return { status: 200, response }
+  }
+
+  async listPipelines(options: { refresh?: boolean } = {}): Promise<OpenMontageApiResult> {
+    if (!this.pipeline) {
+      return {
+        status: 200,
+        response: sanitizeForOutput({
+          pipelines: [],
+          available: false,
+          reason: '流水线 manifest 解析尚未接入（T15）；当前不虚构流水线列表',
+          paidCalls: false,
+        }) as JsonObject,
+      }
+    }
+    const result = await this.pipeline.listPipelines({ refresh: options.refresh })
+    return {
+      status: 200,
+      response: sanitizeForOutput(result) as JsonObject,
+    }
+  }
+
+  async getPipeline(name: string, options: { refresh?: boolean } = {}): Promise<OpenMontageApiResult> {
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('PIPELINE_NOT_FOUND', '流水线 manifest 解析尚未接入')
+    }
+    try {
+      const pipeline = await this.pipeline.getPipeline(name, { refresh: options.refresh })
+      return {
+        status: 200,
+        response: sanitizeForOutput({ pipeline, paidCalls: false }) as JsonObject,
+      }
+    } catch (cause) {
+      throw this.mapPipelineError(cause)
+    }
+  }
+
+  private mapPipelineError(cause: unknown): unknown {
+    if (!(cause instanceof PipelineServiceError)) return cause
+    const status = cause.code === 'PIPELINE_NOT_FOUND' ? 404 : 422
+    const apiCode = cause.code === 'PIPELINE_NOT_FOUND' ? 'PIPELINE_NOT_FOUND' : 'PIPELINE_INVALID'
+    return new OpenMontageApiError(apiCode, cause.message, status, { reason: cause.code })
+  }
+
+  private mapWorkspaceError(cause: unknown): unknown {
+    if (!(cause instanceof ProjectWorkspaceError)) return cause
+    const message = redactBridgeText(cause.message)
+    if (cause.code === 'PROJECT_ID_INVALID' || cause.code === 'WORKSPACE_PATH_UNSAFE') {
+      const apiCode = cause.code === 'WORKSPACE_PATH_UNSAFE' ? 'FORBIDDEN' : 'VALIDATION_ERROR'
+      return new OpenMontageApiError(apiCode, message, cause.code === 'WORKSPACE_PATH_UNSAFE' ? 403 : 422, { reason: cause.code })
+    }
+    const apiCode = cause.code === 'WORKSPACE_UNAVAILABLE' ? 'ENGINE_MISSING' : 'CAPABILITY_UNAVAILABLE'
+    return new OpenMontageApiError(apiCode, message, 503, { reason: cause.code })
+  }
+
+  private async requireExecutionPreflight(pipelineName: string, stageKey: string): Promise<PipelinePreflight | null> {
+    if (!this.pipeline) return null
+    let preflight: PipelinePreflight
+    try {
+      preflight = await this.pipeline.getPipeline(pipelineName, { refresh: true })
+    } catch (cause) {
+      const mapped = this.mapPipelineError(cause)
+      if (mapped instanceof OpenMontageApiError) throw mapped
+      throw cause
+    }
+    if (!preflight.valid) {
+      throw new OpenMontageApiError(
+        'CAPABILITY_UNAVAILABLE',
+        `流水线 ${pipelineName} 的 manifest 无效：${preflight.errors.join('；') || '未知错误'}`,
+        503,
+        { pipeline: pipelineName, manifestHash: preflight.manifestHash, errors: preflight.errors, disabledReasons: preflight.disabledReasons },
+      )
+    }
+    if (!preflight.stages.some((stage) => stage.name === stageKey)) {
+      throw new OpenMontageApiError(
+        'STAGE_NOT_FOUND',
+        `流水线 ${pipelineName} 未定义阶段 ${stageKey}`,
+        404,
+        { pipeline: pipelineName, stageKey, stages: preflight.stages.map((stage) => stage.name) },
+      )
+    }
+    if (!preflight.available) {
+      const reasons = [...preflight.disabledReasons]
+      if (reasons.length === 0) reasons.push('能力预检未通过')
+      throw new OpenMontageApiError(
+        'CAPABILITY_UNAVAILABLE',
+        `流水线 ${pipelineName} 当前不可执行：${reasons.join('；')}`,
+        503,
+        {
+          pipeline: preflight.name,
+          stageKey,
+          manifestHash: preflight.manifestHash,
+          disabledReasons: preflight.disabledReasons,
+          capabilityGaps: preflight.capabilityGaps,
+          agent: preflight.agent,
+          renderers: preflight.renderers,
+          engine: preflight.engine,
+          capabilitySource: preflight.capabilitySource,
+          capabilityGeneratedAt: preflight.capabilityGeneratedAt,
+        },
+      )
+    }
+    return preflight
+  }
+
+  listProjects(query: { status?: string | null; includeArchived?: string | null; limit?: string | null; offset?: string | null }): OpenMontageApiResult {
+    const status = query.status?.trim() || undefined
+    if (status && !PROJECT_STATUSES.includes(status as VideoProjectStatus)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', `不支持的项目状态: ${status}`)
+    }
+    const includeArchived = parseBooleanQuery(query.includeArchived, 'includeArchived') ?? false
+    const limit = parseIntegerQuery(query.limit, 'limit', 50, 1, 200)
+    const offset = parseIntegerQuery(query.offset, 'offset', 0, 0, 100_000)
+    const rows = this.repo.listProjects({
+      ...(status ? { status: status as VideoProjectStatus } : {}),
+      includeArchived,
+      limit: limit + 1,
+      offset,
+    })
+    const hasMore = rows.length > limit
+    const projects = rows.slice(0, limit).map((project) => sanitizeForOutput(project))
+    return {
+      status: 200,
+      response: sanitizeForOutput({
+        projects,
+        pagination: { limit, offset, count: projects.length, hasMore, nextOffset: hasMore ? offset + projects.length : null },
+        paidCalls: false,
+      }) as JsonObject,
+    }
+  }
+
+  getProject(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    return {
+      status: 200,
+      response: { ...buildOpenMontageSnapshot(this.repo, project.id), paidCalls: false },
+    }
+  }
+
+  async createProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, CREATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const title = requireNonEmptyString(allowed.title, 'title', 200)
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    const settings = this.buildSettingsPatch(allowed, {})
+    this.validateSourceAssets(settings.sourceAssetIds)
+    const requestPayload = {
+      title,
+      pipeline,
+      settings,
+    }
+    return this.runIdempotentAsync('project.create', key, requestPayload, undefined, async () => {
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            manifestVersion,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let project
+      try {
+        project = this.repo.runInTransaction(() => {
+          const created = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            settings,
+          })
+          this.repo.appendEvent({
+            projectId: created.id,
+            eventType: 'project.created',
+            payload: {
+              title: created.title,
+              pipeline: created.pipeline,
+              manifestHash: created.manifestHash,
+              revision: created.revision,
+              workspaceInitialized,
+            },
+          })
+          return created
+        })
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // Keep original DB error; workspace cleanup is best-effort.
+          }
+        }
+        throw cause
+      }
+      return {
+        status: 201,
+        projectId: project.id,
+        response: {
+          project: sanitizeForOutput(project),
+          snapshot: buildOpenMontageSnapshot(this.repo, project.id),
+        },
+      }
+    })
+  }
+
+  async updateProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, UPDATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const nestedSettings = allowed.settings === undefined
+      ? {}
+      : assertAllowedObject(allowed.settings, SETTINGS_KEYS, 'settings')
+    const merged = { ...nestedSettings }
+    for (const field of SETTINGS_KEYS) {
+      if (allowed[field] !== undefined) merged[field] = allowed[field]
+    }
+    const hasTitle = allowed.title !== undefined
+    if (!hasTitle && Object.keys(merged).length === 0) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', '没有可修改的字段')
+    }
+    const title = hasTitle ? requireNonEmptyString(allowed.title, 'title', 200) : undefined
+    const settingsPatch = this.buildSettingsPatch(merged, {})
+    if (settingsPatch.sourceAssetIds !== undefined) this.validateSourceAssets(settingsPatch.sourceAssetIds)
+    const requestPayload = {
+      projectId,
+      expectedRevision,
+      title,
+      settingsPatch,
+    }
+    return this.runIdempotentAsync('project.update', key, requestPayload, projectId, async () => {
+      const current = this.requireProject(projectId)
+      if (current.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (!EDITABLE_PROJECT_STATUSES.includes(current.status)) {
+        throw new OpenMontageApiError('PROJECT_LOCKED', `项目状态 ${current.status} 不允许修改设置`)
+      }
+      if (current.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${current.revision}`)
+      }
+      const nextSettings = { ...current.settings, ...settingsPatch }
+      assertNoSecretKeys(nextSettings, 'settings')
+      if (this.workspace) {
+        let manifestVersion: string | null = null
+        if (this.pipeline) {
+          try {
+            manifestVersion = this.pipeline.loadManifest(current.pipeline).view.version
+          } catch {
+            manifestVersion = null
+          }
+        }
+        try {
+          await this.workspace.syncProject({
+            id: current.id,
+            title: title ?? current.title,
+            pipeline: current.pipeline,
+            engineCommit: current.engineCommit,
+            manifestHash: current.manifestHash,
+            manifestVersion,
+            revision: expectedRevision + 1,
+            settings: nextSettings,
+          })
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      const updated = this.repo.runInTransaction(() => {
+        const invalidatedStages = current.status === 'awaiting_approval'
+          ? this.repo.listStages(projectId).filter((stage) => stage.status === 'awaiting_approval')
+          : []
+        for (const stage of invalidatedStages) {
+          this.repo.transitionStage({
+            projectId,
+            stageKey: stage.stageKey,
+            stageRevision: stage.stageRevision,
+            status: 'stale',
+            fromStatus: 'awaiting_approval',
+          })
+        }
+        const next = this.repo.updateProject(projectId, expectedRevision, {
+          ...(title !== undefined ? { title } : {}),
+          ...(current.status === 'awaiting_approval' ? { status: 'draft' } : {}),
+          settings: nextSettings,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'project.updated',
+          payload: {
+            revision: next.revision,
+            changedFields: [
+              ...(title !== undefined ? ['title'] : []),
+              ...Object.keys(settingsPatch),
+            ],
+            ...(invalidatedStages.length > 0
+              ? { invalidatedApprovalStages: invalidatedStages.map((stage) => stage.stageKey) }
+              : {}),
+          },
+        })
+        return next
+      })
+      return {
+        status: 200,
+        projectId,
+        response: {
+          project: sanitizeForOutput(updated),
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    })
+  }
+
+  deleteProject(projectId: string, body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, new Set(['clientRequestId', 'expectedRevision', 'confirm', 'mode']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.confirm !== true) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', '删除或归档项目需要显式确认（confirm: true）')
+    }
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const mode = allowed.mode === undefined ? 'archive' : allowed.mode
+    if (mode !== 'archive' && mode !== 'delete') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'mode 必须为 archive 或 delete')
+    }
+    const requestPayload = { projectId, expectedRevision, confirm: true, mode }
+    return this.runIdempotent('project.delete', key, requestPayload, undefined, () => {
+      const current = this.requireProject(projectId)
+      if (expectedRevision !== current.revision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${current.revision}`)
+      }
+      if (LOCKED_PROJECT_STATUSES.includes(current.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${current.status} 正在运行，不能归档或删除`)
+      }
+      if (this.repo.getActiveRun(projectId)) {
+        throw new OpenMontageApiError('INVALID_STATE', '项目存在活跃运行，不能归档或删除')
+      }
+      if (this.findActiveStageTask(projectId)) {
+        throw new OpenMontageApiError('INVALID_STATE', '项目存在排队或暂停的任务，不能归档或删除')
+      }
+      if (mode === 'archive') {
+        const archived = this.repo.archiveProject(projectId, expectedRevision)
+        return {
+          status: 200,
+          projectId,
+          response: {
+            mode: 'archive',
+            project: sanitizeForOutput(archived),
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      }
+      const deleted = this.repo.deleteProject(projectId, expectedRevision)
+      if (!deleted) throw new OpenMontageApiError('PROJECT_NOT_FOUND', '视频项目不存在')
+      return {
+        status: 200,
+        projectId: null,
+        response: {
+          deleted: true,
+          mode: 'delete',
+          projectId,
+        },
+      }
+    })
+  }
+
+  async runProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedRevision',
+      'stageKey',
+      'stageRevision',
+      'priority',
+      'maxAttempts',
+    ]), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const requestedStageKey = allowed.stageKey === undefined
+      ? undefined
+      : requireNonEmptyString(allowed.stageKey, 'stageKey', 100)
+    const requestedStageRevision = allowed.stageRevision === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.stageRevision, 'stageRevision')
+    const priority = allowed.priority === undefined ? undefined : requirePriority(allowed.priority)
+    const maxAttempts = allowed.maxAttempts === undefined ? undefined : requirePositiveInteger(allowed.maxAttempts, 'maxAttempts')
+    const requestPayload = {
+      projectId,
+      expectedRevision,
+      stageKey: requestedStageKey ?? null,
+      stageRevision: requestedStageRevision ?? null,
+      priority: priority ?? null,
+      maxAttempts: maxAttempts ?? null,
+    }
+    return this.runIdempotentAsync('project.run', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      if (project.status === 'awaiting_approval') {
+        throw new OpenMontageApiError('APPROVAL_REQUIRED', '当前阶段等待人工审批，批准后才能继续执行')
+      }
+      if (project.status === 'succeeded') {
+        throw new OpenMontageApiError('INVALID_STATE', '项目已完成，不能继续执行')
+      }
+      if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 已在运行`)
+      }
+      this.assertCostProtectionAllows(project)
+      const stage = requestedStageKey
+        ? this.requireStage(projectId, requestedStageKey, requestedStageRevision ?? 1)
+        : this.pickLegalStage(projectId, project.currentStage)
+      if (this.proposal) {
+        try {
+          await this.proposal.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapProposalError(cause)
+        }
+      }
+      if (this.script) {
+        try {
+          await this.script.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapScriptError(cause)
+        }
+      }
+      if (this.scenePlan) {
+        try {
+          await this.scenePlan.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapScenePlanError(cause)
+        }
+      }
+      if (this.assetService) {
+        try {
+          await this.assetService.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapAssetError(cause)
+        }
+      }
+      if (this.editService) {
+        try {
+          await this.editService.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapEditError(cause)
+        }
+      }
+      if (this.composeService) {
+        try {
+          await this.composeService.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapComposeError(cause)
+        }
+      }
+      await this.requireExecutionPreflight(project.pipeline, stage.stageKey)
+      const result = this.stageQueue.enqueueStage({
+        projectId,
+        stageKey: stage.stageKey,
+        stageRevision: stage.stageRevision,
+        clientRequestId: key,
+        ...(priority !== undefined ? { priority } : {}),
+        ...(maxAttempts !== undefined ? { maxAttempts } : {}),
+      })
+      return {
+        status: 202,
+        projectId,
+        response: {
+          taskId: result.task.id,
+          taskDuplicate: result.duplicate,
+          projectId,
+          stageKey: stage.stageKey,
+          stageRevision: stage.stageRevision,
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    })
+  }
+
+  async approveProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedRevision',
+      'stageKey',
+      'stageRevision',
+      'comment',
+      'actor',
+      'artifactHash',
+      'budgetHash',
+      'renderRuntime',
+    ]), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const stageKey = requireNonEmptyString(allowed.stageKey, 'stageKey', 100)
+    const stageRevision = requirePositiveInteger(allowed.stageRevision ?? 1, 'stageRevision')
+    const comment = allowed.comment === undefined ? '' : requireOptionalString(allowed.comment, 'comment', 2000)
+    const actor = allowed.actor === undefined ? 'local-user' : requireNonEmptyString(allowed.actor, 'actor', 100)
+    const renderRuntime = allowed.renderRuntime === undefined
+      ? undefined
+      : requireNonEmptyString(allowed.renderRuntime, 'renderRuntime', 50)
+    const requestPayload = {
+      projectId,
+      expectedRevision,
+      stageKey,
+      stageRevision,
+      comment,
+      actor,
+      artifactHash: allowed.artifactHash ?? null,
+      budgetHash: allowed.budgetHash ?? null,
+      renderRuntime: renderRuntime ?? null,
+    }
+    return this.runIdempotentAsync('project.approve', key, requestPayload, projectId, async () => {
+      const approvalProject = this.requireProject(projectId)
+      if (!approvalProject.archivedAt) this.assertCostProtectionAllows(approvalProject)
+      if (this.script && stageKey === 'script' && this.isScriptStageManaged(projectId)) {
+        try {
+          const result = await this.script.finalizeApproval({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(result.approval),
+              artifact: sanitizeForOutput(result.artifact),
+              artifactId: result.artifact.id,
+              script: sanitizeForOutput(result.script),
+              scriptRevision: result.scriptRevision,
+              reviewedArtifactHash: result.reviewedArtifactHash,
+              approvedArtifactHash: result.approvedArtifactHash,
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapScriptError(cause)
+        }
+      }
+      if (this.scenePlan && stageKey === 'scene_plan' && this.isScenePlanStageManaged(projectId)) {
+        try {
+          const result = await this.scenePlan.finalizeApproval({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(result.approval),
+              artifact: sanitizeForOutput(result.artifact),
+              artifactId: result.artifact.id,
+              scenePlan: sanitizeForOutput(result.scenePlan),
+              scenePlanRevision: result.scenePlanRevision,
+              reviewedArtifactHash: result.reviewedArtifactHash,
+              approvedArtifactHash: result.approvedArtifactHash,
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapScenePlanError(cause)
+        }
+      }
+      if (this.assetService && stageKey === 'assets' && this.isAssetStageManaged(projectId)) {
+        try {
+          const result = await this.assetService.finalizeApproval({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(result.approval),
+              artifact: sanitizeForOutput(result.artifact),
+              artifactId: result.artifact.id,
+              assetManifest: sanitizeForOutput(result.assetManifest),
+              assetManifestRevision: result.assetManifestRevision,
+              reviewedArtifactHash: result.reviewedArtifactHash,
+              approvedArtifactHash: result.approvedArtifactHash,
+              networkUsed: result.networkUsed,
+              paidCalls: result.paidCalls,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapAssetError(cause)
+        }
+      }
+      if (this.composeService && stageKey === 'compose' && this.isComposeStageManaged(projectId)) {
+        try {
+          const result = await this.composeService.finalizeApproval({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(result.approval),
+              artifact: sanitizeForOutput(result.artifact),
+              artifactId: result.artifact.id,
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapComposeError(cause)
+        }
+      }
+      if (this.editService && stageKey === 'edit' && this.isEditStageManaged(projectId)) {
+        try {
+          const result = await this.editService.finalizeApproval({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(result.approval),
+              artifact: sanitizeForOutput(result.artifact),
+              artifactId: result.artifact.id,
+              editDecisions: sanitizeForOutput(result.editDecisions),
+              editDecisionsRevision: result.editDecisionsRevision,
+              reviewedArtifactHash: result.reviewedArtifactHash,
+              approvedArtifactHash: result.approvedArtifactHash,
+              networkUsed: result.networkUsed,
+              paidCalls: result.paidCalls,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapEditError(cause)
+        }
+      }
+      if (this.proposal && stageKey === 'proposal') {
+        try {
+          const result = await this.proposal.finalizeApprovedProposal({            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+            ...(renderRuntime !== undefined ? { renderRuntime } : {}),
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(result.approval),
+              artifact: sanitizeForOutput(result.artifact),
+              decisionArtifact: sanitizeForOutput(result.decisionArtifact),
+              proposalRevision: result.proposalRevision,
+              reviewedArtifactHash: result.reviewedArtifactHash,
+              approvedBundleHash: result.approvedBundleHash,
+              renderRuntime: result.renderRuntime,
+              reservedCosts: sanitizeForOutput(result.reservedCosts),
+              unknownPriceCount: result.unknownPriceCount,
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapProposalError(cause)
+        }
+      }
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      if (project.status !== 'awaiting_approval') {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不在等待审批`)
+      }
+      const stage = this.requireStage(projectId, stageKey, stageRevision)
+      if (stage.status !== 'awaiting_approval') {
+        throw new OpenMontageApiError('INVALID_STATE', `阶段状态 ${stage.status} 不在等待审批`)
+      }
+      const artifactHash = this.resolveArtifactHash(projectId, stage, allowed.artifactHash)
+      const budgetHash = this.resolveBudgetHash(project, allowed.budgetHash)
+      this.assertBudgetAvailable(project)
+      const approval = this.repo.recordApproval({
+        projectId,
+        stageKey,
+        stageRevision,
+        decision: 'approved',
+        actor,
+        artifactHash,
+        budgetHash,
+        comment,
+        expectedProjectRevision: expectedRevision,
+      })
+      return {
+        status: 200,
+        projectId,
+        response: {
+          approval: sanitizeForOutput(approval),
+          networkUsed: false,
+          paidCalls: false,
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    })
+  }
+
+  async rejectProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedRevision',
+      'stageKey',
+      'stageRevision',
+      'comment',
+      'reason',
+      'actor',
+      'artifactHash',
+      'budgetHash',
+    ]), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const stageKey = requireNonEmptyString(allowed.stageKey, 'stageKey', 100)
+    const stageRevision = requirePositiveInteger(allowed.stageRevision ?? 1, 'stageRevision')
+    const rawComment = allowed.comment ?? allowed.reason
+    const comment = requireNonEmptyString(rawComment, 'comment', 2000)
+    const actor = allowed.actor === undefined ? 'local-user' : requireNonEmptyString(allowed.actor, 'actor', 100)
+    const requestPayload = {
+      projectId,
+      expectedRevision,
+      stageKey,
+      stageRevision,
+      comment,
+      actor,
+      artifactHash: allowed.artifactHash ?? null,
+      budgetHash: allowed.budgetHash ?? null,
+    }
+    return this.runIdempotentAsync('project.reject', key, requestPayload, projectId, async () => {
+      if (this.script && stageKey === 'script' && this.isScriptStageManaged(projectId)) {
+        try {
+          const approval = await this.script.rejectScript({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(approval),
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapScriptError(cause)
+        }
+      }
+      if (this.scenePlan && stageKey === 'scene_plan' && this.isScenePlanStageManaged(projectId)) {
+        try {
+          const approval = await this.scenePlan.rejectPlan({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(approval),
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapScenePlanError(cause)
+        }
+      }
+      if (this.assetService && stageKey === 'assets' && this.isAssetStageManaged(projectId)) {
+        try {
+          const approval = await this.assetService.rejectAssetManifest({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(approval),
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapAssetError(cause)
+        }
+      }
+      if (this.composeService && stageKey === 'compose' && this.isComposeStageManaged(projectId)) {
+        try {
+          const approval = await this.composeService.rejectCompose({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(approval),
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapComposeError(cause)
+        }
+      }
+      if (this.editService && stageKey === 'edit' && this.isEditStageManaged(projectId)) {
+        try {
+          const approval = await this.editService.rejectEditDecisions({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(approval),
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapEditError(cause)
+        }
+      }
+      if (this.proposal && stageKey === 'proposal') {
+        try {
+          const approval = await this.proposal.rejectProposal({
+            projectId,
+            stageKey,
+            stageRevision,
+            expectedProjectRevision: expectedRevision,
+            actor,
+            comment,
+            artifactHash: allowed.artifactHash,
+            budgetHash: allowed.budgetHash,
+          })
+          return {
+            status: 200,
+            projectId,
+            response: {
+              approval: sanitizeForOutput(approval),
+              networkUsed: false,
+              paidCalls: false,
+              snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+            },
+          }
+        } catch (cause) {
+          throw this.mapProposalError(cause)
+        }
+      }
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      if (project.status !== 'awaiting_approval') {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不在等待审批`)
+      }
+      const stage = this.requireStage(projectId, stageKey, stageRevision)
+      if (stage.status !== 'awaiting_approval') {
+        throw new OpenMontageApiError('INVALID_STATE', `阶段状态 ${stage.status} 不在等待审批`)
+      }
+      const artifactHash = this.resolveArtifactHash(projectId, stage, allowed.artifactHash)
+      const budgetHash = this.resolveBudgetHash(project, allowed.budgetHash)
+      const approval = this.repo.recordApproval({
+        projectId,
+        stageKey,
+        stageRevision,
+        decision: 'rejected',
+        actor,
+        artifactHash,
+        budgetHash,
+        comment,
+        expectedProjectRevision: expectedRevision,
+      })
+      return {
+        status: 200,
+        projectId,
+        response: {
+          approval: sanitizeForOutput(approval),
+          networkUsed: false,
+          paidCalls: false,
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    })
+  }
+
+  pauseProject(projectId: string, body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, new Set(['clientRequestId', 'expectedRevision', 'reason']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const reason = allowed.reason === undefined ? null : requireOptionalString(allowed.reason, 'reason', 500)
+    return this.runIdempotent('project.pause', key, { projectId, expectedRevision, reason }, projectId, () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      const task = this.findActiveStageTask(projectId)
+      if (!task) {
+        if (project.status === 'paused') {
+          return {
+            status: 200,
+            projectId,
+            response: { requested: true, taskId: null, snapshot: buildOpenMontageSnapshot(this.repo, projectId) },
+          }
+        }
+        if (!['queued', 'running'].includes(project.status)) {
+          throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不能暂停`)
+        }
+        const updated = this.repo.updateProject(projectId, project.revision, { status: 'paused' })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'project.paused',
+          payload: { revision: updated.revision },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: { requested: true, taskId: null, snapshot: buildOpenMontageSnapshot(this.repo, projectId) },
+        }
+      }
+      if (task.status === 'paused') {
+        return {
+          status: 200,
+          projectId,
+          response: { requested: true, taskId: task.id, snapshot: buildOpenMontageSnapshot(this.repo, projectId) },
+        }
+      }
+      if (!['queued', 'running'].includes(task.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `任务状态 ${task.status} 不能暂停`)
+      }
+      const paused = this.stageQueue.pauseTask(task.id)
+      if (!paused) throw new OpenMontageApiError('INVALID_STATE', '暂停请求未被队列接受')
+      this.stageQueue.reconcileTask(task.id)
+      return {
+        status: 200,
+        projectId,
+        response: { requested: true, taskId: task.id, reason, snapshot: buildOpenMontageSnapshot(this.repo, projectId) },
+      }
+    })
+  }
+
+  async resumeProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set(['clientRequestId', 'expectedRevision']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    return this.runIdempotentAsync('project.resume', key, { projectId, expectedRevision }, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      if (project.status === 'awaiting_approval') {
+        throw new OpenMontageApiError('APPROVAL_REQUIRED', '当前阶段等待人工审批，不能直接恢复执行')
+      }
+      if (['queued', 'running'].includes(project.status)) {
+        throw new OpenMontageApiError('ACTIVE_RUN_CONFLICT', `项目状态 ${project.status} 已在运行`)
+      }
+      if (!['paused', 'needs_reconciliation'].includes(project.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不能恢复`)
+      }
+      this.assertCostProtectionAllows(project)
+      const pausedStages = this.repo.listStages(projectId).filter((stage) => stage.status === 'paused')
+      const activeTask = this.findActiveStageTask(projectId)
+      const preflightStageKey = (activeTask ? taskPayloadStageKey(activeTask) : null)
+        ?? pausedStages[0]?.stageKey
+        ?? project.currentStage
+      if (preflightStageKey) {
+        if (this.proposal) {
+          try {
+            await this.proposal.assertStageAllowed(projectId, preflightStageKey)
+          } catch (cause) {
+            throw this.mapProposalError(cause)
+          }
+        }
+        if (this.script) {
+          try {
+            await this.script.assertStageAllowed(projectId, preflightStageKey)
+          } catch (cause) {
+            throw this.mapScriptError(cause)
+          }
+        }
+        if (this.scenePlan) {
+          try {
+            await this.scenePlan.assertStageAllowed(projectId, preflightStageKey)
+          } catch (cause) {
+            throw this.mapScenePlanError(cause)
+          }
+        }
+        if (this.assetService) {
+          try {
+            await this.assetService.assertStageAllowed(projectId, preflightStageKey)
+          } catch (cause) {
+            throw this.mapAssetError(cause)
+          }
+        }
+        if (this.editService) {
+          try {
+            await this.editService.assertStageAllowed(projectId, preflightStageKey)
+          } catch (cause) {
+            throw this.mapEditError(cause)
+          }
+        }
+        if (this.composeService) {
+          try {
+            await this.composeService.assertStageAllowed(projectId, preflightStageKey)
+          } catch (cause) {
+            throw this.mapComposeError(cause)
+          }
+        }
+        await this.requireExecutionPreflight(project.pipeline, preflightStageKey)
+      }
+      this.repo.expireStaleRuns(new Date())
+      const activeRun = this.repo.getActiveRun(projectId)
+      if (activeRun) {
+        throw new OpenMontageApiError('REMOTE_STATUS_UNKNOWN', '存在未过期或状态未对账的活跃运行，暂不能恢复')
+      }
+      if (activeTask?.status === 'running') {
+        throw new OpenMontageApiError('ACTIVE_RUN_CONFLICT', '阶段仍在运行，暂不能恢复')
+      }
+      if (activeTask?.status === 'paused') {
+        if (project.status === 'needs_reconciliation') {
+          this.repo.updateProject(projectId, project.revision, { status: 'paused' })
+        }
+        const changed = this.stageQueue.resumeTask(activeTask.id)
+        if (!changed) throw new OpenMontageApiError('INVALID_STATE', '恢复请求未被队列接受')
+        this.stageQueue.reconcileTask(activeTask.id)
+        return {
+          status: 202,
+          projectId,
+          response: { resumed: true, taskId: activeTask.id, snapshot: buildOpenMontageSnapshot(this.repo, projectId) },
+        }
+      }
+      if (activeTask?.status === 'queued') {
+        this.stageQueue.reconcileTask(activeTask.id)
+        return {
+          status: 202,
+          projectId,
+          response: { resumed: true, taskId: activeTask.id, snapshot: buildOpenMontageSnapshot(this.repo, projectId) },
+        }
+      }
+      if (pausedStages.length === 0) {
+        throw new OpenMontageApiError('INVALID_STATE', '没有可恢复的暂停阶段')
+      }
+      if (project.status === 'needs_reconciliation') {
+        this.repo.updateProject(projectId, project.revision, { status: 'paused' })
+      }
+      const stage = pausedStages[0]
+      const result = this.stageQueue.enqueueStage({
+        projectId,
+        stageKey: stage.stageKey,
+        stageRevision: stage.stageRevision,
+      })
+      return {
+        status: 202,
+        projectId,
+        response: { resumed: true, taskId: result.task.id, snapshot: buildOpenMontageSnapshot(this.repo, projectId) },
+      }
+    })
+  }
+
+  cancelProject(projectId: string, body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, new Set(['clientRequestId', 'expectedRevision', 'reason']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const reason = allowed.reason === undefined ? null : requireOptionalString(allowed.reason, 'reason', 500)
+    return this.runIdempotent('project.cancel', key, { projectId, expectedRevision, reason }, projectId, () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      if (project.status === 'succeeded') {
+        throw new OpenMontageApiError('INVALID_STATE', '项目已完成，不能取消')
+      }
+      const activeTask = this.findActiveStageTask(projectId)
+      if (activeTask) {
+        const changed = this.stageQueue.cancelTask(activeTask.id)
+        if (!changed && activeTask.status !== 'cancelled') {
+          throw new OpenMontageApiError('INVALID_STATE', '取消请求未被队列接受')
+        }
+        this.stageQueue.reconcileTask(activeTask.id)
+      }
+      const costReconciliation = this.reconcileCancelledCosts(projectId)
+      const latestAfterQueue = this.requireProject(projectId)
+      if (!activeTask && latestAfterQueue.status !== 'cancelled') {
+        if (!['draft', 'queued', 'running', 'paused', 'needs_reconciliation', 'awaiting_approval', 'cancelling', 'failed'].includes(latestAfterQueue.status)) {
+          throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${latestAfterQueue.status} 不能取消`)
+        }
+        this.repo.runInTransaction(() => {
+          const updated = this.repo.updateProject(projectId, latestAfterQueue.revision, { status: 'cancelled' })
+          this.repo.appendEvent({
+            projectId,
+            eventType: 'project.cancelled',
+            payload: { revision: updated.revision, reason },
+          })
+        })
+      }
+      return {
+        status: 200,
+        projectId,
+        response: {
+          cancelled: true,
+          taskId: activeTask?.id ?? null,
+          costReconciliation,
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    })
+  }
+
+  async retryProject(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedRevision',
+      'stageKey',
+      'stageRevision',
+      'artifactId',
+      'priority',
+      'maxAttempts',
+    ]), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedRevision = requirePositiveInteger(allowed.expectedRevision, 'expectedRevision')
+    const artifactId = allowed.artifactId === undefined
+      ? undefined
+      : requireNonEmptyString(allowed.artifactId, 'artifactId', 200)
+    const requestedStageKey = allowed.stageKey === undefined
+      ? undefined
+      : requireNonEmptyString(allowed.stageKey, 'stageKey', 100)
+    const requestedStageRevision = allowed.stageRevision === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.stageRevision, 'stageRevision')
+    const priority = allowed.priority === undefined ? undefined : requirePriority(allowed.priority)
+    const maxAttempts = allowed.maxAttempts === undefined ? undefined : requirePositiveInteger(allowed.maxAttempts, 'maxAttempts')
+    const requestPayload = {
+      projectId,
+      expectedRevision,
+      artifactId: artifactId ?? null,
+      stageKey: requestedStageKey ?? null,
+      stageRevision: requestedStageRevision ?? null,
+      priority: priority ?? null,
+      maxAttempts: maxAttempts ?? null,
+    }
+    return this.runIdempotentAsync('project.retry', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (project.revision !== expectedRevision) {
+        throw new OpenMontageApiError('REVISION_CONFLICT', `expectedRevision ${expectedRevision} 已过期，当前 revision 为 ${project.revision}`)
+      }
+      if (project.status === 'awaiting_approval') {
+        throw new OpenMontageApiError('APPROVAL_REQUIRED', '等待审批的项目不能直接重试执行')
+      }
+      this.assertCostProtectionAllows(project)
+      let artifact: VideoArtifactRecord | null = null
+      let stageKey = requestedStageKey
+      let stageRevision = requestedStageRevision
+      if (artifactId) {
+        artifact = this.repo.getArtifact(artifactId)
+        if (!artifact || artifact.projectId !== projectId) {
+          throw new OpenMontageApiError('ARTIFACT_NOT_FOUND', '视频产物不存在')
+        }
+        if (stageKey && stageKey !== artifact.stageKey) {
+          throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 与 stageKey 不匹配')
+        }
+        stageKey = artifact.stageKey
+        if (stageRevision === undefined) {
+          stageRevision = this.latestStageRevision(projectId, stageKey)
+        }
+      }
+      if (!stageKey) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 stageKey 或 artifactId')
+      }
+      if (stageRevision === undefined) {
+        stageRevision = this.latestStageRevision(projectId, stageKey)
+      }
+      const stage = this.requireStage(projectId, stageKey, stageRevision)
+      if (this.proposal) {
+        try {
+          await this.proposal.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapProposalError(cause)
+        }
+      }
+      if (this.script) {
+        try {
+          await this.script.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapScriptError(cause)
+        }
+      }
+      if (this.scenePlan) {
+        try {
+          await this.scenePlan.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapScenePlanError(cause)
+        }
+      }
+      if (this.assetService) {
+        try {
+          await this.assetService.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapAssetError(cause)
+        }
+      }
+      if (this.editService) {
+        try {
+          await this.editService.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapEditError(cause)
+        }
+      }
+      if (this.composeService) {
+        try {
+          await this.composeService.assertStageAllowed(projectId, stage.stageKey)
+        } catch (cause) {
+          throw this.mapComposeError(cause)
+        }
+      }
+      await this.requireExecutionPreflight(project.pipeline, stage.stageKey)
+      const result = this.stageQueue.enqueueStage({
+        projectId,
+        stageKey: stage.stageKey,
+        stageRevision: stage.stageRevision,
+        clientRequestId: key,
+        ...(priority !== undefined ? { priority } : {}),
+        ...(maxAttempts !== undefined ? { maxAttempts } : {}),
+      })
+      return {
+        status: 202,
+        projectId,
+        response: {
+          taskId: result.task.id,
+          taskDuplicate: result.duplicate,
+          projectId,
+          stageKey: stage.stageKey,
+          stageRevision: stage.stageRevision,
+          artifactId: artifact?.id ?? null,
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    })
+  }
+
+  private runIdempotent(
+    scope: string,
+    clientRequestId: string,
+    requestPayload: unknown,
+    projectId: string | null | undefined,
+    execute: () => OperationExecution,
+  ): OpenMontageApiResult {
+    const requestHash = sha256Hex(canonicalJson(requestPayload))
+    const existing = this.repo.getOperation(scope, clientRequestId)
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        throw new OpenMontageApiError('IDEMPOTENCY_CONFLICT', 'clientRequestId 已用于不同的请求内容')
+      }
+      return {
+        status: existing.statusCode,
+        response: {
+          ...(sanitizeForOutput(existing.response) as JsonObject),
+          duplicate: true,
+        },
+      }
+    }
+    const execution = execute()
+    const response = sanitizeForOutput(execution.response) as JsonObject
+    this.repo.recordOperation({
+      scope,
+      clientRequestId,
+      projectId: execution.projectId === undefined ? projectId ?? null : execution.projectId,
+      requestHash,
+      statusCode: execution.status,
+      response,
+    })
+    return {
+      status: execution.status,
+      response: { ...response, duplicate: false },
+    }
+  }
+
+  async generateResearchBrief(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.research) {
+      throw new OpenMontageApiError('RESEARCH_SERVICE_UNAVAILABLE', '未配置研究简报服务', 503)
+    }
+    const requestPayload = { projectId }
+    return this.runIdempotentAsync('project.research', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许生成研究简报`)
+      }
+      try {
+        const result = await this.research!.generate(projectId)
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            brief: sanitizeForOutput(result.brief),
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapResearchError(cause)
+      }
+    })
+  }
+
+  async getResearchArtifact(projectId: string, artifactId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.research) {
+      throw new OpenMontageApiError('RESEARCH_SERVICE_UNAVAILABLE', '未配置研究简报服务', 503)
+    }
+    try {
+      const result = await this.research.read(projectId, artifactId)
+      return {
+        status: 200,
+        response: {
+          artifact: sanitizeForOutput(result.artifact),
+          artifactId: result.artifact.id,
+          brief: sanitizeForOutput(result.brief),
+          networkUsed: false,
+          paidCalls: false,
+        },
+      }
+    } catch (cause) {
+      throw this.mapResearchError(cause)
+    }
+  }
+
+  async updateResearchArtifact(
+    projectId: string,
+    artifactId: string,
+    body: JsonObject,
+    clientRequestId: string,
+  ): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set(['clientRequestId', 'expectedArtifactRevision', 'brief']), 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedArtifactRevision = allowed.expectedArtifactRevision === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.expectedArtifactRevision, 'expectedArtifactRevision')
+    if (!isPlainObject(allowed.brief)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'brief 必须是 JSON 对象')
+    }
+    if (!this.research) {
+      throw new OpenMontageApiError('RESEARCH_SERVICE_UNAVAILABLE', '未配置研究简报服务', 503)
+    }
+    const requestPayload = {
+      projectId,
+      artifactId,
+      expectedArtifactRevision: expectedArtifactRevision ?? null,
+      brief: allowed.brief,
+    }
+    return this.runIdempotentAsync('project.artifact.update', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许修改研究简报`)
+      }
+      try {
+        const result = await this.research!.revise(projectId, artifactId, allowed.brief, {
+          ...(expectedArtifactRevision !== undefined ? { expectedArtifactRevision } : {}),
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            previousArtifactId: result.previousArtifactId,
+            brief: sanitizeForOutput(result.brief),
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapResearchError(cause)
+      }
+    })
+  }
+
+  private mapResearchError(cause: unknown): unknown {
+    if (cause instanceof ResearchError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async generateProposal(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.proposal) {
+      throw new OpenMontageApiError('PROPOSAL_SERVICE_UNAVAILABLE', '未配置 AI 创意方案服务', 503)
+    }
+    const requestPayload = { projectId }
+    return this.runIdempotentAsync('project.proposal', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许生成创意方案`)
+      }
+      try {
+        const result = await this.proposal!.generate(projectId)
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            decisionArtifact: sanitizeForOutput(result.decisionArtifact),
+            artifactId: result.artifact.id,
+            decisionArtifactId: result.decisionArtifact.id,
+            artifactHash: result.artifactHash,
+            proposalRevision: result.proposalRevision,
+            packet: sanitizeForOutput(result.packet),
+            decisionLog: sanitizeForOutput(result.decisionLog),
+            approvalRequired: true,
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapProposalError(cause)
+      }
+    })
+  }
+
+  async getProposal(projectId: string, artifactId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.proposal) {
+      throw new OpenMontageApiError('PROPOSAL_SERVICE_UNAVAILABLE', '未配置 AI 创意方案服务', 503)
+    }
+    try {
+      const result = await this.proposal.read(projectId, artifactId)
+      let stale = false
+      let staleReason: string | null = null
+      try {
+        await this.proposal.resolveApprovalContext(projectId, 'proposal')
+      } catch (cause) {
+        if (cause instanceof ProposalError && cause.code === 'PROPOSAL_STALE') {
+          stale = true
+          staleReason = cause.message
+        }
+      }
+      return {
+        status: 200,
+        response: {
+          artifact: sanitizeForOutput(result.artifact),
+          decisionArtifact: sanitizeForOutput(result.decisionArtifact),
+          artifactId: result.artifact.id,
+          decisionArtifactId: result.decisionArtifact.id,
+          artifactHash: result.artifactHash,
+          proposalRevision: result.proposalRevision,
+          packet: sanitizeForOutput(result.packet),
+          decisionLog: sanitizeForOutput(result.decisionLog),
+          networkUsed: false,
+          paidCalls: false,
+          stale,
+          staleReason,
+        },
+      }
+    } catch (cause) {
+      throw this.mapProposalError(cause)
+    }
+  }
+
+  async updateProposal(
+    projectId: string,
+    artifactId: string,
+    body: JsonObject,
+    clientRequestId: string,
+  ): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedArtifactRevision',
+      'packet',
+      'decisionLog',
+    ]), 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedArtifactRevision = allowed.expectedArtifactRevision === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.expectedArtifactRevision, 'expectedArtifactRevision')
+    if (allowed.packet === undefined && allowed.decisionLog === undefined) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', '至少需要提供 packet 或 decisionLog')
+    }
+    if (allowed.packet !== undefined && !isPlainObject(allowed.packet)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'packet 必须是 JSON 对象')
+    }
+    if (allowed.decisionLog !== undefined && !isPlainObject(allowed.decisionLog)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'decisionLog 必须是 JSON 对象')
+    }
+    if (!this.proposal) {
+      throw new OpenMontageApiError('PROPOSAL_SERVICE_UNAVAILABLE', '未配置 AI 创意方案服务', 503)
+    }
+    const requestPayload = {
+      projectId,
+      artifactId,
+      expectedArtifactRevision: expectedArtifactRevision ?? null,
+      packet: allowed.packet ?? null,
+      decisionLog: allowed.decisionLog ?? null,
+    }
+    return this.runIdempotentAsync('project.proposal.update', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许修改创意方案`)
+      }
+      try {
+        const result = await this.proposal!.revise(
+          projectId,
+          artifactId,
+          {
+            ...(allowed.packet !== undefined ? { packet: allowed.packet } : {}),
+            ...(allowed.decisionLog !== undefined ? { decisionLog: allowed.decisionLog } : {}),
+          },
+          { ...(expectedArtifactRevision !== undefined ? { expectedArtifactRevision } : {}) },
+        )
+        return {
+          status: 200,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            decisionArtifact: sanitizeForOutput(result.decisionArtifact),
+            artifactId: result.artifact.id,
+            decisionArtifactId: result.decisionArtifact.id,
+            previousArtifactId: result.previousArtifactId,
+            previousArtifactRevision: result.previousArtifactRevision,
+            artifactHash: result.artifactHash,
+            proposalRevision: result.proposalRevision,
+            packet: sanitizeForOutput(result.packet),
+            decisionLog: sanitizeForOutput(result.decisionLog),
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapProposalError(cause)
+      }
+    })
+  }
+
+  async generateScript(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.script) {
+      throw new OpenMontageApiError('SCRIPT_SERVICE_UNAVAILABLE', '未配置 AI 剧本服务', 503)
+    }
+    const requestPayload = { projectId }
+    return this.runIdempotentAsync('project.script', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.script!.generate(projectId)
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            script: sanitizeForOutput(result.script),
+            scriptRevision: result.scriptRevision,
+            artifactHash: result.artifactHash,
+            approvalStatus: result.approvalStatus,
+            approvalRequired: true,
+            targetDurationSeconds: result.targetDurationSeconds,
+            ttsMeasurement: sanitizeForOutput(result.ttsMeasurement),
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapScriptError(cause)
+      }
+    })
+  }
+
+  async getScript(projectId: string, artifactId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.script) {
+      throw new OpenMontageApiError('SCRIPT_SERVICE_UNAVAILABLE', '未配置 AI 剧本服务', 503)
+    }
+    try {
+      const result = await this.script.read(projectId, artifactId)
+      return {
+        status: 200,
+        response: {
+          artifact: sanitizeForOutput(result.artifact),
+          artifactId: result.artifact.id,
+          script: sanitizeForOutput(result.script),
+          scriptRevision: result.scriptRevision,
+          artifactHash: result.artifactHash,
+          approvalStatus: result.approvalStatus,
+          networkUsed: false,
+          paidCalls: false,
+        },
+      }
+    } catch (cause) {
+      throw this.mapScriptError(cause)
+    }
+  }
+
+  async updateScript(
+    projectId: string,
+    artifactId: string,
+    body: JsonObject,
+    clientRequestId: string,
+  ): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedArtifactRevision',
+      'script',
+    ]), 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedArtifactRevision = allowed.expectedArtifactRevision === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.expectedArtifactRevision, 'expectedArtifactRevision')
+    if (!isPlainObject(allowed.script)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'script 必须是 JSON 对象')
+    }
+    if (!this.script) {
+      throw new OpenMontageApiError('SCRIPT_SERVICE_UNAVAILABLE', '未配置 AI 剧本服务', 503)
+    }
+    const requestPayload = {
+      projectId,
+      artifactId,
+      expectedArtifactRevision: expectedArtifactRevision ?? null,
+      script: allowed.script,
+    }
+    return this.runIdempotentAsync('project.script.update', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.script!.revise(
+          projectId,
+          artifactId,
+          allowed.script,
+          { ...(expectedArtifactRevision !== undefined ? { expectedArtifactRevision } : {}) },
+        )
+        return {
+          status: 200,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            previousArtifactId: result.previousArtifactId,
+            previousArtifactRevision: result.previousArtifactRevision,
+            script: sanitizeForOutput(result.script),
+            scriptRevision: result.scriptRevision,
+            artifactHash: result.artifactHash,
+            approvalStatus: result.approvalStatus,
+            targetDurationSeconds: result.targetDurationSeconds,
+            ttsMeasurement: sanitizeForOutput(result.ttsMeasurement),
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapScriptError(cause)
+      }
+    })
+  }
+
+  async generateScenePlan(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.scenePlan) {
+      throw new OpenMontageApiError('SCENE_PLAN_SERVICE_UNAVAILABLE', '未配置 AI 分镜规划服务', 503)
+    }
+    const requestPayload = { projectId }
+    return this.runIdempotentAsync('project.scene-plan', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.scenePlan!.generate(projectId)
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            scenePlan: sanitizeForOutput(result.scenePlan),
+            scenePlanRevision: result.scenePlanRevision,
+            artifactHash: result.artifactHash,
+            approvalStatus: result.approvalStatus,
+            approvalRequired: true,
+            targetDurationSeconds: result.targetDurationSeconds,
+            variation: sanitizeForOutput(result.variation),
+            cueCoverage: sanitizeForOutput(result.cueCoverage),
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapScenePlanError(cause)
+      }
+    })
+  }
+
+  async getScenePlan(projectId: string, artifactId?: string, sceneId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.scenePlan) {
+      throw new OpenMontageApiError('SCENE_PLAN_SERVICE_UNAVAILABLE', '未配置 AI 分镜规划服务', 503)
+    }
+    try {
+      const result = await this.scenePlan.read(projectId, artifactId, sceneId)
+      const response: JsonObject = {
+        artifact: sanitizeForOutput(result.artifact),
+        artifactId: result.artifact.id,
+        scenePlan: sanitizeForOutput(result.scenePlan),
+        scenePlanRevision: result.scenePlanRevision,
+        artifactHash: result.artifactHash,
+        approvalStatus: result.approvalStatus,
+        networkUsed: false,
+        paidCalls: false,
+      }
+      if (result.sceneId !== undefined) {
+        response.sceneId = result.sceneId
+        response.scene = sanitizeForOutput(result.scene)
+        response.sceneIndex = result.sceneIndex
+        response.sceneCount = result.sceneCount
+      }
+      return { status: 200, response }
+    } catch (cause) {
+      throw this.mapScenePlanError(cause)
+    }
+  }
+
+  async updateScenePlan(
+    projectId: string,
+    artifactId: string,
+    body: JsonObject,
+    clientRequestId: string,
+  ): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedArtifactRevision',
+      'scenePlan',
+    ]), 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const expectedArtifactRevision = allowed.expectedArtifactRevision === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.expectedArtifactRevision, 'expectedArtifactRevision')
+    if (!isPlainObject(allowed.scenePlan)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'scenePlan 必须是 JSON 对象')
+    }
+    if (!this.scenePlan) {
+      throw new OpenMontageApiError('SCENE_PLAN_SERVICE_UNAVAILABLE', '未配置 AI 分镜规划服务', 503)
+    }
+    const requestPayload = {
+      projectId,
+      artifactId,
+      expectedArtifactRevision: expectedArtifactRevision ?? null,
+      scenePlan: allowed.scenePlan,
+    }
+    return this.runIdempotentAsync('project.scene-plan.update', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.scenePlan!.revise(
+          projectId,
+          artifactId,
+          allowed.scenePlan,
+          { ...(expectedArtifactRevision !== undefined ? { expectedArtifactRevision } : {}) },
+        )
+        return {
+          status: 200,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            previousArtifactId: result.previousArtifactId,
+            previousArtifactRevision: result.previousArtifactRevision,
+            scenePlan: sanitizeForOutput(result.scenePlan),
+            scenePlanRevision: result.scenePlanRevision,
+            artifactHash: result.artifactHash,
+            approvalStatus: result.approvalStatus,
+            targetDurationSeconds: result.targetDurationSeconds,
+            variation: sanitizeForOutput(result.variation),
+            cueCoverage: sanitizeForOutput(result.cueCoverage),
+            networkUsed: false,
+            paidCalls: false,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapScenePlanError(cause)
+      }
+    })
+  }
+
+  async generateAssets(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.assetService) {
+      throw new OpenMontageApiError('ASSET_SERVICE_UNAVAILABLE', '未配置 AI 素材生成服务', 503)
+    }
+    const requestPayload = { projectId }
+    return this.runIdempotentAsync('project.assets', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.assetService!.generate(projectId)
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            assetManifest: sanitizeForOutput(result.assetManifest),
+            assetManifestRevision: result.assetManifestRevision,
+            artifactHash: result.artifactHash,
+            approvalStatus: result.approvalStatus,
+            approvalRequired: result.approvalRequired,
+            assetCount: result.assetCount,
+            totalCostUsd: result.totalCostUsd,
+            cachedHits: result.cachedHits,
+            generatedCount: result.generatedCount,
+            deferredCount: result.deferredCount,
+            samples: sanitizeForOutput(result.samples),
+            networkUsed: false,
+            paidCalls: result.paidCalls,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapAssetError(cause)
+      }
+    })
+  }
+
+  async regenerateSceneAssets(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'expectedArtifactRevision',
+      'sceneId',
+    ]), 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const sceneId = requireNonEmptyString(allowed.sceneId, 'sceneId', 200)
+    const expectedArtifactRevision = allowed.expectedArtifactRevision === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.expectedArtifactRevision, 'expectedArtifactRevision')
+    if (!this.assetService) {
+      throw new OpenMontageApiError('ASSET_SERVICE_UNAVAILABLE', '未配置 AI 素材生成服务', 503)
+    }
+    const requestPayload = {
+      projectId,
+      sceneId,
+      expectedArtifactRevision: expectedArtifactRevision ?? null,
+    }
+    return this.runIdempotentAsync('project.assets.regenerate', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.assetService!.regenerateScene(
+          projectId,
+          sceneId,
+          expectedArtifactRevision !== undefined ? { expectedArtifactRevision } : {},
+        )
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            previousArtifactId: result.previousArtifactId,
+            previousArtifactRevision: result.previousArtifactRevision,
+            sceneId: result.sceneId,
+            regeneratedAssetIds: result.regeneratedAssetIds,
+            preservedAssetIds: result.preservedAssetIds,
+            assetManifest: sanitizeForOutput(result.assetManifest),
+            assetManifestRevision: result.assetManifestRevision,
+            artifactHash: result.artifactHash,
+            approvalStatus: result.approvalStatus,
+            approvalRequired: result.approvalRequired,
+            assetCount: result.assetCount,
+            totalCostUsd: result.totalCostUsd,
+            cachedHits: result.cachedHits,
+            generatedCount: result.generatedCount,
+            deferredCount: result.deferredCount,
+            samples: sanitizeForOutput(result.samples),
+            networkUsed: false,
+            paidCalls: result.paidCalls,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapAssetError(cause)
+      }
+    })
+  }
+
+  async getAssets(projectId: string, artifactId?: string, assetId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.assetService) {
+      throw new OpenMontageApiError('ASSET_SERVICE_UNAVAILABLE', '未配置 AI 素材生成服务', 503)
+    }
+    try {
+      const result = await this.assetService.read(projectId, artifactId, assetId)
+      const response: JsonObject = {
+        artifact: sanitizeForOutput(result.artifact),
+        artifactId: result.artifact.id,
+        assetManifest: sanitizeForOutput(result.assetManifest),
+        assetManifestRevision: result.assetManifestRevision,
+        artifactHash: result.artifactHash,
+        approvalStatus: result.approvalStatus,
+        networkUsed: false,
+        paidCalls: result.paidCalls,
+      }
+      if (result.assetId !== undefined) {
+        response.assetId = result.assetId
+        response.asset = sanitizeForOutput(result.asset)
+        response.assetIndex = result.assetIndex
+        response.assetCount = result.assetCount
+      }
+      return { status: 200, response }
+    } catch (cause) {
+      throw this.mapAssetError(cause)
+    }
+  }
+
+  async generateEdit(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.editService) {
+      throw new OpenMontageApiError('EDIT_SERVICE_UNAVAILABLE', '未配置 AI 剪辑服务', 503)
+    }
+    const requestPayload = { projectId }
+    return this.runIdempotentAsync('project.edit', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.editService!.generate(projectId)
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            editDecisions: sanitizeForOutput(result.editDecisions),
+            editDecisionsRevision: result.editDecisionsRevision,
+            artifactHash: result.artifactHash,
+            approvalStatus: result.approvalStatus,
+            approvalRequired: result.approvalRequired,
+            timeline: sanitizeForOutput(result.timeline),
+            subtitles: sanitizeForOutput(result.subtitles),
+            audioMix: sanitizeForOutput(result.audioMix),
+            runtimeCards: sanitizeForOutput(result.runtimeCards),
+            cutCount: result.cutCount,
+            narrationSegmentCount: result.narrationSegmentCount,
+            musicUsed: result.musicUsed,
+            renderRuntime: result.renderRuntime,
+            networkUsed: false,
+            paidCalls: result.paidCalls,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapEditError(cause)
+      }
+    })
+  }
+
+  async getEdit(projectId: string, artifactId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.editService) {
+      throw new OpenMontageApiError('EDIT_SERVICE_UNAVAILABLE', '未配置 AI 剪辑服务', 503)
+    }
+    try {
+      const result = await this.editService.read(projectId, artifactId)
+      return {
+        status: 200,
+        response: {
+          artifact: sanitizeForOutput(result.artifact),
+          artifactId: result.artifact.id,
+          editDecisions: sanitizeForOutput(result.editDecisions),
+          editDecisionsRevision: result.editDecisionsRevision,
+          artifactHash: result.artifactHash,
+          approvalStatus: result.approvalStatus,
+          timeline: sanitizeForOutput(result.timeline),
+          subtitles: sanitizeForOutput(result.subtitles),
+          audioMix: sanitizeForOutput(result.audioMix),
+          runtimeCards: sanitizeForOutput(result.runtimeCards),
+          cutCount: result.cutCount,
+          narrationSegmentCount: result.narrationSegmentCount,
+          musicUsed: result.musicUsed,
+          renderRuntime: result.renderRuntime,
+          networkUsed: false,
+          paidCalls: result.paidCalls,
+        },
+      }
+    } catch (cause) {
+      throw this.mapEditError(cause)
+    }
+  }
+
+  private isEditStageManaged(projectId: string): boolean {
+    const project = this.repo.getProject(projectId)
+    if (!project) return true
+    try {
+      const loaded = this.pipeline?.loadManifest(project.pipeline)
+      if (loaded) {
+        const hasEdit = loaded.view.stages.some((stage) => stage.name === 'edit' && stage.produces.includes('edit_decisions'))
+        if (!hasEdit) return false
+        if (loaded.view.stages.some((stage) => ['proposal', 'script', 'scene_plan', 'assets'].includes(stage.name))) return true
+      }
+    } catch {
+      return true
+    }
+    return this.repo.listArtifacts(projectId, { type: 'edit_decisions' }).length > 0
+  }
+
+  private mapEditError(cause: unknown): unknown {
+    if (cause instanceof EditError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async generateCompose(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.composeService) {
+      throw new OpenMontageApiError('COMPOSE_SERVICE_UNAVAILABLE', '未配置成片渲染服务', 503)
+    }
+    const requestPayload = { projectId }
+    return this.runIdempotentAsync('project.compose', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.composeService!.generate(projectId)
+        return {
+          status: 201,
+          projectId,
+          response: {
+            artifact: sanitizeForOutput(result.artifact),
+            artifactId: result.artifact.id,
+            renderReportArtifactId: result.renderReportArtifactId,
+            finalReviewArtifactId: result.finalReviewArtifactId,
+            finalReviewArtifact: result.finalReviewArtifact ? sanitizeForOutput(result.finalReviewArtifact) : null,
+            renderReport: sanitizeForOutput(result.renderReport),
+            finalReview: sanitizeForOutput(result.finalReview),
+            composeRevision: result.composeRevision,
+            bundleHash: result.bundleHash,
+            approvalStatus: result.approvalStatus,
+            approvalRequired: result.approvalRequired,
+            qcPassed: result.qcPassed,
+            qc: sanitizeForOutput(result.qc),
+            output: sanitizeForOutput(result.output),
+            renderRuntime: result.renderRuntime,
+            rendererFamily: result.rendererFamily,
+            attempt: result.attempt,
+            networkUsed: false,
+            paidCalls: result.paidCalls,
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapComposeError(cause)
+      }
+    })
+  }
+
+  async getCompose(projectId: string, artifactId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.composeService) {
+      throw new OpenMontageApiError('COMPOSE_SERVICE_UNAVAILABLE', '未配置成片渲染服务', 503)
+    }
+    try {
+      const result = await this.composeService.read(projectId, artifactId)
+      return {
+        status: 200,
+        response: {
+          artifact: sanitizeForOutput(result.artifact),
+          artifactId: result.artifact.id,
+          renderReportArtifactId: result.artifact.id,
+          finalReviewArtifactId: result.finalReviewArtifact?.id ?? null,
+          finalReviewArtifact: result.finalReviewArtifact ? sanitizeForOutput(result.finalReviewArtifact) : null,
+          renderReport: sanitizeForOutput(result.renderReport),
+          finalReview: sanitizeForOutput(result.finalReview),
+          composeRevision: result.composeRevision,
+          bundleHash: result.bundleHash,
+          approvalStatus: result.approvalStatus,
+          qcPassed: result.qcPassed,
+          qc: sanitizeForOutput(result.qc),
+          output: sanitizeForOutput(result.output),
+          renderRuntime: result.renderRuntime,
+          rendererFamily: result.rendererFamily,
+          attempt: result.attempt,
+          networkUsed: false,
+          paidCalls: result.paidCalls,
+        },
+      }
+    } catch (cause) {
+      throw this.mapComposeError(cause)
+    }
+  }
+
+  private isComposeStageManaged(projectId: string): boolean {
+    const project = this.repo.getProject(projectId)
+    if (!project) return true
+    try {
+      const loaded = this.pipeline?.loadManifest(project.pipeline)
+      if (loaded) {
+        const hasCompose = loaded.view.stages.some((stage) => stage.name === 'compose' && stage.produces.includes('render_report'))
+        if (!hasCompose) return false
+        if (loaded.view.stages.some((stage) => ['proposal', 'script', 'scene_plan', 'assets', 'edit'].includes(stage.name))) return true
+      }
+    } catch {
+      return true
+    }
+    return this.repo.listArtifacts(projectId, { type: 'render_report' }).length > 0
+  }
+
+  private mapComposeError(cause: unknown): unknown {
+    if (cause instanceof ComposeError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  private mapDeliveryError(cause: unknown): unknown {
+    if (cause instanceof DeliveryError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async getDelivery(projectId: string, artifactId?: string): Promise<OpenMontageApiResult> {
+    this.requireProject(projectId)
+    if (!this.delivery) {
+      throw new OpenMontageApiError('DELIVERY_SERVICE_UNAVAILABLE', '未配置成片交付服务', 503)
+    }
+    try {
+      const inspection = await this.delivery.inspect(projectId, artifactId)
+      return {
+        status: 200,
+        response: {
+          ...(sanitizeForOutput(inspection) as JsonObject),
+          snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+        },
+      }
+    } catch (cause) {
+      throw this.mapDeliveryError(cause)
+    }
+  }
+
+  async exportDelivery(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const parsed = assertAllowedObject(body, new Set(['clientRequestId', 'deliverables']), 'body')
+    assertNoSecretKeys(parsed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.delivery) {
+      throw new OpenMontageApiError('DELIVERY_SERVICE_UNAVAILABLE', '未配置成片交付服务', 503)
+    }
+    const deliverables = parsed.deliverables
+    const requestPayload = { projectId, deliverables: deliverables ?? null }
+    return this.runIdempotentAsync('project.delivery.export', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.delivery!.exportDeliverables(projectId, Array.isArray(deliverables)
+          ? { deliverables: deliverables as import('../storage/videoProjectRepository').VideoDeliveryKind[] }
+          : {})
+        return {
+          status: 201,
+          projectId,
+          response: {
+            ...(sanitizeForOutput(result) as JsonObject),
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapDeliveryError(cause)
+      }
+    })
+  }
+
+  async importDeliveryAssets(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const parsed = assertAllowedObject(body, new Set(['clientRequestId', 'deliverables']), 'body')
+    assertNoSecretKeys(parsed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (!this.delivery) {
+      throw new OpenMontageApiError('DELIVERY_SERVICE_UNAVAILABLE', '未配置成片交付服务', 503)
+    }
+    const deliverables = parsed.deliverables
+    const requestPayload = { projectId, deliverables: deliverables ?? null }
+    return this.runIdempotentAsync('project.delivery.import', key, requestPayload, projectId, async () => {
+      const project = this.requireProject(projectId)
+      if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+      try {
+        const result = await this.delivery!.importToLibrary(projectId, Array.isArray(deliverables)
+          ? { deliverables: deliverables as import('../storage/videoProjectRepository').VideoDeliveryKind[] }
+          : {})
+        return {
+          status: 201,
+          projectId,
+          response: {
+            ...(sanitizeForOutput(result) as JsonObject),
+            snapshot: buildOpenMontageSnapshot(this.repo, projectId),
+          },
+        }
+      } catch (cause) {
+        throw this.mapDeliveryError(cause)
+      }
+    })
+  }
+
+  private isScriptStageManaged(projectId: string): boolean {
+    const project = this.repo.getProject(projectId)
+    if (!project) return true
+    try {
+      const loaded = this.pipeline?.loadManifest(project.pipeline)
+      if (loaded?.view.stages.some((stage) => stage.name === 'proposal')) return true
+    } catch {
+      return true
+    }
+    return this.repo.listArtifacts(projectId, { type: 'script' }).length > 0
+  }
+
+  private isScenePlanStageManaged(projectId: string): boolean {
+    const project = this.repo.getProject(projectId)
+    if (!project) return true
+    try {
+      const loaded = this.pipeline?.loadManifest(project.pipeline)
+      if (loaded) {
+        const hasScenePlan = loaded.view.stages.some((stage) => stage.name === 'scene_plan')
+        if (!hasScenePlan) return false
+        if (loaded.view.stages.some((stage) => stage.name === 'proposal' || stage.name === 'script')) return true
+      }
+    } catch {
+      return true
+    }
+    return this.repo.listArtifacts(projectId, { type: 'scene_plan' }).length > 0
+  }
+
+  private isAssetStageManaged(projectId: string): boolean {
+    const project = this.repo.getProject(projectId)
+    if (!project) return true
+    try {
+      const loaded = this.pipeline?.loadManifest(project.pipeline)
+      if (loaded) {
+        const hasAssets = loaded.view.stages.some((stage) => stage.name === 'assets' && stage.produces.includes('asset_manifest'))
+        if (!hasAssets) return false
+        if (loaded.view.stages.some((stage) => stage.name === 'proposal' || stage.name === 'script' || stage.name === 'scene_plan')) return true
+      }
+    } catch {
+      return true
+    }
+    return this.repo.listArtifacts(projectId, { type: 'asset_manifest' }).length > 0
+  }
+
+  private mapScenePlanError(cause: unknown): unknown {
+    if (cause instanceof ScenePlanError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  private mapAssetError(cause: unknown): unknown {
+    if (cause instanceof AssetError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  private mapScriptError(cause: unknown): unknown {
+    if (cause instanceof ScriptError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  private mapProposalError(cause: unknown): unknown {
+    if (cause instanceof ProposalError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  private async runIdempotentAsync(
+    scope: string,
+    clientRequestId: string,
+    requestPayload: unknown,
+    projectId: string | null | undefined,
+    execute: () => Promise<OperationExecution>,
+  ): Promise<OpenMontageApiResult> {
+    const requestHash = sha256Hex(canonicalJson(requestPayload))
+    const existing = this.repo.getOperation(scope, clientRequestId)
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        throw new OpenMontageApiError('IDEMPOTENCY_CONFLICT', 'clientRequestId 已用于不同的请求内容')
+      }
+      return {
+        status: existing.statusCode,
+        response: {
+          ...(sanitizeForOutput(existing.response) as JsonObject),
+          duplicate: true,
+        },
+      }
+    }
+    const operationKey = JSON.stringify([scope, clientRequestId])
+    const pending = this.inFlightOperations.get(operationKey)
+    if (pending) {
+      if (pending.requestHash !== requestHash) {
+        throw new OpenMontageApiError('IDEMPOTENCY_CONFLICT', 'clientRequestId 已用于不同的请求内容')
+      }
+      const execution = await pending.promise
+      return {
+        status: execution.status,
+        response: {
+          ...(sanitizeForOutput(execution.response) as JsonObject),
+          duplicate: true,
+        },
+      }
+    }
+    const promise = execute()
+    this.inFlightOperations.set(operationKey, { requestHash, promise })
+    try {
+      const execution = await promise
+      const response = sanitizeForOutput(execution.response) as JsonObject
+      this.repo.recordOperation({
+        scope,
+        clientRequestId,
+        projectId: execution.projectId === undefined ? projectId ?? null : execution.projectId,
+        requestHash,
+        statusCode: execution.status,
+        response,
+      })
+      return {
+        status: execution.status,
+        response: { ...response, duplicate: false },
+      }
+    } finally {
+      const current = this.inFlightOperations.get(operationKey)
+      if (current?.promise === promise) this.inFlightOperations.delete(operationKey)
+    }
+  }
+
+  private buildSettingsPatch(source: JsonObject, existing: JsonObject): JsonObject {
+    const patch: JsonObject = {}
+    if (source.topic !== undefined) patch.topic = requireNonEmptyString(source.topic, 'topic', 4000)
+    if (source.language !== undefined) {
+      const language = requireNonEmptyString(source.language, 'language', 35)
+      if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(language)) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'language 必须为合法的语言标记，例如 zh-CN')
+      }
+      patch.language = language
+    }
+    if (source.durationSec !== undefined) {
+      const duration = source.durationSec
+      if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0 || duration > 7200) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'durationSec 必须是 0 到 7200 之间的有限正数')
+      }
+      patch.durationSec = duration
+    }
+    if (source.aspectRatio !== undefined) {
+      const ratio = requireNonEmptyString(source.aspectRatio, 'aspectRatio', 20)
+      const match = /^([1-9]\d?):([1-9]\d?)$/.exec(ratio)
+      if (!match) throw new OpenMontageApiError('VALIDATION_ERROR', 'aspectRatio 必须为 宽:高 形式，例如 9:16')
+      patch.aspectRatio = ratio
+    }
+    if (source.fps !== undefined) {
+      const fps = source.fps
+      if (typeof fps !== 'number' || !Number.isInteger(fps) || fps < 1 || fps > 120) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'fps 必须是 1 到 120 之间的整数')
+      }
+      patch.fps = fps
+    }
+    if (source.budget !== undefined) {
+      patch.budget = parseBudget(source.budget)
+    }
+    if (source.sourceAssetIds !== undefined) {
+      patch.sourceAssetIds = parseSourceAssetIds(source.sourceAssetIds)
+    }
+    if (source.providerPreferences !== undefined) {
+      patch.providerPreferences = parseProviderPreferences(source.providerPreferences)
+    }
+    if (source.researchSources !== undefined) {
+      patch.researchSources = parseResearchSources(source.researchSources)
+    }
+    assertNoSecretKeys(patch, 'settings')
+    void existing
+    return patch
+  }
+
+  private validateSourceAssets(value: unknown): void {
+    if (!Array.isArray(value) || !this.assets) return
+    for (const item of value) {
+      if (typeof item !== 'string') continue
+      const asset = this.assets.getById(item)
+      if (!asset || asset.deletedAt) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', `引用的素材不存在: ${redactBridgeText(item)}`)
+      }
+      if (isPrivateAsset(asset)) {
+        throw new OpenMontageApiError('FORBIDDEN', '私有素材不能引用到视频项目')
+      }
+    }
+  }
+
+  private resolveArtifactHash(projectId: string, stage: VideoStageRecord, provided: unknown): string {
+    const expected = stage.checkpointHash && stage.checkpointHash.trim()
+      ? stage.checkpointHash.trim()
+      : this.computeStageArtifactsHash(projectId, stage)
+    if (provided !== undefined) {
+      const hash = requireNonEmptyString(provided, 'artifactHash', 128)
+      if (hash !== expected) {
+        throw new OpenMontageApiError('APPROVAL_HASH_MISMATCH', '审批产物哈希与当前待审批产物不一致', 409, { field: 'artifactHash' })
+      }
+    }
+    return expected
+  }
+
+  private computeStageArtifactsHash(projectId: string, stage: VideoStageRecord): string {
+    const artifacts = this.repo.listArtifacts(projectId, { stageKey: stage.stageKey })
+      .filter((item) => item.artifactRevision === stage.stageRevision || stage.stageRevision > 0)
+    if (!stage.checkpointRef && artifacts.length === 0) {
+      throw new OpenMontageApiError('ARTIFACT_INVALID', '阶段尚无可批准的检查点或产物哈希')
+    }
+    return sha256Hex(canonicalJson({
+      stageKey: stage.stageKey,
+      stageRevision: stage.stageRevision,
+      checkpointRef: stage.checkpointRef,
+      artifacts: artifacts
+        .map((item) => ({
+          type: item.type,
+          artifactRevision: item.artifactRevision,
+          relativePath: item.relativePath,
+          sha256: item.sha256,
+        }))
+        .sort((a, b) => `${a.type}:${a.relativePath}`.localeCompare(`${b.type}:${b.relativePath}`)),
+    }))
+  }
+
+  private resolveBudgetHash(project: VideoProjectRecord, provided: unknown): string {
+    const expected = sha256Hex(canonicalJson(project.settings.budget ?? null))
+    if (provided !== undefined) {
+      const hash = requireNonEmptyString(provided, 'budgetHash', 128)
+      if (hash !== expected) {
+        throw new OpenMontageApiError('APPROVAL_HASH_MISMATCH', '审批预算哈希与当前项目预算不一致', 409, { field: 'budgetHash' })
+      }
+    }
+    return expected
+  }
+
+  private assertBudgetAvailable(project: VideoProjectRecord): void {
+    this.assertCostProtectionAllows(project)
+  }
+
+  private assertCostProtectionAllows(project: VideoProjectRecord): void {
+    if (project.status === 'needs_reconciliation') {
+      throw new OpenMontageApiError(
+        'COST_RECONCILIATION_REQUIRED',
+        '项目处于待对账状态，禁止继续执行、恢复、重试或审批；请先核对远端任务与费用记录',
+        409,
+        { projectStatus: project.status },
+      )
+    }
+    const costs = this.repo.listCosts(project.id)
+    try {
+      assertNoUnreconciledCosts(costs)
+      const budget = parseStrictBudget(project.settings.budget)
+      if (budget) assertBudgetAllowsAdditional(costs, budget)
+    } catch (cause) {
+      if (cause instanceof CostProtectionError) {
+        throw new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+      }
+      throw cause
+    }
+  }
+
+  private reconcileCancelledCosts(projectId: string): { cancelled: number; unknown: number; needsReconciliation: boolean } {
+    let cancelled = 0
+    let unknown = 0
+    for (const cost of this.repo.listCosts(projectId)) {
+      if (cost.status === 'reserved') {
+        this.repo.settleCost(cost.operationId, { status: 'cancelled' })
+        cancelled += 1
+      } else if (cost.status === 'submitted') {
+        this.repo.settleCost(cost.operationId, { status: 'unknown' })
+        unknown += 1
+      }
+    }
+    return { cancelled, unknown, needsReconciliation: unknown > 0 }
+  }
+
+  private pickLegalStage(projectId: string, currentStage: string | null): VideoStageRecord {
+    const stages = this.repo.listStages(projectId)
+    const latestByKey = new Map<string, VideoStageRecord>()
+    for (const stage of stages) {
+      const existing = latestByKey.get(stage.stageKey)
+      if (!existing || stage.stageRevision > existing.stageRevision) latestByKey.set(stage.stageKey, stage)
+    }
+    const legal = [...latestByKey.values()].filter((stage) => (
+      ['pending', 'approved', 'failed', 'paused', 'cancelled'].includes(stage.status)
+    ))
+    if (legal.length === 0) {
+      throw new OpenMontageApiError('NO_LEGAL_STAGE', '项目没有可执行的合法阶段')
+    }
+    if (currentStage) {
+      const preferred = legal.find((stage) => stage.stageKey === currentStage)
+      if (preferred) return preferred
+    }
+    return legal[0]
+  }
+
+  private latestStageRevision(projectId: string, stageKey: string): number {
+    const stages = this.repo.listStages(projectId).filter((stage) => stage.stageKey === stageKey)
+    if (stages.length === 0) throw new OpenMontageApiError('STAGE_NOT_FOUND', '视频阶段不存在')
+    return stages.reduce((max, stage) => Math.max(max, stage.stageRevision), 0)
+  }
+
+  private requireProject(projectId: string): VideoProjectRecord {
+    const id = requireNonEmptyString(projectId, 'projectId', 200)
+    const project = this.repo.getProject(id)
+    if (!project) throw new OpenMontageApiError('PROJECT_NOT_FOUND', '视频项目不存在')
+    return project
+  }
+
+  private requireStage(projectId: string, stageKey: string, stageRevision: number): VideoStageRecord {
+    const stage = this.repo.getStage(projectId, stageKey, stageRevision)
+    if (!stage) throw new OpenMontageApiError('STAGE_NOT_FOUND', '视频阶段不存在')
+    return stage
+  }
+
+  private findActiveStageTask(projectId: string): TaskRecord | null {
+    const active = this.tasks.listActiveByKind('openmontage-stage')
+      .filter((task) => taskPayloadProjectId(task) === projectId)
+    return active[0] ?? null
+  }
+}
+
+export function buildOpenMontageSnapshot(repo: VideoProjectRepository, projectId: string): JsonObject {
+  const project = repo.getProject(projectId)
+  if (!project) throw new OpenMontageApiError('PROJECT_NOT_FOUND', '视频项目不存在')
+  const bounds = repo.eventSeqBounds(projectId)
+  const stages = repo.listStages(projectId)
+  const artifacts = repo.listArtifacts(projectId)
+  const costs = repo.listCosts(projectId)
+  const runs = repo.listRuns(projectId)
+  const activeRun = repo.getActiveRun(projectId)
+  const costSummary = buildCostSummary({ project, costs, artifacts, activeRun })
+  const snapshot = {
+    project,
+    revision: project.revision,
+    stages,
+    artifacts,
+    approvals: repo.listApprovals(projectId),
+    costs,
+    runs,
+    activeRun,
+    costSummary,
+    lastEventSeq: bounds.latest,
+  }
+  return sanitizeForOutput(snapshot) as JsonObject
+}
+
+export function sanitizeForOutput(value: unknown, depth = 0, state: { truncated: boolean } = { truncated: false }): unknown {
+  if (typeof value === 'string') {
+    const redacted = redactBridgeText(value)
+    if (redacted.length > MAX_STRING_LENGTH) {
+      state.truncated = true
+      return `${redacted.slice(0, MAX_STRING_LENGTH)}…`
+    }
+    return redacted
+  }
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value)
+  if (typeof value === 'boolean' || value === null || value === undefined) return value ?? null
+  if (Array.isArray(value)) {
+    if (value.length > 500) state.truncated = true
+    return value.slice(0, 500).map((item) => sanitizeForOutput(item, depth + 1, state))
+  }
+  if (isPlainObject(value)) {
+    if (depth >= 8) {
+      state.truncated = true
+      return '[TRUNCATED]'
+    }
+    const out: JsonObject = {}
+    const keys = Object.keys(value)
+    if (keys.length > 200) state.truncated = true
+    for (const key of keys.slice(0, 200)) {
+      if (SECRET_KEY_PATTERN.test(key)) {
+        out[key] = '[REDACTED]'
+        continue
+      }
+      out[key] = sanitizeForOutput(value[key], depth + 1, state)
+    }
+    if (state.truncated) out.truncated = true
+    return out
+  }
+  return String(value)
+}
+
+function assertAllowedObject(value: unknown, allowedKeys: Set<string>, field: string): JsonObject {
+  if (!isPlainObject(value)) throw new OpenMontageApiError('INVALID_BODY', `${field} 必须是 JSON 对象`)
+  for (const key of Object.keys(value)) {
+    if (!allowedKeys.has(key)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 包含不支持的字段: ${redactBridgeText(key)}`)
+    }
+  }
+  return value
+}
+
+function assertNoSecretKeys(value: unknown, field: string): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertNoSecretKeys(item, `${field}[${index}]`))
+    return
+  }
+  if (!isPlainObject(value)) return
+  for (const [key, child] of Object.entries(value)) {
+    if (SECRET_KEY_PATTERN.test(key)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 不能包含敏感字段: ${redactBridgeText(key)}`)
+    }
+    assertNoSecretKeys(child, `${field}.${key}`)
+  }
+}
+
+function requireClientRequestId(value: string): string {
+  if (typeof value !== 'string') {
+    throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 clientRequestId 或 Idempotency-Key')
+  }
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > MAX_CLIENT_REQUEST_ID_LENGTH || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', `clientRequestId 必须是 1-${MAX_CLIENT_REQUEST_ID_LENGTH} 个可打印字符`)
+  }
+  return trimmed
+}
+
+function requireNonEmptyString(value: unknown, field: string, maxLength = MAX_STRING_LENGTH): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 必须是非空字符串`)
+  }
+  const trimmed = value.trim()
+  if (trimmed.length > maxLength) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 长度超过 ${maxLength}`)
+  }
+  return trimmed
+}
+
+function requireOptionalString(value: unknown, field: string, maxLength = MAX_STRING_LENGTH): string {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 必须是字符串`)
+  const trimmed = value.trim()
+  if (trimmed.length > maxLength) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 长度超过 ${maxLength}`)
+  }
+  return trimmed
+}
+
+function requirePositiveInteger(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 必须是正整数`)
+  }
+  return value
+}
+
+function requirePriority(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -100 || value > 100) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', 'priority 必须是 -100 到 100 之间的整数')
+  }
+  return value
+}
+
+function parseBudget(value: unknown): JsonObject {
+  const budget = assertAllowedObject(value, BUDGET_KEYS, 'budget')
+  assertNoSecretKeys(budget, 'budget')
+  const currency = requireNonEmptyString(budget.currency, 'budget.currency', 3)
+  if (!/^[A-Z]{3}$/.test(currency)) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', 'budget.currency 必须是 3 位大写货币代码')
+  }
+  if (typeof budget.capMinor !== 'number' || !Number.isInteger(budget.capMinor) || budget.capMinor < 0) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', 'budget.capMinor 必须是非负整数最小货币单位')
+  }
+  const requirePaidApproval = budget.requirePaidApproval === undefined ? true : budget.requirePaidApproval
+  if (typeof requirePaidApproval !== 'boolean') {
+    throw new OpenMontageApiError('VALIDATION_ERROR', 'budget.requirePaidApproval 必须是布尔值')
+  }
+  return { currency, capMinor: budget.capMinor, requirePaidApproval }
+}
+
+function parseSourceAssetIds(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new OpenMontageApiError('VALIDATION_ERROR', 'sourceAssetIds 必须是数组')
+  if (value.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'sourceAssetIds 数量超过 200')
+  const ids: string[] = []
+  const seen = new Set<string>()
+  for (const item of value) {
+    const id = requireNonEmptyString(item, 'sourceAssetIds[]', 200)
+    if (!seen.has(id)) {
+      seen.add(id)
+      ids.push(id)
+    }
+  }
+  return ids
+}
+
+function parseProviderPreferences(value: unknown): JsonObject {
+  if (!isPlainObject(value)) throw new OpenMontageApiError('VALIDATION_ERROR', 'providerPreferences 必须是 JSON 对象')
+  assertNoSecretKeys(value, 'providerPreferences')
+  const entries = Object.entries(value)
+  if (entries.length > 50) throw new OpenMontageApiError('VALIDATION_ERROR', 'providerPreferences 字段过多')
+  const out: JsonObject = {}
+  for (const [key, raw] of entries) {
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(key)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', `providerPreferences 键名不合法: ${redactBridgeText(key)}`)
+    }
+    out[key] = requireNonEmptyString(raw, `providerPreferences.${key}`, 200)
+  }
+  return out
+}
+
+function parseResearchSources(value: unknown): JsonObject[] {
+  try {
+    return normalizeResearchSources(value) as unknown as JsonObject[]
+  } catch (cause) {
+    if (cause instanceof ResearchError) {
+      throw new OpenMontageApiError('RESEARCH_SOURCES_INVALID', cause.message, 422, cause.details)
+    }
+    throw cause
+  }
+}
+
+function parseBooleanQuery(value: string | null | undefined, field: string): boolean | undefined {
+  if (value === null || value === undefined || value.trim() === '') return undefined
+  const normalized = value.trim().toLowerCase()
+  if (['1', 'true'].includes(normalized)) return true
+  if (['0', 'false'].includes(normalized)) return false
+  throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 必须是 true 或 false`)
+}
+
+function parseIntegerQuery(
+  value: string | null | undefined,
+  field: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (value === null || value === undefined || value.trim() === '') return fallback
+  if (!/^\d+$/.test(value.trim())) throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 必须是非负整数`)
+  const parsed = Number(value.trim())
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new OpenMontageApiError('VALIDATION_ERROR', `${field} 超出允许范围`)
+  }
+  return parsed
+}
+
+function taskPayloadProjectId(task: TaskRecord): string | null {
+  const payload = task.queuePayload
+  if (!isPlainObject(payload)) return null
+  return typeof payload.projectId === 'string' ? payload.projectId : null
+}
+
+function taskPayloadStageKey(task: TaskRecord): string | null {
+  const payload = task.queuePayload
+  if (!isPlainObject(payload)) return null
+  return typeof payload.stageKey === 'string' ? payload.stageKey : null
+}
+
+function isPlainObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function sha256Hex(input: string): string {
+  return createHash('sha256').update(input, 'utf8').digest('hex')
+}
+
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
+    return JSON.stringify(value)
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`
+  }
+  if (isPlainObject(value)) {
+    const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort()
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`
+  }
+  return 'null'
+}

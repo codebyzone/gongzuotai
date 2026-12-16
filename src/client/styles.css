@@ -1906,6 +1906,7 @@
 
 .pa-root .pa-segmented {
   display: flex;
+  flex-wrap: wrap;
   padding: 3px;
   background: color-mix(in srgb, var(--pa-surface-ink) 72.0%, transparent);
   border: 1px solid var(--pa-border-soft);

@@ -301,4 +301,52 @@ describe('DeepSeek Harness plugin end-to-end', () => {
     expect(museHits[0].auth).toBe('Bearer test-key')
     expect(museHits[0].model).toBe('muse-spark')
   })
+
+  it('keeps other workshops working without an OpenMontage engine and honors the feature flag', async () => {
+    const disabledRoot = join(tmpdir(), `paipiange-om-disabled-${randomUUID()}`)
+    const enabledRoot = join(tmpdir(), `paipiange-om-missing-${randomUUID()}`)
+    roots.push(disabledRoot, enabledRoot)
+
+    const disabled = createHarness({ holdRestartTask: false })
+    cleanups.push(disabled.cleanup)
+    await apply(disabled.context, { dataRoot: disabledRoot, openmontageEnabled: false })
+    const disabledBase = await startHarnessServer(disabled.routes)
+    expect((await fetch(`${disabledBase}/api/paipiange.openmontage.engine`)).status).toBe(404)
+    expect((await api(disabledBase, '.health')).status).toBe(200)
+
+    const enabled = createHarness({ holdRestartTask: false })
+    cleanups.push(enabled.cleanup)
+    await apply(enabled.context, { dataRoot: enabledRoot })
+    const base = await startHarnessServer(enabled.routes)
+    expect((await fetch(`${base}/api/paipiange.openmontage.engine`)).status).toBe(401)
+    const openMontageTasks = await api<{ tasks: unknown[] }>(base, '.tasks?kind=openmontage-stage')
+    expect(openMontageTasks.status).toBe(200)
+    expect(openMontageTasks.data.tasks).toEqual([])
+    const invalidKindTasks = await api<{ tasks: unknown[] }>(base, '.tasks?kind=invalid-kind')
+    expect(invalidKindTasks.status).toBe(200)
+    expect(invalidKindTasks.data.tasks).toEqual([])
+
+    const diagnostics = await api<{
+      engine: {
+        status: string
+        ready: boolean
+        policy: { installMode: string; autoInstall: boolean; modifiesGlobalPath: boolean }
+        probes: { repo: { status: string }; agent: { status: string } }
+        issues: string[]
+      }
+    }>(base, '.openmontage.engine')
+    expect(diagnostics.status).toBe(200)
+    expect(diagnostics.data.engine.policy).toEqual({ installMode: 'opt-in', autoInstall: false, modifiesGlobalPath: false })
+    expect(diagnostics.data.engine.ready).toBe(false)
+    expect(diagnostics.data.engine.status).toBe('unavailable')
+    expect(diagnostics.data.engine.probes.repo.status).toBe('missing')
+    expect(diagnostics.data.engine.probes.agent.status).toBe('missing')
+    expect(diagnostics.data.engine.issues.join('\n')).toContain('未找到引擎仓库')
+
+    const creation = await api<{ creation: { id: string } }>(base, '.creations', {
+      method: 'POST',
+      body: JSON.stringify({ studio: 'article', title: '无引擎回归测试', topic: '无引擎正常工作', content: '正文' }),
+    })
+    expect(creation.status).toBe(201)
+  })
 })

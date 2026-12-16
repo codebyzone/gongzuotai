@@ -1,0 +1,740 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { error, json, type ApiDeps, type RegisterRoute } from './shared'
+import {
+  OpenMontageApiError,
+  OpenMontageApiService,
+  buildOpenMontageSnapshot,
+  httpStatusForOpenMontageCode,
+  sanitizeForOutput,
+} from '../../openmontage/OpenMontageApiService'
+import { OpenMontageStageError } from '../../openmontage/OpenMontageStageQueue'
+import { ResearchError } from '../../openmontage/ResearchBrief'
+import { ProposalError } from '../../openmontage/Proposal'
+import { ScriptError } from '../../openmontage/Script'
+import { ScenePlanError } from '../../openmontage/ScenePlan'
+import { AssetError } from '../../openmontage/Asset'
+import { EditError } from '../../openmontage/Edit'
+import { ComposeError } from '../../openmontage/Compose'
+import { DeliveryError, type DeliveryMediaResult } from '../../openmontage/Delivery'
+import { redactBridgeText } from '../../openmontage/BridgeClient'
+import { startSse } from '../../textgen/sse'
+import { VideoProjectRepositoryError, type VideoProjectRepository } from '../../storage/videoProjectRepository'
+
+type JsonObject = Record<string, unknown>
+type FetchHandler = (request: Request) => Promise<Response> | Response
+
+function failurePayload(cause: unknown): { status: number; body: { error: string; code: string; details?: Record<string, unknown> } } {
+  if (cause instanceof OpenMontageApiError) {
+    return {
+      status: cause.status,
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof VideoProjectRepositoryError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code },
+    }
+  }
+  if (cause instanceof OpenMontageStageError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code },
+    }
+  }
+  if (cause instanceof ResearchError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof ProposalError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof ScriptError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof ScenePlanError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof AssetError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof EditError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof ComposeError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof DeliveryError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  const message = redactBridgeText(cause instanceof Error ? cause.message : String(cause))
+  return { status: 500, body: { error: message || 'OpenMontage 请求失败', code: 'INTERNAL_ERROR' } }
+}
+
+interface ComposeJobRecord {
+  projectId: string
+  clientRequestId: string
+  state: 'running' | 'succeeded' | 'failed'
+  startedAt: string
+  finishedAt: string | null
+  status: number | null
+  response: JsonObject | null
+  error: { error: string; code: string; details?: Record<string, unknown> } | null
+}
+
+function composeJobView(job: ComposeJobRecord) {
+  return {
+    projectId: job.projectId,
+    clientRequestId: job.clientRequestId,
+    state: job.state,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    ...(job.status !== null ? { status: job.status } : {}),
+    ...(job.response ? { response: job.response } : {}),
+    ...(job.error ? { error: job.error } : {}),
+  }
+}
+
+function failureResponse(cause: unknown): Response {
+  const failure = failurePayload(cause)
+  return json(failure.body, failure.status)
+}
+
+async function readJsonBody(request: Request): Promise<JsonObject> {
+  const raw = await request.text()
+  if (!raw.trim()) throw new OpenMontageApiError('INVALID_BODY', '请求体必须为 JSON 对象')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new OpenMontageApiError('INVALID_BODY', '请求体不是有效的 JSON')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new OpenMontageApiError('INVALID_BODY', '请求体必须为 JSON 对象')
+  }
+  return parsed as JsonObject
+}
+
+function requestKey(request: Request, body: JsonObject): string {
+  const fromBody = body.clientRequestId
+  if (fromBody !== undefined) return typeof fromBody === 'string' ? fromBody : ''
+  const headerKey = request.headers.get('idempotency-key') ?? request.headers.get('x-idempotency-key')
+  return headerKey ?? ''
+}
+
+function requireProjectId(url: URL): string {
+  const id = (url.searchParams.get('id') ?? url.searchParams.get('projectId') ?? '').trim()
+  if (!id) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少项目 ID')
+  if (id.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', '项目 ID 过长')
+  return id
+}
+
+function wrapHandler(handler: (request: Request, url: URL) => Promise<Response> | Response): FetchHandler {
+  return async (request) => {
+    try {
+      return await handler(request, new URL(request.url))
+    } catch (cause) {
+      return failureResponse(cause)
+    }
+  }
+}
+
+export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute) {
+  const engine = deps.openmontageEngine
+  const installer = deps.openmontageInstaller
+
+  if (engine) {
+    register('/api/paipiange.openmontage.engine', ['GET'], async () => json({ engine: await engine.diagnose() }))
+  }
+  if (engine && installer) {
+    register('/api/paipiange.openmontage.install', ['GET', 'POST'], async (request) => {
+      if (request.method === 'GET') return json({ install: installer.getStatus() })
+      const body = await request.json().catch(() => null) as { confirm?: unknown; reinstall?: unknown } | null
+      if (!body || body.confirm !== true) return error('需要显式确认后才能安装 OpenMontage 引擎（confirm: true）', 422)
+      try {
+        const install = installer.startInstall({ confirm: true, reinstall: body.reinstall === true })
+        return json({ install }, 202)
+      } catch (cause) {
+        const code = (cause as { code?: string }).code
+        const message = cause instanceof Error ? cause.message : String(cause)
+        if (code === 'INSTALL_IN_PROGRESS') return error(message, 409)
+        if (code === 'CONFIRMATION_REQUIRED') return error(message, 422)
+        return error(message, 500)
+      }
+    })
+
+    register('/api/paipiange.openmontage.install.cancel', ['POST'], async () => {
+      try {
+        const install = await installer.cancel()
+        return json({ install })
+      } catch (cause) {
+        return error(cause instanceof Error ? cause.message : String(cause), 500)
+      }
+    })
+  }
+
+  const repo = deps.openmontageRepo
+  const stageQueue = deps.openmontageStageQueue
+  if (!repo || !stageQueue) return
+
+  const api = new OpenMontageApiService({
+    repo,
+    tasks: deps.tasks,
+    stageQueue,
+    assets: deps.assets,
+    engine,
+    installer,
+    pipeline: deps.openmontagePipeline,
+    workspace: deps.openmontageWorkspace,
+    research: deps.openmontageResearch,
+    proposal: deps.openmontageProposal,
+    script: deps.openmontageScript,
+    scenePlan: deps.openmontageScenePlan,
+    assetService: deps.openmontageAssets,
+    editService: deps.openmontageEdit,
+    composeService: deps.openmontageCompose,
+    delivery: deps.openmontageDelivery,
+  })
+
+  const route = (
+    path: string,
+    methods: string[],
+    handler: (request: Request, url: URL) => Promise<Response> | Response,
+  ) => register(path, methods, wrapHandler(handler))
+
+  const composeJobs = new Map<string, ComposeJobRecord>()
+
+  route('/api/paipiange.openmontage.status', ['GET'], async () => {
+    const result = await api.getStatus()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.capabilities', ['GET'], async () => {
+    const result = await api.getCapabilities()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.pipelines', ['GET'], async (_request, url) => {
+    const refresh = parseRefresh(url)
+    const result = await api.listPipelines({ refresh })
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.pipeline', ['GET'], async (_request, url) => {
+    const name = (url.searchParams.get('name') ?? '').trim()
+    if (!name) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少流水线名称')
+    const result = await api.getPipeline(name, { refresh: parseRefresh(url) })
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.projects', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const result = api.listProjects({
+        status: url.searchParams.get('status'),
+        includeArchived: url.searchParams.get('includeArchived'),
+        limit: url.searchParams.get('limit'),
+        offset: url.searchParams.get('offset'),
+      })
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.createProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project', ['GET', 'PATCH', 'DELETE'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    if (request.method === 'GET') {
+      const result = api.getProject(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    const result = request.method === 'PATCH'
+      ? await api.updateProject(projectId, body, key)
+      : api.deleteProject(projectId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.run', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.runProject(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.approve', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.approveProject(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.reject', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.rejectProject(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.pause', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = api.pauseProject(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.resume', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.resumeProject(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.cancel', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = api.cancelProject(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.retry', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.retryProject(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.research', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.generateResearchBrief(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.artifact', ['GET', 'PATCH'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+    if (request.method === 'GET') {
+      if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+      const result = await api.getResearchArtifact(projectId, artifactId || undefined)
+      return json(result.response, result.status)
+    }
+    if (!artifactId) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 artifactId')
+    if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+    const body = await readJsonBody(request)
+    const result = await api.updateResearchArtifact(projectId, artifactId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.proposal', ['GET', 'POST', 'PATCH'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    if (request.method === 'GET') {
+      const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+      if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+      const result = await api.getProposal(projectId, artifactId || undefined)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    if (request.method === 'POST') {
+      const result = await api.generateProposal(projectId, body, key)
+      return json(result.response, result.status)
+    }
+    const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+    if (!artifactId) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 artifactId')
+    if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+    const result = await api.updateProposal(projectId, artifactId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.script', ['GET', 'POST', 'PATCH'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    if (request.method === 'GET') {
+      const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+      if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+      const result = await api.getScript(projectId, artifactId || undefined)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    if (request.method === 'POST') {
+      const result = await api.generateScript(projectId, body, key)
+      return json(result.response, result.status)
+    }
+    const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+    if (!artifactId) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 artifactId')
+    if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+    const result = await api.updateScript(projectId, artifactId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.scene-plan', ['GET', 'POST', 'PATCH'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    if (request.method === 'GET') {
+      const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+      if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+      const sceneId = (url.searchParams.get('sceneId') ?? '').trim()
+      if (sceneId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'sceneId 过长')
+      const result = await api.getScenePlan(projectId, artifactId || undefined, sceneId || undefined)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    if (request.method === 'POST') {
+      const result = await api.generateScenePlan(projectId, body, key)
+      return json(result.response, result.status)
+    }
+    const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+    if (!artifactId) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 artifactId')
+    if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+    const result = await api.updateScenePlan(projectId, artifactId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.assets', ['GET', 'POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    if (request.method === 'GET') {
+      const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+      if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+      const assetId = (url.searchParams.get('assetId') ?? '').trim()
+      if (assetId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'assetId 过长')
+      const result = await api.getAssets(projectId, artifactId || undefined, assetId || undefined)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    const result = await api.generateAssets(projectId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.assets.regenerate', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    const result = await api.regenerateSceneAssets(projectId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.edit', ['GET', 'POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    if (request.method === 'GET') {
+      const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+      if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+      const result = await api.getEdit(projectId, artifactId || undefined)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    const result = await api.generateEdit(projectId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.compose', ['GET', 'POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    if (request.method === 'GET') {
+      const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+      if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+      const result = await api.getCompose(projectId, artifactId || undefined)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const key = requestKey(request, body)
+    if (url.searchParams.get('background') === '1') {
+      const existing = composeJobs.get(projectId)
+      if (existing?.state === 'running') {
+        if (existing.clientRequestId !== key) {
+          throw new OpenMontageApiError('OPERATION_CONFLICT', '成片渲染正在进行中，请等待完成后再试', 409)
+        }
+        return json({ accepted: true, job: composeJobView(existing) }, 202)
+      }
+      const job: ComposeJobRecord = {
+        projectId,
+        clientRequestId: key,
+        state: 'running',
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        status: null,
+        response: null,
+        error: null,
+      }
+      composeJobs.set(projectId, job)
+      void api.generateCompose(projectId, body, key).then(
+        (result) => {
+          job.state = 'succeeded'
+          job.status = result.status
+          job.response = result.response
+          job.finishedAt = new Date().toISOString()
+        },
+        (cause: unknown) => {
+          const failure = failurePayload(cause)
+          job.state = 'failed'
+          job.status = failure.status
+          job.error = failure.body
+          job.finishedAt = new Date().toISOString()
+        },
+      )
+      return json({ accepted: true, job: composeJobView(job) }, 202)
+    }
+    const result = await api.generateCompose(projectId, body, key)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.compose.job', ['GET'], async (_request, url) => {
+    const projectId = requireProjectId(url)
+    const job = composeJobs.get(projectId)
+    if (!job) throw new OpenMontageApiError('COMPOSE_JOB_NOT_FOUND', '当前没有进行中或最近一次的成片渲染任务', 404)
+    return json({ job: composeJobView(job) })
+  })
+
+  route('/api/paipiange.openmontage.project.delivery', ['GET'], async (_request, url) => {
+    const projectId = requireProjectId(url)
+    const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+    if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+    const result = await api.getDelivery(projectId, artifactId || undefined)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.delivery.export', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.exportDelivery(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.delivery.import-assets', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.importDeliveryAssets(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.delivery.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const delivery = deps.openmontageDelivery
+    if (!delivery) throw new OpenMontageApiError('DELIVERY_SERVICE_UNAVAILABLE', '未配置成片交付服务', 503)
+    const kind = (url.searchParams.get('kind') ?? '').trim()
+    const artifactId = (url.searchParams.get('artifactId') ?? '').trim()
+    if (artifactId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'artifactId 过长')
+    const head = request.method === 'HEAD'
+    const media = await delivery.getMedia(projectId, kind, {
+      artifactId: artifactId || undefined,
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.project.delivery.download', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const delivery = deps.openmontageDelivery
+    if (!delivery) throw new OpenMontageApiError('DELIVERY_SERVICE_UNAVAILABLE', '未配置成片交付服务', 503)
+    const exportId = (url.searchParams.get('exportId') ?? '').trim()
+    if (!exportId) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 exportId')
+    if (exportId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'exportId 过长')
+    const head = request.method === 'HEAD'
+    const media = await delivery.getExportMedia(projectId, exportId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') !== '0',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+}
+
+function mediaResponse(media: DeliveryMediaResult, head: boolean): Response {
+  return new Response(head ? null : new Uint8Array(media.body), {
+    status: media.status,
+    headers: media.headers,
+  })
+}
+
+function parseRefresh(url: URL): boolean {
+  const raw = (url.searchParams.get('refresh') ?? '').trim().toLowerCase()
+  return raw === '1' || raw === 'true'
+}
+
+function sendNodeJson(res: ServerResponse, status: number, body: unknown): void {
+  if (res.headersSent) {
+    try { res.end() } catch { /* connection already closed */ }
+    return
+  }
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(body))
+}
+
+export interface OpenMontageEventsHandlerOptions {
+  repo: VideoProjectRepository
+  pollIntervalMs?: number
+}
+
+export function createOpenMontageEventsHandler(
+  options: OpenMontageEventsHandlerOptions,
+): (req: IncomingMessage, res: ServerResponse) => void {
+  const { repo } = options
+  const pollIntervalMs = Math.max(50, options.pollIntervalMs ?? 250)
+
+  return (req, res) => {
+    if (req.method !== 'GET') {
+      sendNodeJson(res, 405, { error: '方法不允许', code: 'METHOD_NOT_ALLOWED' })
+      return
+    }
+    let url: URL
+    try {
+      url = new URL(req.url ?? '/', `http://${req.headers.host || 'localhost'}`)
+    } catch {
+      sendNodeJson(res, 400, { error: '请求地址无效', code: 'INVALID_URL' })
+      return
+    }
+    let projectId: string
+    try {
+      projectId = requireProjectId(url)
+    } catch (cause) {
+      const failure = failurePayload(cause)
+      sendNodeJson(res, failure.status, failure.body)
+      return
+    }
+
+    const rawQueryCursor = url.searchParams.get('cursor')
+    const headerCursorValue = req.headers['last-event-id']
+    const headerCursor = Array.isArray(headerCursorValue) ? headerCursorValue[0] : headerCursorValue
+    const rawCursor = rawQueryCursor !== null ? rawQueryCursor : headerCursor
+    let parsedCursor: number | null = null
+    if (rawCursor !== null && rawCursor !== undefined && rawCursor.trim() !== '') {
+      const trimmed = rawCursor.trim()
+      if (!/^\d+$/.test(trimmed)) {
+        sendNodeJson(res, 422, { error: 'cursor 必须为非负整数', code: 'VALIDATION_ERROR' })
+        return
+      }
+      const value = Number(trimmed)
+      if (!Number.isSafeInteger(value)) {
+        sendNodeJson(res, 422, { error: 'cursor 超出范围', code: 'VALIDATION_ERROR' })
+        return
+      }
+      parsedCursor = value
+    }
+
+    try {
+      if (!repo.getProject(projectId)) {
+        sendNodeJson(res, 404, { error: '视频项目不存在', code: 'PROJECT_NOT_FOUND' })
+        return
+      }
+      const initialSnapshot = buildOpenMontageSnapshot(repo, projectId)
+      const send = startSse(res)
+      const initialLatest = Number(initialSnapshot.lastEventSeq ?? 0)
+      let cursor = parsedCursor ?? initialLatest
+      let closed = false
+      let timer: ReturnType<typeof setInterval> | null = null
+
+      const stop = () => {
+        if (closed) return
+        closed = true
+        if (timer) {
+          clearInterval(timer)
+          timer = null
+        }
+        try { res.off('close', stop) } catch { /* ignore */ }
+        try { res.off('error', stop) } catch { /* ignore */ }
+      }
+
+      const flush = () => {
+        if (closed || res.writableEnded) {
+          stop()
+          return
+        }
+        const project = repo.getProject(projectId)
+        if (!project) {
+          cursor = 0
+          send('reset', { reason: 'project_deleted', cursor: 0 })
+          stop()
+          try { res.end() } catch { /* ignore */ }
+          return
+        }
+        const bounds = repo.eventSeqBounds(projectId)
+        let resetReason: string | null = null
+        if (cursor > bounds.latest) {
+          resetReason = 'cursor_out_of_range'
+        } else if (bounds.count > 0 && cursor < bounds.oldest - 1) {
+          resetReason = 'cursor_before_retention'
+        }
+        if (resetReason) {
+          const fresh = buildOpenMontageSnapshot(repo, projectId)
+          cursor = Number(fresh.lastEventSeq ?? 0)
+          send('reset', {
+            reason: resetReason,
+            cursor,
+            snapshot: { ...fresh, cursor },
+          })
+          return
+        }
+        for (let page = 0; page < 20; page += 1) {
+          const events = repo.listEvents(projectId, { afterSeq: cursor, limit: 200 })
+          if (events.length === 0) break
+          for (const event of events) {
+            send('project-event', sanitizeForOutput({
+              seq: event.seq,
+              projectId: event.projectId,
+              runId: event.runId,
+              eventType: event.eventType,
+              payload: event.payload,
+              createdAt: event.createdAt,
+            }))
+            cursor = event.seq
+          }
+          if (events.length < 200) break
+        }
+      }
+
+      res.on('close', stop)
+      res.on('error', stop)
+      send('snapshot', { ...initialSnapshot, cursor, resumedFrom: parsedCursor })
+      flush()
+      if (closed) return
+      timer = setInterval(() => {
+        try {
+          flush()
+        } catch (cause) {
+          const failure = failurePayload(cause)
+          try {
+            send('error', { message: failure.body.error, code: failure.body.code })
+          } catch {
+            // stream already closed
+          }
+          stop()
+          try { res.end() } catch { /* ignore */ }
+        }
+      }, pollIntervalMs)
+      const unrefable = timer as unknown as { unref?: () => void }
+      unrefable.unref?.()
+    } catch (cause) {
+      const failure = failurePayload(cause)
+      sendNodeJson(res, failure.status, failure.body)
+    }
+  }
+}

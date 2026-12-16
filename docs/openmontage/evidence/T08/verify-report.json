@@ -1,0 +1,72 @@
+{
+  "result": "PASS",
+  "platform": "win32",
+  "architecture": "x64",
+  "commit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+  "repoUrl": "https://github.com/OpenMontageInc/OpenMontage.git",
+  "durationMs": 189936,
+  "stagesObserved": [
+    "fetching-repo",
+    "installing-node",
+    "creating-venv",
+    "installing-python",
+    "installing-composer",
+    "validating",
+    "completed"
+  ],
+  "maxProgressObserved": 100,
+  "finalStatus": "completed",
+  "finalProgress": 100,
+  "alreadyInstalledOnSecondRun": true,
+  "completedStages": [
+    "fetching-repo",
+    "installing-node",
+    "creating-venv",
+    "installing-python",
+    "installing-composer",
+    "validating",
+    "activating"
+  ],
+  "warnings": [],
+  "state": {
+    "schemaVersion": 1,
+    "status": "completed",
+    "stage": "completed",
+    "commit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+    "repoUrl": "https://github.com/OpenMontageInc/OpenMontage.git",
+    "pythonVersion": "3.11.15",
+    "nodeVersion": "22.23.4",
+    "completedStages": [
+      "fetching-repo",
+      "installing-node",
+      "creating-venv",
+      "installing-python",
+      "installing-composer",
+      "validating",
+      "activating"
+    ]
+  },
+  "engineManager": {
+    "engineReady": true,
+    "probes": {
+      "repo": {
+        "status": "ok",
+        "commitMatches": true
+      },
+      "python": {
+        "status": "ok",
+        "version": "3.11.15"
+      },
+      "node": {
+        "status": "ok",
+        "version": "v22.23.4"
+      }
+    }
+  },
+  "pythonImports": "imports-ok",
+  "composer": {
+    "remotionInstalled": true,
+    "remotionCliInstalled": true
+  },
+  "stagingCleaned": true
+}

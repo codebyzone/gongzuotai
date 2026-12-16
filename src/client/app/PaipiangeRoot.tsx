@@ -20,11 +20,12 @@ import { StorybookPage, type StorybookTarget } from './storybook/StorybookPage'
 import { ComicStudioPage } from './comicStudio/ComicStudioPage'
 import { GzhStudioPage } from './gzhStudio/GzhStudioPage'
 import { MuseStudioPage } from './museStudio/MuseStudioPage'
+import { VideoStudioPage } from './videoStudio/VideoStudioPage'
 import { ErrorBoundary } from './ErrorBoundary'
-import type { TaskRecord } from './hostClient'
+import type { OpenMontageStatus, TaskRecord } from './hostClient'
 import type { ToastState } from './primitives'
 import { resolveTaskResume, storedTaskOrigin } from './taskResume'
-import { assetUrl, getHomeCarousel, listTemplates, type TemplateRecord } from './hostClient'
+import { assetUrl, getHomeCarousel, getOpenMontageStatus, listTemplates, type TemplateRecord } from './hostClient'
 import { HERO_BG } from './heroBackground'
 import { DEFAULT_REMOTE_CAROUSEL } from './defaultCarousel'
 import type { PromptPreset } from './promptLibrary/catalog'
@@ -58,6 +59,8 @@ export function PaipiangeRoot() {
   const [gzhTargetProjectId, setGzhTargetProjectId] = useState<string | null>(null)
   const [museResumeTask, setMuseResumeTask] = useState<TaskRecord | null>(null)
   const [museInitialPrompt, setMuseInitialPrompt] = useState<MusePromptEntry | null>(null)
+  const [openMontageStatus, setOpenMontageStatus] = useState<OpenMontageStatus | null>(null)
+  const [openMontageAvailable, setOpenMontageAvailable] = useState(false)
   const storybookDirty = useRef(false)
   const markStorybookDirty = useCallback((dirty: boolean) => { storybookDirty.current = dirty }, [])
   const canLeaveStorybook = () => {
@@ -131,6 +134,24 @@ export function PaipiangeRoot() {
       })
       .catch(() => {
         // 未连接 Host 时首页模板区域显示空态，不做处理。
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Probe the Host OpenMontage feature flag; nav stays hidden when disabled (404) or unreachable.
+  useEffect(() => {
+    let cancelled = false
+    getOpenMontageStatus()
+      .then((status) => {
+        if (cancelled) return
+        setOpenMontageStatus(status)
+        setOpenMontageAvailable(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setOpenMontageAvailable(false)
       })
     return () => {
       cancelled = true
@@ -434,7 +455,7 @@ export function PaipiangeRoot() {
   return (
     <div className="pa-root" data-theme={theme}>
       <a className="pa-skip-link" href="#pa-main-content">跳到主要内容</a>
-      <Sidebar activePage={studio === 'graphic' ? 'graphic' : activePage} collapsed={collapsed} mobileOpen={mobileOpen} recentCreations={creations.filter((item) => item.status !== 'archived')} onNavigate={navigate} onOpenCreation={openCreation} onCollapse={() => setCollapsed((value) => !value)} onCloseMobile={() => setMobileOpen(false)} />
+      <Sidebar activePage={studio === 'graphic' ? 'graphic' : activePage} collapsed={collapsed} mobileOpen={mobileOpen} showVideoStudio={openMontageAvailable} recentCreations={creations.filter((item) => item.status !== 'archived')} onNavigate={navigate} onOpenCreation={openCreation} onCollapse={() => setCollapsed((value) => !value)} onCloseMobile={() => setMobileOpen(false)} />
       <div className="pa-main-shell">
         <Topbar activePage={activePage} studio={studio} onBack={goBack} onHome={() => navigate('home')} onOpenMobile={() => setMobileOpen(true)} onSearch={search} onToast={showToast} />
         {storageSource === 'local' && studio !== 'storybook' && (
@@ -452,9 +473,10 @@ export function PaipiangeRoot() {
             {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} />}
             {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
             {studio === 'gzh' && <GzhStudioPage targetProjectId={gzhTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
+            {activePage === 'videoStudio' && !studio && <VideoStudioPage status={openMontageStatus} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {studio === 'muse' && <MuseStudioPage resumeTask={museResumeTask} onResumeConsumed={() => setMuseResumeTask(null)} initialPrompt={museInitialPrompt} onInitialPromptConsumed={() => setMuseInitialPrompt(null)} onOpenSettings={() => navigate('settings')} onOpenAssets={() => navigate('assets')} onToast={showToast} />}
             {studio && studio !== 'graphic' && studio !== 'storybook' && studio !== 'comic' && studio !== 'gzh' && studio !== 'muse' && <StudioPage studio={studio} initialCreation={selectedCreation} resumeTask={studioResumeTask} initialPrompt={studioInitialPrompt ?? undefined} onResumeConsumed={() => setStudioResumeTask(null)} onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null); setStudioInitialPrompt(null) }} onSave={saveCreation} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
-            {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && activePage !== 'gzh' && activePage !== 'muse' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} onUseMusePrompt={useMusePrompt} onOpenGzhProject={(projectId) => { setGzhTargetProjectId(projectId); setStudio('gzh'); setActivePage('gzh'); setMobileOpen(false) }} />}
+            {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && activePage !== 'gzh' && activePage !== 'muse' && activePage !== 'videoStudio' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} onUseMusePrompt={useMusePrompt} onOpenGzhProject={(projectId) => { setGzhTargetProjectId(projectId); setStudio('gzh'); setActivePage('gzh'); setMobileOpen(false) }} showOpenMontage={openMontageAvailable} />}
           </ErrorBoundary>
         </main>
       </div>

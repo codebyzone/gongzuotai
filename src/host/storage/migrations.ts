@@ -972,6 +972,198 @@ const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_inspiration_saves_created ON inspiration_saves(created_at DESC);
     `,
   },
+  {
+    version: 22,
+    name: 'openmontage-video-studio-v1',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_projects (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        pipeline TEXT NOT NULL CHECK(length(pipeline) > 0),
+        engine_commit TEXT NOT NULL CHECK(length(engine_commit) > 0),
+        manifest_hash TEXT NOT NULL DEFAULT '',
+        agent_kind TEXT NOT NULL DEFAULT '',
+        revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+        status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN
+          ('draft','queued','running','awaiting_approval','paused','needs_reconciliation','failed','cancelling','cancelled','succeeded')),
+        current_stage TEXT,
+        source_type TEXT,
+        source_id TEXT,
+        source_revision INTEGER,
+        settings_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(settings_json)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        archived_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_projects_status_updated ON video_projects(status, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS video_project_stages (
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        stage_key TEXT NOT NULL CHECK(length(stage_key) > 0),
+        stage_revision INTEGER NOT NULL CHECK(stage_revision > 0),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN
+          ('pending','queued','running','awaiting_approval','approved','succeeded','failed','stale','paused','cancelled')),
+        task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+        checkpoint_ref TEXT,
+        checkpoint_hash TEXT,
+        attempt INTEGER NOT NULL DEFAULT 0 CHECK(attempt >= 0),
+        error_code TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, stage_key, stage_revision)
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_stages_project_status ON video_project_stages(project_id, status);
+
+      CREATE TABLE IF NOT EXISTS video_project_artifacts (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        stage_key TEXT NOT NULL CHECK(length(stage_key) > 0),
+        type TEXT NOT NULL CHECK(length(type) > 0),
+        artifact_revision INTEGER NOT NULL DEFAULT 1 CHECK(artifact_revision > 0),
+        relative_path TEXT NOT NULL CHECK(length(relative_path) > 0),
+        sha256 TEXT NOT NULL,
+        mime TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL DEFAULT 0 CHECK(size_bytes >= 0),
+        metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
+        asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(project_id, type, artifact_revision, relative_path)
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_artifacts_project ON video_project_artifacts(project_id, stage_key, artifact_revision DESC);
+
+      CREATE TABLE IF NOT EXISTS video_project_approvals (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        stage_key TEXT NOT NULL CHECK(length(stage_key) > 0),
+        stage_revision INTEGER NOT NULL CHECK(stage_revision > 0),
+        decision TEXT NOT NULL CHECK(decision IN ('approved','rejected')),
+        actor TEXT NOT NULL CHECK(length(actor) > 0),
+        artifact_hash TEXT NOT NULL CHECK(length(artifact_hash) > 0),
+        budget_hash TEXT NOT NULL CHECK(length(budget_hash) > 0),
+        comment TEXT NOT NULL DEFAULT '',
+        approved_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_approvals_project ON video_project_approvals(project_id, stage_key, stage_revision, approved_at DESC);
+      CREATE TRIGGER IF NOT EXISTS video_project_approvals_no_update
+      BEFORE UPDATE ON video_project_approvals
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_approvals_append_only');
+      END;
+
+      CREATE TABLE IF NOT EXISTS video_project_events (
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL CHECK(seq > 0),
+        run_id TEXT,
+        event_type TEXT NOT NULL CHECK(length(event_type) > 0),
+        payload_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(payload_json)),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, seq)
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_events_project_seq ON video_project_events(project_id, seq);
+
+      CREATE TABLE IF NOT EXISTS video_project_costs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        operation_id TEXT NOT NULL UNIQUE CHECK(length(operation_id) > 0),
+        provider TEXT NOT NULL CHECK(length(provider) > 0),
+        currency TEXT NOT NULL CHECK(length(currency) > 0),
+        estimated_minor INTEGER NOT NULL CHECK(estimated_minor >= 0),
+        reserved_minor INTEGER NOT NULL DEFAULT 0 CHECK(reserved_minor >= 0),
+        actual_minor INTEGER CHECK(actual_minor IS NULL OR actual_minor >= 0),
+        status TEXT NOT NULL CHECK(status IN
+          ('reserved','submitted','succeeded','failed','unknown','released','reconciled','cancelled')),
+        remote_job_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_costs_project_status ON video_project_costs(project_id, status);
+
+      CREATE TABLE IF NOT EXISTS video_engine_configs (
+        engine_id TEXT PRIMARY KEY,
+        "commit" TEXT NOT NULL CHECK(length("commit") > 0),
+        protocol_version INTEGER NOT NULL CHECK(protocol_version > 0),
+        install_state TEXT NOT NULL CHECK(install_state IN
+          ('missing','staged','installing','installed','incompatible','failed','cancelled')),
+        settings_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(settings_json)),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS video_project_runs (
+        run_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        stage_key TEXT NOT NULL CHECK(length(stage_key) > 0),
+        stage_revision INTEGER NOT NULL CHECK(stage_revision > 0),
+        task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+        lease_owner TEXT,
+        lease_expires_at TEXT,
+        status TEXT NOT NULL CHECK(status IN ('active','succeeded','failed','cancelled','expired')),
+        remote_ref TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK(status != 'active' OR (
+          lease_owner IS NOT NULL AND length(lease_owner) > 0
+          AND lease_expires_at IS NOT NULL AND length(lease_expires_at) > 0
+        ))
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_runs_project_status ON video_project_runs(project_id, status);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_video_project_runs_single_active ON video_project_runs(project_id) WHERE status = 'active';
+    `,
+  },
+  {
+    version: 23,
+    name: 'openmontage-host-api-idempotency',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_project_operations (
+        scope TEXT NOT NULL CHECK(length(scope) > 0),
+        client_request_id TEXT NOT NULL CHECK(length(client_request_id) > 0),
+        project_id TEXT REFERENCES video_projects(id) ON DELETE SET NULL,
+        request_hash TEXT NOT NULL CHECK(length(request_hash) = 64),
+        status_code INTEGER NOT NULL DEFAULT 200 CHECK(status_code BETWEEN 200 AND 599),
+        response_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(response_json)),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (scope, client_request_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_operations_project ON video_project_operations(project_id, created_at DESC);
+    `,
+  },
+  {
+    version: 24,
+    name: 'openmontage-delivery-and-asset-provenance',
+    sql: `
+      ALTER TABLE assets ADD COLUMN content_sha256 TEXT;
+      ALTER TABLE assets ADD COLUMN source_type TEXT;
+      ALTER TABLE assets ADD COLUMN source_project_id TEXT;
+      ALTER TABLE assets ADD COLUMN source_revision INTEGER;
+      ALTER TABLE assets ADD COLUMN source_artifact_id TEXT;
+      ALTER TABLE assets ADD COLUMN source_deliverable TEXT;
+      CREATE INDEX IF NOT EXISTS idx_assets_content_sha256 ON assets(content_sha256) WHERE content_sha256 IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_assets_source_unique
+        ON assets(source_type, source_project_id, source_revision, source_deliverable)
+        WHERE source_type IS NOT NULL AND source_project_id IS NOT NULL AND deleted_at IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_assets_source_project
+        ON assets(source_type, source_project_id, created_at DESC)
+        WHERE source_type IS NOT NULL AND source_project_id IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS video_project_deliveries (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        compose_artifact_id TEXT NOT NULL CHECK(length(compose_artifact_id) > 0),
+        compose_revision INTEGER NOT NULL CHECK(compose_revision > 0),
+        bundle_hash TEXT NOT NULL CHECK(length(bundle_hash) = 64),
+        deliverable TEXT NOT NULL CHECK(deliverable IN ('video','subtitles','cover','project_zip')),
+        format TEXT NOT NULL CHECK(length(format) > 0),
+        file_name TEXT NOT NULL CHECK(length(file_name) > 0),
+        relative_path TEXT NOT NULL CHECK(length(relative_path) > 0),
+        mime_type TEXT NOT NULL CHECK(length(mime_type) > 0),
+        size_bytes INTEGER NOT NULL CHECK(size_bytes >= 0),
+        sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+        metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(project_id, compose_artifact_id, bundle_hash, deliverable)
+      );
+      CREATE INDEX IF NOT EXISTS idx_video_project_deliveries_project ON video_project_deliveries(project_id, created_at DESC);
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0
@@ -980,7 +1172,10 @@ export function getSchemaVersion(db: Database.Database) {
   return db.pragma('user_version', { simple: true }) as number
 }
 
-export function migrateDatabase(db: Database.Database) {
+export function migrateDatabase(db: Database.Database, targetVersion: number = latestSchemaVersion) {
+  if (!Number.isInteger(targetVersion) || targetVersion < 0 || targetVersion > latestSchemaVersion) {
+    throw new Error(`Invalid target schema version ${targetVersion}`)
+  }
   let currentVersion = getSchemaVersion(db)
   if (currentVersion > latestSchemaVersion) {
     throw new Error(`Database schema ${currentVersion} is newer than supported schema ${latestSchemaVersion}`)
@@ -998,7 +1193,7 @@ export function migrateDatabase(db: Database.Database) {
   }
 
   for (const migration of migrations) {
-    if (migration.version <= currentVersion) continue
+    if (migration.version <= currentVersion || migration.version > targetVersion) continue
     if (migration.foreignKeysOff) db.pragma('foreign_keys = OFF')
     try {
       db.transaction(() => {

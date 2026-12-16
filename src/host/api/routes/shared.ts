@@ -18,6 +18,21 @@ import type { ComicGenService } from '../../comicgen/ComicGenService'
 import type { ComicRepository } from '../../storage/comicRepository'
 import type { GzhPipelineService } from '../../gzh/GzhPipelineService'
 import type { HotSpotService } from '../../hotspot/HotSpotService'
+import type { EngineManager } from '../../openmontage/EngineManager'
+import type { OpenMontageInstaller } from '../../openmontage/OpenMontageInstaller'
+import type { OpenMontageLlmAdapter } from '../../openmontage/OpenMontageLlmAdapter'
+import type { OpenMontageStageQueue } from '../../openmontage/OpenMontageStageQueue'
+import type { PipelineService } from '../../openmontage/PipelineService'
+import type { ProjectWorkspaceService } from '../../openmontage/ProjectWorkspace'
+import type { ResearchBriefService } from '../../openmontage/ResearchBrief'
+import type { ProposalService } from '../../openmontage/Proposal'
+import type { ScriptService } from '../../openmontage/Script'
+import type { ScenePlanService } from '../../openmontage/ScenePlan'
+import type { AssetService } from '../../openmontage/Asset'
+import type { EditService } from '../../openmontage/Edit'
+import type { ComposeService } from '../../openmontage/Compose'
+import type { DeliveryService } from '../../openmontage/Delivery'
+import type { VideoProjectRepository } from '../../storage/videoProjectRepository'
 
 /**
  * Shared types and helpers for the Host HTTP API route modules. Kept separate
@@ -47,6 +62,36 @@ export type ApiDeps = {
   buildImageGen: () => ImageGenService
   /** Harness `llm` service (for AI inspiration suggestion). Optional. */
   llm?: LlmService
+  /** OpenMontage engine diagnostics; omitted when the openmontage feature flag is off. */
+  openmontageEngine?: EngineManager
+  /** Explicit opt-in OpenMontage installer; omitted when the feature flag is off. */
+  openmontageInstaller?: OpenMontageInstaller
+  /** Shared OpenMontage project repository; omitted when the feature flag is off. */
+  openmontageRepo?: VideoProjectRepository
+  /** Shared OpenMontage durable stage queue; omitted when the feature flag is off. */
+  openmontageStageQueue?: OpenMontageStageQueue
+  /** OpenMontage pipeline manifest and capability preflight service. */
+  openmontagePipeline?: PipelineService
+  /** OpenMontage real project workspace sync service. */
+  openmontageWorkspace?: ProjectWorkspaceService
+  /** OpenMontage grounded research brief service. */
+  openmontageResearch?: ResearchBriefService
+  /** OpenMontage proposal generation and approval service. */
+  openmontageProposal?: ProposalService
+  /** OpenMontage grounded script generation, TTS timing and approval service. */
+  openmontageScript?: ScriptService
+  /** OpenMontage grounded scene plan generation, visual validation and approval service. */
+  openmontageScenePlan?: ScenePlanService
+  /** OpenMontage local asset generation, manifest and approval service. */
+  openmontageAssets?: AssetService
+  /** OpenMontage timeline edit, subtitle and audio mix service. */
+  openmontageEdit?: EditService
+  /** OpenMontage render, QC and final review service. */
+  openmontageCompose?: ComposeService
+  /** OpenMontage final delivery preview, export and asset-library import service. */
+  openmontageDelivery?: DeliveryService
+  /** OpenMontage text-step LLM adapter (text-only capability probe and decision log). */
+  openmontageLlm?: OpenMontageLlmAdapter
 }
 
 type FetchHandler = (request: Request) => Promise<Response> | Response

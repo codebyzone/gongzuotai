@@ -6,7 +6,7 @@ import { storedTaskOrigin } from './taskResume'
 
 type Toast = (message: string, tone?: 'info' | 'success' | 'warning') => void
 
-const KIND_LABEL: Record<TaskKind, string> = { text: '文字', image: '图片', video: '视频', audio: '语音', comic: '漫画', gzh: '公众号工坊' }
+const KIND_LABEL: Record<TaskKind, string> = { text: '文字', image: '图片', video: '视频', audio: '语音', comic: '漫画', gzh: '公众号工坊', 'openmontage-stage': '视频工坊' }
 const STATUS_LABEL: Record<TaskStatus, string> = { queued: '排队中', running: '进行中', paused: '已暂停', success: '成功', failed: '失败', cancelled: '已取消' }
 
 function formatTime(value: string | null): string {
@@ -184,6 +184,12 @@ export function GenerationLogPage({ onResume, onToast }: { onResume: (task: Task
   const summaryOf = (task: TaskRecord): string => {
     const origin = storedTaskOrigin(task)
     if (origin?.kind === 'storybook') return origin.label || '专属童话书任务'
+    if (task.kind === 'openmontage-stage') {
+      const title = typeof task.input.projectTitle === 'string' ? task.input.projectTitle : ''
+      const stageKey = typeof task.input.stageKey === 'string' ? task.input.stageKey : ''
+      const revision = Number(task.input.stageRevision)
+      return `视频工坊 · ${title || '未命名项目'}${stageKey ? ` · ${stageKey}` : ''}${Number.isInteger(revision) && revision > 0 ? ` · r${revision}` : ''}`
+    }
     if (task.kind === 'comic' || origin?.kind === 'comic') {
       const title = typeof task.input.title === 'string' ? task.input.title : ''
       const count = task.input.pageCount ? ` · ${String(task.input.pageCount)}张` : ''
@@ -317,6 +323,7 @@ export function GenerationLogPage({ onResume, onToast }: { onResume: (task: Task
           <button type="button" data-active={kindFilter === 'audio'} onClick={() => setKindFilter('audio')}>语音</button>
           <button type="button" data-active={kindFilter === 'comic'} onClick={() => setKindFilter('comic')}>漫画</button>
           <button type="button" data-active={kindFilter === 'gzh'} onClick={() => setKindFilter('gzh')}>公众号</button>
+          <button type="button" data-active={kindFilter === 'openmontage-stage'} onClick={() => setKindFilter('openmontage-stage')}>视频工坊</button>
         </div>
         <div className="pa-segmented" aria-label="状态筛选">
           <button type="button" data-active={statusFilter === 'all'} onClick={() => setStatusFilter('all')}>全部状态</button>
@@ -392,6 +399,8 @@ export function GenerationLogPage({ onResume, onToast }: { onResume: (task: Task
                       <button type="button" className="pa-secondary-button" onClick={() => void togglePausedTask(task)}>{task.status === 'paused' ? '继续任务' : '暂停任务'}</button>
                       <button type="button" className="pa-secondary-button" onClick={() => void cancelRunningTask(task)}><XCircle aria-hidden="true" size={14} />取消任务</button>
                     </>
+                  ) : task.kind === 'openmontage-stage' ? (
+                    <button type="button" className="pa-secondary-button" disabled title="视频工坊任务由项目工作台统一管理，入口将在后续版本提供">暂不支持回填</button>
                   ) : (
                     <button type="button" className="pa-secondary-button" onClick={() => onResume(task)}><ArrowClockwise aria-hidden="true" size={14} />{task.status === 'success' ? '继续修改' : '回到原处重试'}</button>
                   )}
@@ -539,6 +548,8 @@ export function GenerationLogPage({ onResume, onToast }: { onResume: (task: Task
             <div className="pa-modal__footer">
               {detail.status === 'running' ? (
                 <button type="button" className="pa-secondary-button" onClick={() => void cancelRunningTask(detail)}>取消任务</button>
+              ) : detail.kind === 'openmontage-stage' ? (
+                <button type="button" className="pa-secondary-button" disabled title="视频工坊任务由项目工作台统一管理，入口将在后续版本提供">暂不支持回填</button>
               ) : (
                 <button type="button" className="pa-secondary-button" onClick={() => { const t = detail; setDetail(null); onResume(t) }}>{detail.status === 'success' ? '继续修改' : '回到原处重试'}</button>
               )}

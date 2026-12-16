@@ -6,7 +6,7 @@ import type { VideoEngine } from '../../videogen/videoGenService'
 import { isStorybookRequest, normalizeTaskOrigin } from '../../taskOrigin'
 import { error, json as rawJson, type ApiDeps, type RegisterRoute } from './shared'
 import { museBackendFromInput, probeMuseConnection, type MuseBackendInput } from './muse'
-import type { TaskRecord } from '../../storage/taskRepository'
+import { isTaskKind, type TaskRecord } from '../../storage/taskRepository'
 
 export function publicGenerationTask(task: TaskRecord | null) {
   if (!task || (task.input.origin as { kind?: string } | undefined)?.kind !== 'storybook') return task
@@ -77,6 +77,11 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
         if (!body) return error('请求体无效')
         if (!body.provider?.trim() || !body.model?.trim()) return error('缺少 provider 或 model')
         settings.setTextGenConfig({ provider: body.provider.trim(), model: body.model.trim() })
+        try {
+          await deps.openmontageLlm?.refreshIfConfigChanged()
+        } catch {
+          // Text model config save must succeed even if the optional OpenMontage re-probe fails.
+        }
         return json({ config: settings.getTextGenConfig() })
       }
       return json({ config: settings.getTextGenConfig() })
@@ -709,7 +714,7 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
       const limit = Number(url.searchParams.get('limit') ?? '100') || 100
       const offset = Number(url.searchParams.get('offset') ?? '0') || 0
       const rows = tasks.list(
-        kind === 'text' || kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'comic' ? kind : undefined,
+        isTaskKind(kind) ? kind : undefined,
         status === 'queued' || status === 'running' || status === 'paused' || status === 'success' || status === 'failed' || status === 'cancelled' ? status : undefined,
         limit,
         offset,
