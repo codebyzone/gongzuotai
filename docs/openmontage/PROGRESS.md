@@ -1920,3 +1920,45 @@
   - 下一可执行任务：T45（参考视频分析）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T44；未 push）
+
+---
+
+## T45 — 参考视频分析（2026-12-17）
+
+- 状态：已通过
+- 目标：按 `video-reference-analyst` 分析授权本地视频/可访问链接，提取转录、镜头、节奏、关键帧并输出真实来源；生成差异化创意与 12 秒零成本预览方案，授权失败不下载、不承诺逐帧复制。
+- 修改文件：
+  - 新增 `src/shared/openmontage/referenceAnalysis.ts`：参考来源/报告/关键帧/联系表/转录/五方面/概念/12 秒预览方案与渲染状态/媒体共享类型；授权留痕字段使用 `rights`（`confirmed/note/license/attribution`）以避开密钥脱敏规则。
+  - 新增 `src/host/openmontage/ReferenceAnalysisService.ts`：本机 FFprobe/FFmpeg 分析本地素材或经 SSRF/重定向/大小校验的 https 链接，未授权/401/403/私网/超限不解析不落盘；镜头场景检测、20ms 能量通量自相关估算 BPM/节拍、真实关键帧与联系表、内嵌字幕或用户转录否则如实不可用、五方面遥测与 N/A 人工核对提示、3 个零成本差异化概念；批准后以真实关键帧+ASS 字幕+静音 AAC 渲染 1280×720 30fps H.264/AAC 12 秒预览与 `.sources.json`；提供 Range/HEAD/416/下载媒体与白名单 SHA 校验的关键帧/联系表路由。
+  - 修改 `src/shared/openmontage/import.ts`：来源类型新增 `reference`。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v31 创建不可变 `video_project_reference_analyses`（索引与不可变触发器）和可变 `video_project_reference_previews`，重建导入快照/链接表 CHECK 允许 `reference`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：新增参考分析保存/读取（不可变保护）与预览 upsert/读取（输出同步、失败清空）及级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/shared.ts`、`src/host/api/routes/openmontage.ts`、`src/host/index.ts`：新增参考导入（仅草稿、幂等/冲突/重复版本、敏感与非法字段 422、未授权 403）、详情、确认后渲染（未批准 409/非法概念 422）、媒体与资产路由；幂等哈希纳入全部输入；关键帧缺失/篡改 404；错误码映射与默认服务接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增参考导入/详情/渲染/媒体与关键帧 URL 客户端封装及类型导出。
+  - 新增 `src/client/app/videoStudio/ReferenceAnalysisLauncher.tsx`：工坊入口弹窗（本地视频上传/https 链接、流水线、来源/标题/许可/署名/授权说明确认、brief、可选转录与备注、重复导入打开已有草稿）。
+  - 新增 `src/client/app/videoStudio/ReferenceAnalysisReviewPanel.tsx`、`referenceAnalysis.css`；修改 `VideoStudioPage.tsx`：审核面板展示零付费/零网络/不逐帧复制、来源授权、提醒、规格/节奏、转录状态、镜头/五方面、关键帧与联系表来源、3 概念与成本、人工确认与初始禁用渲染、状态/输出/视频/下载/sources；`.pa-root` 作用域、容器查询窄屏、44px 主要控件、减少动画降级。
+  - 新增 `src/host/storage/videoProjectReferenceRepository.test.ts`、`src/host/openmontage/ReferenceAnalysis.test.ts`、`src/host/openmontage/ReferenceAnalysis.e2e.test.ts`、`src/client/app/videoStudio/referenceAnalysisReviewUi.test.tsx`。
+  - 修改 `src/host/storage/videoProjectGithubRepository.test.ts`：schema version 断言 30→31。
+  - 新增 `docs/openmontage/evidence/T45/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T45 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/storage/videoProjectReferenceRepository.test.ts src/host/openmontage/ReferenceAnalysis.test.ts src/host/openmontage/ReferenceAnalysis.e2e.test.ts src/client/app/videoStudio/referenceAnalysisReviewUi.test.tsx`
+  - `pnpm vitest run src/client/app/videoStudio/videoStudioUi.test.tsx src/client/app/videoStudio/storybookImportReviewUi.test.tsx src/client/app/videoStudio/hotspotImportReviewUi.test.tsx src/host/openmontage/HostApi.e2e.test.ts`
+  - `pnpm vitest run src/host/openmontage/GithubPromoImport.test.ts src/host/openmontage/GithubPromoRenderer.ass.test.ts src/host/storage/videoProjectGithubRepository.test.ts src/client/app/videoStudio/githubPromoReviewUi.test.tsx src/host/storage/videoProjectRepository.test.ts`
+  - `pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - 聚焦测试 4 files / 17 tests passed：存储 4（v31 表/索引/不可变触发器、reference 导入源、预览 upsert/失败清空、v30→v31 迁移保留既有数据）、服务 6（真实合成视频分析/3 关键帧/联系表/节奏/内嵌字幕/3 概念/零付费零网络、无字幕与提供转录、URL 安全/401/403/302 私网拒绝/授权下载/大小与空内容、批准门禁/真实预览/ffprobe/sources/Range/HEAD/416/下载/关键帧 SHA/篡改缺失拒绝/第二概念）、审核 UI 6、真实 HTTP E2E 1（完整导入/幂等/冲突/重复版本/未授权/非法字段、详情、关键帧/联系表路由/404/穿越、批准校验、两个概念真实 12s 渲染与 sources、媒体 Range/HEAD/416/下载、详情最新预览、关键帧篡改后拒绝、外部请求为空）。
+  - 回归：4 files / 33 tests passed（HostApi.e2e.test.ts 19 tests 约 108s）；5 files / 31 tests passed。
+  - `pnpm build`：退出码 0（tsdown ESM 28 files）；`bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中上传本机合成的虚构 6 秒三色视频（无内嵌字幕、带音轨），通过「AI 视频工坊 → 参考视频分析」完成授权导入，创建草稿项目（`reference` 来源、r1），分析出 3 镜头、3 真实关键帧与联系表（SHA 与文件一致）、75 BPM/7 拍、转录如实不可用、五方面 N/A/人工核对、3 个差异化概念与零成本方案；审核面板展示完整来源/授权/关键帧/概念与零付费零网络声明，渲染按钮初始禁用，确认后真实渲染 1280×720 30fps H.264/AAC 12 秒预览（87182 bytes，SHA `61ed9af5…`），`<video>` readyState=4、sources.json 声明与关键帧 SHA 一致；同源媒体 Range 206（`bytes 0-99/87182`，MP4 ftyp 头）、HEAD 200、非法 Range 416 JSON、下载附件文件名与完整字节一致。1280×774 与 390×844 无横向溢出，渲染按钮/下载链接 44px，减少动画过渡 `1e-05s`。数据库确认 v31、项目/分析/预览/事件/费用 0 行与触发器索引正确；验收后删除测试项目与上传素材、恢复 SQLite 备份并以普通模式重启 Harness（5 进程，9222 关闭），启动自动迁移 v31 后新表为空、既有 5 项目与所有既有表行数一致、`foreign_key_check` 为空。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T45/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起真实远端任务；分析与渲染显式 `paidCalls: false`、`remoteCalls: 0`、`networkUsed: false`、`noFrameByFrameCopy: true`；E2E 记录外部 fetch 为空；实机仅使用本机合成虚构视频与本机 FFmpeg/FFprobe。
+- 已知限制与后续事项：
+  - 未配置离线 ASR 与付费视觉模型，五方面语义字段仅给本地遥测并明确标注 N/A/人工核对；转录依赖内嵌字幕或用户提供文本，缺失时如实不可用。
+  - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T46（screen-demo 产品演示）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T45；未 push）
+

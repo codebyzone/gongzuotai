@@ -1,4 +1,4 @@
-export const OPENMONTAGE_IMPORT_SOURCE_TYPES = ['gzh', 'comic', 'storybook', 'hotspot', 'github'] as const
+export const OPENMONTAGE_IMPORT_SOURCE_TYPES = ['gzh', 'comic', 'storybook', 'hotspot', 'github', 'reference'] as const
 export type OpenMontageImportSourceType = (typeof OPENMONTAGE_IMPORT_SOURCE_TYPES)[number]
 
 export const OPENMONTAGE_IMPORT_RETENTION_POLICIES = ['retain_snapshot', 'require_source'] as const

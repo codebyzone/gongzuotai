@@ -13,6 +13,7 @@ import type { OpenMontageComicExtraction, OpenMontageComicMotionState } from '..
 import type { OpenMontageStorybookExtraction, OpenMontageStorybookMotionState } from '../../shared/openmontage/storybookImport'
 import type { OpenMontageHotspotExtraction } from '../../shared/openmontage/hotspotImport'
 import type { OpenMontageGithubPromoExtraction, OpenMontageGithubPromoRenderState } from '../../shared/openmontage/githubPromo'
+import type { OpenMontageReferenceExtraction, OpenMontageReferencePreviewState } from '../../shared/openmontage/referenceAnalysis'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -410,6 +411,28 @@ export interface VideoProjectGithubPromoRenderRecord {
   updatedAt: string
 }
 
+export interface VideoProjectReferenceAnalysisRecord {
+  projectId: string
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageReferenceExtraction
+  createdAt: string
+}
+
+export interface SaveVideoProjectReferenceAnalysisInput {
+  projectId: string
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageReferenceExtraction
+}
+
+export interface VideoProjectReferencePreviewRecord {
+  projectId: string
+  state: OpenMontageReferencePreviewState
+  output: OpenMontageReferencePreviewState['output']
+  updatedAt: string
+}
+
 interface ImportSnapshotRow {
   id: string
   source_type: OpenMontageImportSourceType
@@ -500,6 +523,15 @@ interface GithubPromoRenderRow {
   output_json: string | null
   updated_at: string
 }
+
+interface ReferenceAnalysisRow {
+  project_id: string
+  source_key: string
+  source_hash: string
+  extraction_json: string
+  created_at: string
+}
+
 
 interface ImportJoinedRow extends ImportSnapshotRow {
   link_project_id: string
@@ -1780,6 +1812,88 @@ export class VideoProjectRepository {
     const state = parseJsonValue(row.state_json, null) as OpenMontageGithubPromoRenderState | null
     if (!state) return null
     const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageGithubPromoRenderState['output'] : null
+    return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
+  }
+
+  saveProjectReferenceAnalysis(input: SaveVideoProjectReferenceAnalysisInput): VideoProjectReferenceAnalysisRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const sourceKey = assertNonEmptyString(input.sourceKey, 'sourceKey')
+    const sourceHash = assertNonEmptyString(input.sourceHash, 'sourceHash')
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid reference analysis extraction')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_reference_analyses (
+            project_id, source_key, source_hash, extraction_json, created_at
+          ) VALUES (
+            @projectId, @sourceKey, @sourceHash, @extractionJson, @createdAt
+          )
+        `).run({
+          projectId,
+          sourceKey,
+          sourceHash,
+          extractionJson: JSON.stringify(input.extraction),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Reference analysis already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectReferenceAnalysis(projectId) as VideoProjectReferenceAnalysisRecord
+    })
+  }
+
+  getProjectReferenceAnalysis(projectId: string): VideoProjectReferenceAnalysisRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_reference_analyses WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as ReferenceAnalysisRow | undefined
+    if (!row) return null
+    return {
+      projectId: row.project_id,
+      sourceKey: row.source_key,
+      sourceHash: row.source_hash,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageReferenceExtraction,
+      createdAt: row.created_at,
+    }
+  }
+
+  saveProjectReferencePreview(projectId: string, state: OpenMontageReferencePreviewState): VideoProjectReferencePreviewRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid reference preview state')
+    }
+    assertJsonObject(state as unknown as Record<string, unknown>, 'state')
+    if (!this.getProject(id)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    const now = new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_reference_previews (project_id, state_json, output_json, updated_at)
+      VALUES (@projectId, @stateJson, @outputJson, @updatedAt)
+      ON CONFLICT(project_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        output_json = excluded.output_json,
+        updated_at = excluded.updated_at
+    `).run({
+      projectId: id,
+      stateJson: JSON.stringify(state),
+      outputJson: state.output ? JSON.stringify(state.output) : null,
+      updatedAt: now,
+    })
+    return this.getProjectReferencePreview(id) as VideoProjectReferencePreviewRecord
+  }
+
+  getProjectReferencePreview(projectId: string): VideoProjectReferencePreviewRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_reference_previews WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GithubPromoRenderRow | undefined
+    if (!row) return null
+    const state = parseJsonValue(row.state_json, null) as OpenMontageReferencePreviewState | null
+    if (!state) return null
+    const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageReferencePreviewState['output'] : null
     return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
   }
 

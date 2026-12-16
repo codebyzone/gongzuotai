@@ -16,6 +16,7 @@ import { StorybookVideoImportError } from '../../openmontage/StorybookVideoImpor
 import { StorybookMotionError } from '../../openmontage/StorybookMotionRenderer'
 import { GithubPromoImportError } from '../../openmontage/GithubPromoImport'
 import { GithubPromoError } from '../../openmontage/GithubPromoRenderer'
+import { ReferenceAnalysisError } from '../../openmontage/ReferenceAnalysisService'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -50,7 +51,7 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
-  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError) {
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -250,6 +251,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     storybookService: deps.storybooks,
     storybookMotion: deps.openmontageStorybookMotion,
     githubPromo: deps.openmontageGithubPromo,
+    referenceAnalysis: deps.openmontageReferenceAnalysis,
   })
 
   const route = (
@@ -439,6 +441,49 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
       head,
     })
     return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.reference.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = api.getReferenceImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importReferenceProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.reference.preview', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderReferencePreview(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.reference.preview.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getReferencePreviewMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.reference.asset', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const name = (url.searchParams.get('name') ?? '').trim()
+    if (!name || name.length > 200) {
+      throw new OpenMontageApiError('REFERENCE_INVALID', '缺少有效的关键帧文件名 name', 422)
+    }
+    const head = request.method === 'HEAD'
+    const asset = api.getReferenceAsset(projectId, name, { head })
+    return new Response(head ? null : new Uint8Array(asset.body), {
+      status: asset.status,
+      headers: asset.headers,
+    })
   })
 
   route('/api/paipiange.openmontage.project', ['GET', 'PATCH', 'DELETE'], async (request, url) => {

@@ -42,10 +42,13 @@ import { StorybookImportReviewPanel } from './StorybookImportReviewPanel'
 import { GzhImportReviewPanel } from './GzhImportReviewPanel'
 import { HotspotImportReviewPanel } from './HotspotImportReviewPanel'
 import { GithubPromoLauncher } from './GithubPromoLauncher'
+import { ReferenceAnalysisLauncher } from './ReferenceAnalysisLauncher'
 import { GithubPromoReviewPanel } from './GithubPromoReviewPanel'
+import { ReferenceAnalysisReviewPanel } from './ReferenceAnalysisReviewPanel'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import githubPromoStyles from './githubPromo.css?raw'
+import referenceAnalysisStyles from './referenceAnalysis.css?raw'
 import { PipelineTimelinePanel } from './PipelineTimelinePanel'
 import { StoryEditorPanel } from './StoryEditorPanel'
 import {
@@ -325,6 +328,7 @@ export function VideoStudioPage({
       <style>{comicImportReviewStyles}</style>
       <style>{storybookImportReviewStyles}</style>
       <style>{githubPromoStyles}</style>
+      <style>{referenceAnalysisStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -371,6 +375,20 @@ export function VideoStudioPage({
                 <ArrowClockwise aria-hidden="true" size={17} />{projectsLoading ? '加载中…' : '刷新列表'}
               </button>
               <GithubPromoLauncher
+                pipelines={validPipelines}
+                pipelinesLoading={pipelinesLoading}
+                onImported={(projectId) => {
+                  setQuery('')
+                  if (statusFilter !== '') {
+                    setStatusFilter('')
+                  } else {
+                    void loadProjects('')
+                  }
+                  void openProject(projectId)
+                }}
+                onToast={onToast}
+              />
+              <ReferenceAnalysisLauncher
                 pipelines={validPipelines}
                 pipelinesLoading={pipelinesLoading}
                 onImported={(projectId) => {
@@ -939,6 +957,7 @@ function ProjectDetailView({
           <GzhImportReviewPanel snapshot={snapshot} />
           <HotspotImportReviewPanel snapshot={snapshot} />
           <GithubPromoReviewPanel snapshot={snapshot} />
+          <ReferenceAnalysisReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

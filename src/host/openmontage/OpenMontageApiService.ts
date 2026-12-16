@@ -34,6 +34,7 @@ import { StorybookVideoImportError, buildStorybookVideoImport } from './Storyboo
 import { StorybookMotionError, type StorybookMotionRenderer } from './StorybookMotionRenderer'
 import { GithubPromoImportError, buildGithubPromoImport, type GithubPromoAssetInfo } from './GithubPromoImport'
 import { GithubPromoError, type GithubPromoRenderer } from './GithubPromoRenderer'
+import { ReferenceAnalysisError, type ReferenceAnalysisService } from './ReferenceAnalysisService'
 import {
   OPENMONTAGE_GITHUB_PROMO_ASPECT_RATIOS,
   OPENMONTAGE_GITHUB_PROMO_SUBTITLE_LANGUAGES,
@@ -41,6 +42,11 @@ import {
   type OpenMontageGithubPromoSubtitleLanguage,
   type OpenMontageGithubPromoVisualInput,
 } from '../../shared/openmontage/githubPromo'
+import {
+  OPENMONTAGE_REFERENCE_CONCEPT_IDS,
+  OPENMONTAGE_REFERENCE_PREVIEW_DURATION_SEC,
+  type OpenMontageReferenceConceptId,
+} from '../../shared/openmontage/referenceAnalysis'
 import {
   ProjectImportError,
   buildProjectImportDetail,
@@ -217,6 +223,27 @@ const GITHUB_PROMO_RENDER_KEYS = new Set([
   'subtitleLanguage',
   'approvePlan',
 ])
+const REFERENCE_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'sourceMode',
+  'assetId',
+  'sourceUrl',
+  'sourceLabel',
+  'sourceRightsConfirmed',
+  'rightsNote',
+  'sourceLicense',
+  'sourceAttribution',
+  'brief',
+  'transcriptText',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+])
+const REFERENCE_PREVIEW_KEYS = new Set([
+  'clientRequestId',
+  'conceptId',
+  'approvePlan',
+])
 
 export class OpenMontageApiError extends Error {
   constructor(
@@ -254,6 +281,7 @@ export interface OpenMontageApiServiceOptions {
   storybookService?: StorybookService
   storybookMotion?: StorybookMotionRenderer
   githubPromo?: GithubPromoRenderer
+  referenceAnalysis?: ReferenceAnalysisService
 }
 
 export interface OpenMontageApiResult {
@@ -268,12 +296,12 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
-  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'GITHUB_PROMO_INVALID' || code === 'GITHUB_PROMO_VISUAL_REQUIRED' || code === 'GITHUB_PROMO_ASSET_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
+  if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'GITHUB_PROMO_INVALID' || code === 'GITHUB_PROMO_VISUAL_REQUIRED' || code === 'REFERENCE_INVALID' || code === 'REFERENCE_SOURCE_INVALID' || code === 'GITHUB_PROMO_ASSET_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
   }
-  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'HOTSPOT_TOPIC_NOT_FOUND' || code === 'HOTSPOT_IMPORT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'GITHUB_PROMO_IMPORT_NOT_FOUND' || code === 'GITHUB_PROMO_STATE_NOT_FOUND' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
-  if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE') return 403
+  if (code === 'PROJECT_NOT_FOUND' || code === 'STAGE_NOT_FOUND' || code === 'ARTIFACT_NOT_FOUND' || code === 'RUN_NOT_FOUND' || code === 'PIPELINE_NOT_FOUND' || code === 'GZH_PROJECT_NOT_FOUND' || code === 'HOTSPOT_TOPIC_NOT_FOUND' || code === 'HOTSPOT_IMPORT_NOT_FOUND' || code === 'COMIC_PROJECT_NOT_FOUND' || code === 'COMIC_MOTION_STATE_NOT_FOUND' || code === 'STORYBOOK_PROJECT_NOT_FOUND' || code === 'STORYBOOK_MOTION_STATE_NOT_FOUND' || code === 'GITHUB_PROMO_IMPORT_NOT_FOUND' || code === 'GITHUB_PROMO_STATE_NOT_FOUND' || code === 'REFERENCE_IMPORT_NOT_FOUND' || code === 'REFERENCE_STATE_NOT_FOUND' || code === 'REFERENCE_CONCEPT_NOT_FOUND' || code === 'REFERENCE_KEYFRAME_MISSING' || code === 'DELIVERY_ARTIFACT_NOT_FOUND' || code === 'DELIVERY_MEDIA_NOT_FOUND' || code === 'DELIVERY_EXPORT_NOT_FOUND' || code === 'DELIVERY_DELIVERABLE_UNAVAILABLE' || code === 'PROJECT_IMPORT_NOT_FOUND') return 404
+  if (code === 'FORBIDDEN' || code === 'UNAUTHORIZED' || code === 'PROJECT_ARCHIVED_SCOPE' || code === 'REFERENCE_SOURCE_UNAUTHORIZED') return 403
   if (
     code === 'REVISION_CONFLICT'
     || code === 'IDEMPOTENCY_CONFLICT'
@@ -322,6 +350,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'GITHUB_PROMO_PLAN_NOT_APPROVED'
     || code === 'GITHUB_PROMO_VARIANT_UNAVAILABLE'
     || code === 'GITHUB_PROMO_VISUAL_MISSING'
+    || code === 'REFERENCE_PLAN_NOT_APPROVED'
   ) return 409
   if (
     code === 'RESEARCH_SOURCES_INVALID'
@@ -397,7 +426,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'COMPOSE_STALE'
     || code === 'APPROVAL_HASH_MISMATCH'
   ) return 409
-  if (code === 'ASSET_GENERATION_FAILED' || code === 'ASSET_TOOL_FAILED' || code === 'EDIT_PROBE_FAILED' || code === 'EDIT_MIX_FAILED' || code === 'COMPOSE_RENDER_FAILED' || code === 'COMIC_MOTION_RENDER_FAILED' || code === 'STORYBOOK_MOTION_RENDER_FAILED' || code === 'GITHUB_PROMO_RENDER_FAILED') return 502
+  if (code === 'ASSET_GENERATION_FAILED' || code === 'ASSET_TOOL_FAILED' || code === 'EDIT_PROBE_FAILED' || code === 'EDIT_MIX_FAILED' || code === 'COMPOSE_RENDER_FAILED' || code === 'COMIC_MOTION_RENDER_FAILED' || code === 'STORYBOOK_MOTION_RENDER_FAILED' || code === 'GITHUB_PROMO_RENDER_FAILED' || code === 'REFERENCE_RENDER_FAILED' || code === 'REFERENCE_SOURCE_AUTH_FAILED') return 502
   if (code === 'RESEARCH_ARTIFACT_NOT_FOUND' || code === 'PROPOSAL_ARTIFACT_NOT_FOUND' || code === 'SCRIPT_ARTIFACT_NOT_FOUND' || code === 'SCENE_PLAN_ARTIFACT_NOT_FOUND' || code === 'ASSET_ARTIFACT_NOT_FOUND' || code === 'EDIT_ARTIFACT_NOT_FOUND' || code === 'COMPOSE_ARTIFACT_NOT_FOUND') return 404
   if (
     code === 'ENGINE_MISSING'
@@ -452,6 +481,7 @@ export function httpStatusForOpenMontageCode(code: string): number {
     || code === 'HOTSPOT_SERVICE_UNAVAILABLE'
     || code === 'STORYBOOK_MUSE_UNAVAILABLE'
     || code === 'GITHUB_PROMO_SERVICE_UNAVAILABLE'
+    || code === 'REFERENCE_SERVICE_UNAVAILABLE'
   ) return 503
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
@@ -482,6 +512,7 @@ export class OpenMontageApiService {
   private readonly storybookService?: StorybookService
   private readonly storybookMotion?: StorybookMotionRenderer
   private readonly githubPromo?: GithubPromoRenderer
+  private readonly referenceAnalysis?: ReferenceAnalysisService
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -508,6 +539,7 @@ export class OpenMontageApiService {
     this.storybookService = options.storybookService
     this.storybookMotion = options.storybookMotion
     this.githubPromo = options.githubPromo
+    this.referenceAnalysis = options.referenceAnalysis
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -2864,6 +2896,513 @@ export class OpenMontageApiService {
 
   private mapGithubPromoError(cause: unknown): unknown {
     if (cause instanceof GithubPromoError || cause instanceof GithubPromoImportError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  async importReferenceProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, REFERENCE_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+    }
+    const sourceMode = typeof allowed.sourceMode === 'string' ? allowed.sourceMode : ''
+    if (sourceMode !== 'asset' && sourceMode !== 'url') {
+      throw new OpenMontageApiError('REFERENCE_SOURCE_INVALID', 'sourceMode 必须为 asset 或 url')
+    }
+    if (allowed.sourceRightsConfirmed !== true) {
+      throw new OpenMontageApiError('REFERENCE_SOURCE_UNAUTHORIZED', '必须确认已获得参考视频的分析授权后才能继续')
+    }
+    const rightsNote = requireNonEmptyString(allowed.rightsNote, 'rightsNote', 1000)
+    const brief = requireNonEmptyString(allowed.brief, 'brief', 4000)
+    const assetId = requireOptionalString(allowed.assetId, 'assetId', 200)
+    const sourceUrl = requireOptionalString(allowed.sourceUrl, 'sourceUrl', 2000)
+    if (sourceMode === 'asset' && !assetId) {
+      throw new OpenMontageApiError('REFERENCE_SOURCE_INVALID', '本地视频模式需要提供 assetId')
+    }
+    if (sourceMode === 'url' && !sourceUrl) {
+      throw new OpenMontageApiError('REFERENCE_SOURCE_INVALID', '授权链接模式需要提供 sourceUrl')
+    }
+    const sourceLabel = requireOptionalString(allowed.sourceLabel, 'sourceLabel', 200)
+    const sourceLicense = requireOptionalString(allowed.sourceLicense, 'sourceLicense', 200)
+    const sourceAttribution = requireOptionalString(allowed.sourceAttribution, 'sourceAttribution', 500)
+    const transcriptText = requireOptionalString(allowed.transcriptText, 'transcriptText', 200_000)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    if (!this.referenceAnalysis) {
+      throw new OpenMontageApiError('REFERENCE_SERVICE_UNAVAILABLE', '未配置参考视频分析服务', 503)
+    }
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    return this.runIdempotentAsync('project.reference.import', key, {
+      pipeline,
+      sourceMode,
+      assetId: assetId ?? null,
+      sourceUrl: sourceUrl ?? null,
+      sourceLabel: sourceLabel ?? null,
+      sourceLicense: sourceLicense ?? null,
+      sourceAttribution: sourceAttribution ?? null,
+      transcriptText: transcriptText ?? null,
+      notes: notes ?? null,
+      brief,
+      rightsNote,
+      retentionPolicy,
+      newVersion,
+      title: titleInput ?? null,
+      settings: {
+        topic: allowed.topic ?? null,
+        language: allowed.language ?? null,
+        durationSec: allowed.durationSec ?? null,
+        aspectRatio: allowed.aspectRatio ?? null,
+        fps: allowed.fps ?? null,
+        budget: allowed.budget ?? null,
+        sourceAssetIds: allowed.sourceAssetIds ?? null,
+        providerPreferences: allowed.providerPreferences ?? null,
+        researchSources: allowed.researchSources ?? null,
+      },
+    }, undefined, async () => {
+      const analyzeTitle = titleInput ?? sourceLabel ?? '参考视频分析'
+      let analyzed: Awaited<ReturnType<ReferenceAnalysisService['analyze']>>
+      try {
+        analyzed = await this.referenceAnalysis!.analyze({
+          projectTitle: analyzeTitle,
+          briefText: brief,
+          sourceMode,
+          assetId: sourceMode === 'asset' ? assetId ?? null : null,
+          sourceUrl: sourceMode === 'url' ? sourceUrl ?? null : null,
+          sourceLabel: sourceLabel ?? analyzeTitle,
+          rightsNote,
+          sourceLicense: sourceLicense ?? null,
+          sourceAttribution: sourceAttribution ?? null,
+          transcriptText: transcriptText ?? null,
+          notes: notes ?? null,
+        })
+      } catch (cause) {
+        throw this.mapReferenceError(cause)
+      }
+      const { extraction, files } = analyzed
+      const title = titleInput ?? (extraction.source.label.length > 200 ? extraction.source.label.slice(0, 200) : extraction.source.label)
+      const licenseDeclared = Boolean(extraction.source.rights.license)
+      const source = {
+        type: 'reference',
+        id: `reference:${extraction.source.sha256.slice(0, 16)}`,
+        revision: 1,
+        title,
+        status: 'available',
+        capturedAt: extraction.generatedAt,
+        text: {
+          title,
+          summary: brief.slice(0, 2000),
+          body: [
+            `参考视频：${extraction.source.fileName}（${extraction.source.sha256}）`,
+            `授权说明：${extraction.source.rights.note}`,
+            `分析用途：${brief}`,
+            `技术规格：${extraction.report.media.width}x${extraction.report.media.height}，${extraction.report.media.durationSec}s，${extraction.report.media.fps}fps`,
+            `镜头：${extraction.report.shots.count} 个，平均 ${extraction.report.shots.averageSec}s；关键帧 ${extraction.report.keyframes.length} 张`,
+            `转录：${extraction.report.transcript.status === 'extracted' ? `${extraction.report.transcript.segmentCount} 段（${extraction.report.transcript.origin}）` : '不可用'}`,
+          ].join('\n'),
+          language: extraction.report.transcript.language === 'en-US' ? 'en-US' : 'zh-CN',
+        },
+        assets: [{
+          ref: 'reference-video',
+          ...(extraction.source.assetId ? { assetId: extraction.source.assetId } : {}),
+          kind: 'video',
+          name: extraction.source.fileName,
+          mimeType: extraction.source.mimeType,
+          sha256: extraction.source.sha256,
+          sizeBytes: extraction.source.sizeBytes,
+          ...(licenseDeclared
+            ? { licenseStatus: 'declared', license: extraction.source.rights.license ?? undefined }
+            : {}),
+          ...(extraction.source.rights.attribution ? { attribution: extraction.source.rights.attribution } : {}),
+        }],
+        license: {
+          licenseStatus: licenseDeclared ? 'declared' : 'not_declared',
+          ...(licenseDeclared ? { license: extraction.source.rights.license ?? undefined } : {}),
+          ...(extraction.source.rights.attribution ? { attribution: extraction.source.rights.attribution } : {}),
+          usageNotes: extraction.source.rights.note,
+        },
+      }
+      let normalizedSource: ReturnType<typeof normalizeProjectImportSource>
+      try {
+        normalizedSource = normalizeProjectImportSource(source)
+      } catch (cause) {
+        if (cause instanceof ProjectImportError) {
+          throw new OpenMontageApiError('REFERENCE_INVALID', `参考视频来源快照校验失败：${cause.message}`, 422)
+        }
+        throw cause
+      }
+      const defaultTopic = `${title} 参考视频分析`.slice(0, 4000)
+      const aspectRatio = extraction.report.media.aspectRatio === '16:9' || extraction.report.media.aspectRatio === '9:16'
+        ? extraction.report.media.aspectRatio
+        : '16:9'
+      const defaults: JsonObject = {
+        topic: defaultTopic,
+        language: extraction.report.transcript.language === 'en-US' ? 'en-US' : 'zh-CN',
+        durationSec: OPENMONTAGE_REFERENCE_PREVIEW_DURATION_SEC,
+        aspectRatio,
+        fps: 30,
+        budget: { currency: 'CNY', capMinor: 10000, requirePaidApproval: true },
+      }
+      const settings = {
+        ...defaults,
+        ...this.buildSettingsPatch(allowed, defaults),
+      }
+      this.validateSourceAssets(settings.sourceAssetIds)
+      return this.runReferenceImportTransaction({
+        key,
+        pipeline,
+        manifestHash,
+        manifestVersion,
+        title,
+        source: normalizedSource,
+        extraction,
+        files,
+        retentionPolicy,
+        newVersion,
+        settings,
+      })
+    })
+  }
+
+  private async runReferenceImportTransaction(input: {
+    key: string
+    pipeline: string
+    manifestHash: string
+    manifestVersion: string | null
+    title: string
+    source: ReturnType<typeof normalizeProjectImportSource>
+    extraction: Awaited<ReturnType<ReferenceAnalysisService['analyze']>>['extraction']
+    files: Map<string, Buffer>
+    retentionPolicy: OpenMontageImportRetentionPolicy
+    newVersion: boolean
+    settings: JsonObject
+  }): Promise<OperationExecution> {
+    const { pipeline, manifestHash, manifestVersion, title, source, extraction, files, retentionPolicy, newVersion, settings } = input
+    if (source.status === 'deleted' && retentionPolicy === 'require_source') {
+      throw new OpenMontageApiError(
+        'SOURCE_REFERENCE_MISSING',
+        '来源参考视频快照引用缺失，按 require_source 策略拒绝导入',
+        409,
+        { sourceType: source.type, sourceId: source.id, sourceRevision: source.revision, retentionPolicy },
+      )
+    }
+    const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+    if (conflict) throw conflict
+    const projectId = randomUUID()
+    let workspaceInitialized = false
+    if (this.workspace) {
+      try {
+        await this.workspace.syncProject({
+          id: projectId,
+          title,
+          pipeline,
+          engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+          manifestHash,
+          manifestVersion,
+          revision: 1,
+          settings,
+        })
+        workspaceInitialized = true
+      } catch (cause) {
+        throw this.mapWorkspaceError(cause)
+      }
+    }
+    try {
+      this.referenceAnalysis!.materialize(projectId, extraction, files)
+    } catch (cause) {
+      if (workspaceInitialized && this.workspace) {
+        try {
+          this.workspace.discardNewProject(projectId)
+        } catch {
+          // best effort
+        }
+      }
+      throw new OpenMontageApiError(
+        'REFERENCE_INVALID',
+        `写入参考分析文件失败：${redactBridgeText(cause instanceof Error ? cause.message : String(cause))}`,
+        422,
+      )
+    }
+    let createdProject: VideoProjectRecord
+    let importRecord: VideoProjectImportRecord
+    try {
+      const committed = this.repo.runInTransaction(() => {
+        const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+        if (txConflict) throw txConflict
+        const snapshot = this.repo.ensureImportSnapshot({
+          sourceType: source.type,
+          sourceId: source.id,
+          sourceRevision: source.revision,
+          snapshotHash: source.snapshotHash,
+          title: source.title,
+          text: source.text,
+          assets: source.assets,
+          license: source.license,
+          sourceStatus: source.status,
+          capturedAt: source.capturedAt,
+        })
+        const project = this.repo.createProject({
+          id: projectId,
+          title,
+          pipeline,
+          engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+          manifestHash,
+          agentKind: 'harness-headless',
+          status: 'draft',
+          sourceType: source.type,
+          sourceId: source.id,
+          sourceRevision: source.revision,
+          settings,
+        })
+        const link = this.repo.createProjectImportLink({
+          projectId: project.id,
+          snapshotId: snapshot.id,
+          retentionPolicy,
+        })
+        this.repo.saveProjectReferenceAnalysis({
+          projectId: project.id,
+          sourceKey: source.id,
+          sourceHash: extraction.source.sha256,
+          extraction,
+        })
+        this.repo.appendEvent({
+          projectId: project.id,
+          eventType: 'project.created',
+          payload: {
+            title: project.title,
+            pipeline: project.pipeline,
+            manifestHash: project.manifestHash,
+            revision: project.revision,
+            workspaceInitialized,
+            import: {
+              snapshotId: snapshot.id,
+              sourceType: source.type,
+              sourceId: source.id,
+              sourceRevision: source.revision,
+              snapshotHash: source.snapshotHash,
+              importVersion: link.importVersion,
+              retentionPolicy,
+              snapshotRetained: true,
+              paidCalls: false,
+            },
+            referenceAnalysis: {
+              sourceMode: extraction.source.mode,
+              sourceSha256: extraction.source.sha256,
+              downloaded: extraction.source.downloaded,
+              remoteCalls: extraction.remoteCalls,
+              networkUsed: extraction.networkUsed,
+              shotCount: extraction.report.shots.count,
+              keyframeCount: extraction.report.keyframes.length,
+              transcriptStatus: extraction.report.transcript.status,
+              conceptCount: extraction.concepts.length,
+              previewDurationSec: extraction.preview.durationSec,
+              paidCalls: false,
+              noFrameByFrameCopy: true,
+            },
+          },
+        })
+        return { project, link }
+      })
+      createdProject = committed.project
+      importRecord = committed.link
+    } catch (cause) {
+      if (workspaceInitialized && this.workspace) {
+        try {
+          this.workspace.discardNewProject(projectId)
+        } catch {
+          // Keep original DB error; workspace cleanup is best-effort.
+        }
+      }
+      throw cause
+    }
+    const importSummary = buildProjectImportSummary(
+      importRecord,
+      (linkedAssetId) => this.repo.assetReferenceAvailability(linkedAssetId),
+    )
+    return {
+      status: 201,
+      projectId: createdProject.id,
+      response: {
+        project: sanitizeForOutput(createdProject),
+        snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+        import: importSummary,
+        extraction: redactImportStrings(extraction) as unknown as JsonObject,
+        paidCalls: false,
+        remoteFetchUsed: extraction.remoteFetchUsed,
+        remoteCalls: extraction.remoteCalls,
+        networkUsed: extraction.networkUsed,
+      },
+    }
+  }
+
+  getReferenceImport(projectId: string): OpenMontageApiResult {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'reference') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是参考视频分析导入的项目')
+    }
+    const referenceRecord = this.repo.getProjectReferenceAnalysis(project.id)
+    if (!referenceRecord) {
+      throw new OpenMontageApiError('REFERENCE_IMPORT_NOT_FOUND', '该参考视频项目缺少分析记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const previewRecord = this.repo.getProjectReferencePreview(project.id)
+    const previewOptions = this.referenceAnalysis?.getPreviewOptions() ?? {
+      rendererAvailable: false,
+      rendererReason: '参考视频预览渲染服务未配置',
+      conceptIds: [...OPENMONTAGE_REFERENCE_CONCEPT_IDS],
+      previewDurationSec: OPENMONTAGE_REFERENCE_PREVIEW_DURATION_SEC,
+    }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: referenceRecord.extraction,
+        preview: previewRecord?.state ?? null,
+        previewOptions,
+        previewDurationSec: OPENMONTAGE_REFERENCE_PREVIEW_DURATION_SEC,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderReferencePreview(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, REFERENCE_PREVIEW_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const conceptId = typeof allowed.conceptId === 'string'
+      && (OPENMONTAGE_REFERENCE_CONCEPT_IDS as readonly string[]).includes(allowed.conceptId)
+      ? (allowed.conceptId as OpenMontageReferenceConceptId)
+      : null
+    if (!conceptId) {
+      throw new OpenMontageApiError('REFERENCE_INVALID', `conceptId 必须为 ${OPENMONTAGE_REFERENCE_CONCEPT_IDS.join('/')} 之一`)
+    }
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('REFERENCE_PLAN_NOT_APPROVED', '需要先核对概念与关键帧来源并显式确认预览方案（approvePlan: true）')
+    }
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许渲染参考预览`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== 'reference') {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是参考视频分析导入的项目')
+    }
+    const referenceRecord = this.repo.getProjectReferenceAnalysis(project.id)
+    if (!referenceRecord) {
+      throw new OpenMontageApiError('REFERENCE_IMPORT_NOT_FOUND', '该参考视频项目缺少分析记录')
+    }
+    if (!this.referenceAnalysis) {
+      throw new OpenMontageApiError('REFERENCE_SERVICE_UNAVAILABLE', '未配置参考视频分析服务', 503)
+    }
+    const planHash = this.referenceAnalysis.computePlanHash(referenceRecord.extraction, conceptId)
+    return this.runIdempotentAsync('project.reference.preview', key, {
+      projectId,
+      conceptId,
+      planHash,
+      approvePlan: true,
+    }, projectId, async () => {
+      try {
+        const preview = await this.referenceAnalysis!.renderPreview({
+          projectId,
+          extraction: referenceRecord.extraction,
+          conceptId,
+          approved: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'reference.preview.rendered',
+          payload: {
+            conceptId,
+            status: preview.status,
+            planHash: preview.planHash,
+            outputPath: preview.output?.path ?? null,
+            outputSha256: preview.output?.sha256 ?? null,
+            sourcesPath: preview.output?.sourcesPath ?? null,
+            durationSeconds: preview.output?.durationSeconds ?? null,
+            width: preview.output?.width ?? null,
+            height: preview.output?.height ?? null,
+            keyframeCount: preview.output?.keyframeCount ?? null,
+            noFrameByFrameCopy: true,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            preview: redactImportStrings(preview) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+            noFrameByFrameCopy: true,
+          },
+        }
+      } catch (cause) {
+        throw this.mapReferenceError(cause)
+      }
+    })
+  }
+
+  getReferencePreviewMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.referenceAnalysis) {
+      throw new OpenMontageApiError('REFERENCE_SERVICE_UNAVAILABLE', '未配置参考视频分析服务', 503)
+    }
+    try {
+      return this.referenceAnalysis.getPreviewMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapReferenceError(cause)
+    }
+  }
+
+  getReferenceAsset(projectId: string, fileName: string, options: { head?: boolean } = {}) {
+    this.requireProject(projectId)
+    if (!this.referenceAnalysis) {
+      throw new OpenMontageApiError('REFERENCE_SERVICE_UNAVAILABLE', '未配置参考视频分析服务', 503)
+    }
+    try {
+      return this.referenceAnalysis.getReferenceAsset(projectId, fileName, options)
+    } catch (cause) {
+      throw this.mapReferenceError(cause)
+    }
+  }
+
+  private mapReferenceError(cause: unknown): unknown {
+    if (cause instanceof ReferenceAnalysisError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
     }
     return cause

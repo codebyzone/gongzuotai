@@ -48,6 +48,14 @@ import type {
   RenderOpenMontageGithubPromoInput,
   RenderOpenMontageGithubPromoResult,
 } from '../../../shared/openmontage/githubPromo'
+import type {
+  ImportOpenMontageReferenceProjectInput,
+  ImportOpenMontageReferenceProjectResult,
+  OpenMontageReferenceImportDetail,
+  OpenMontageReferencePreviewState,
+  RenderOpenMontageReferencePreviewInput,
+  RenderOpenMontageReferencePreviewResult,
+} from '../../../shared/openmontage/referenceAnalysis'
 
 export type {
   ImportOpenMontageGzhProjectInput,
@@ -141,6 +149,31 @@ export type {
   RenderOpenMontageGithubPromoInput,
   RenderOpenMontageGithubPromoResult,
 } from '../../../shared/openmontage/githubPromo'
+
+export type {
+  ImportOpenMontageReferenceProjectInput,
+  ImportOpenMontageReferenceProjectResult,
+  OpenMontageReferenceAnalysisReport,
+  OpenMontageReferenceConcept,
+  OpenMontageReferenceConceptId,
+  OpenMontageReferenceContactSheet,
+  OpenMontageReferenceExtraction,
+  OpenMontageReferenceFiveAspect,
+  OpenMontageReferenceImportDetail,
+  OpenMontageReferenceKeyframe,
+  OpenMontageReferenceMediaInfo,
+  OpenMontageReferencePreviewOptions,
+  OpenMontageReferencePreviewOutput,
+  OpenMontageReferencePreviewState,
+  OpenMontageReferenceRhythmInfo,
+  OpenMontageReferenceShot,
+  OpenMontageReferenceShotsInfo,
+  OpenMontageReferenceSourceInfo,
+  OpenMontageReferenceTranscriptInfo,
+  OpenMontageReferenceTranscriptSegment,
+  RenderOpenMontageReferencePreviewInput,
+  RenderOpenMontageReferencePreviewResult,
+} from '../../../shared/openmontage/referenceAnalysis'
 
 export type OpenMontageProjectStatus =
   | 'draft'
@@ -749,6 +782,48 @@ export function renderOpenMontageGithubPromo(
 export function openMontageGithubPromoMediaUrl(projectId: string, download = false, version?: string): string {
   const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
   return `${BASE}.openmontage.github.promo.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
+}
+
+export function importOpenMontageReferenceProject(
+  input: ImportOpenMontageReferenceProjectInput,
+): Promise<ImportOpenMontageReferenceProjectResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<ImportOpenMontageReferenceProjectResult>('.openmontage.reference.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageReferenceImport(projectId: string): Promise<OpenMontageReferenceImportDetail> {
+  return apiFetch<OpenMontageReferenceImportDetail>(`.openmontage.reference.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageReferencePreview(
+  projectId: string,
+  input: RenderOpenMontageReferencePreviewInput,
+): Promise<RenderOpenMontageReferencePreviewResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<RenderOpenMontageReferencePreviewResult>(`.openmontage.reference.preview?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function openMontageReferencePreviewMediaUrl(projectId: string, download = false, version?: string): string {
+  const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
+  return `${BASE}.openmontage.reference.preview.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
+}
+
+export function openMontageReferenceAssetUrl(projectId: string, fileName: string): string {
+  return `${BASE}.openmontage.reference.asset?id=${encodeURIComponent(projectId)}&name=${encodeURIComponent(fileName)}`
 }
 
 export interface SyncOpenMontageImportSourceStatusInput {
