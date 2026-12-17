@@ -1,0 +1,7218 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:b79d6108-5d08-51b5-b17d-994894bf4225",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:npm/dsh-paipiange@0.5.3",
+      "name": "dsh-paipiange",
+      "version": "0.5.3",
+      "description": "面向 DeepSeek Harness 的本地优先 AI 内容创作工作台：公众号/小红书/知乎/头条多平台文案、配图、视频与 Q 版情侣漫画，一键选题到发布。",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/dsh-paipiange@0.5.3",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paipiange/gongzuotai.git"
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/paipiange/gongzuotai#readme"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:reviewer",
+          "value": "Paipiange Codex"
+        },
+        {
+          "name": "dsh:review-date",
+          "value": "2026-12-17"
+        },
+        {
+          "name": "dsh:review-scope",
+          "value": "plugin source tree and npm tarball (dsh-paipiange)"
+        },
+        {
+          "name": "dsh:dependency-source",
+          "value": "pnpm licenses list --prod --json + repository audit"
+        },
+        {
+          "name": "dsh:sbom-format",
+          "value": "CycloneDX 1.5 JSON"
+        }
+      ]
+    },
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "dsh-paipiange-sbom-generator",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "dsh:reviewer",
+        "value": "Paipiange Codex"
+      },
+      {
+        "name": "dsh:review-date",
+        "value": "2026-12-17"
+      },
+      {
+        "name": "dsh:review-scope",
+        "value": "plugin source tree and npm tarball (dsh-paipiange)"
+      },
+      {
+        "name": "dsh:dependency-source",
+        "value": "pnpm licenses list --prod --json + repository audit"
+      },
+      {
+        "name": "dsh:sbom-format",
+        "value": "CycloneDX 1.5 JSON"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "dsh:bundled:better-sqlite3",
+      "name": "better-sqlite3 (vendored JS wrapper)",
+      "version": "12.11.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "bundled-js-wrapper-in-lib-vendor"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "true"
+        },
+        {
+          "name": "dsh:note",
+          "value": "JS wrapper files under src/host/vendor/better-sqlite3 are included in lib/vendor; native binary is rebuilt for the Harness Electron ABI by deploy script, not bundled in npm tarball."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/WiseLibs/better-sqlite3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "dsh:bundled:dsh-video-workbench",
+      "name": "dsh-video-workbench (vendored videoEngine)",
+      "version": "vendored",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "bundled-in-lib-videoEngine"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "true"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Vendored Remotion/Three local video engine with LICENSE, NOTICE and VENDOR.md; modifications recorded in VENDOR.md."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Merziller/dsh-video-workbench"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "dsh:bundled:khazix-skills",
+      "name": "khazix-skills (khazix-writer)",
+      "version": "d7d6b2b20e6372e9be012d57897b7113d49b4f96",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "bundled-engines-writing-styles-khazix"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "true"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Adapted writing style rules; LICENSE and NOTICE shipped in engines/writing-styles/khazix."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/KKKKhazix/khazix-skills"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "dsh:external:ffmpeg",
+      "name": "FFmpeg",
+      "version": "7.1-full_build",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-or-later"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "external-user-installed-not-bundled"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Invoked from user PATH; this GPL/version3 build is not distributed in the npm tarball."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://ffmpeg.org/"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "dsh:external:font-noto-sans-sc",
+      "name": "Noto Sans SC (variable)",
+      "version": "NotoSansSC-VF.woff2",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "runtime-downloaded-not-bundled-in-npm-tarball"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:repository-path",
+          "value": "src/host/videoEngine/packages/shared/fonts/NotoSansSC-VF.woff2"
+        },
+        {
+          "name": "dsh:sha256",
+          "value": "0fe36c8e0cef92f1134a2e0b2453edf2074d5ded4ffe7c38500b4fa6814310e8"
+        },
+        {
+          "name": "dsh:license-files",
+          "value": "LICENSES.md,OFL.txt"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "dsh:external:font-source-han-serif-sc-heavy",
+      "name": "Source Han Serif SC Heavy",
+      "version": "SourceHanSerifSC-Heavy.woff2",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "runtime-downloaded-not-bundled-in-npm-tarball"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:repository-path",
+          "value": "src/host/videoEngine/packages/shared/fonts/SourceHanSerifSC-Heavy.woff2"
+        },
+        {
+          "name": "dsh:sha256",
+          "value": "a8a5b285c7c21298fe1ecdd53bdc0a21571a3504e86159f97303936b32b16889"
+        },
+        {
+          "name": "dsh:license-files",
+          "value": "LICENSES.md,OFL.txt"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "dsh:external:hyperframes",
+      "name": "HyperFrames",
+      "version": "0.10.46",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "external-optional-not-bundled"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Optional external runtime; runtime currently disabled and not included in the npm tarball."
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "dsh:external:nodejs-runtime",
+      "name": "Node.js (isolated engine runtime)",
+      "version": "22.23.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "external-installer-download-not-bundled"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:note",
+          "value": "OpenMontage installer downloads the official nodejs.org archive with pinned checksums into isolated engine storage; not bundled in the npm tarball."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://nodejs.org/dist/v22.23.4/"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "dsh:external:openmontage-bridge",
+      "name": "OpenMontage Bridge",
+      "version": "private-agpl-unbundled",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "external-user-provided-not-bundled"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Separate private AGPL-3.0 distribution unit; MIT plugin contains only the stdio protocol client. Distribute Bridge with AGPL LICENSE, NOTICE and corresponding source."
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "dsh:external:openmontage-engine",
+      "name": "OpenMontage Engine",
+      "version": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+      "purl": "pkg:github/OpenMontageInc/OpenMontage@f8caaff1a75e4ebd231748890d311dd7bed89e41",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "external-opt-in-not-bundled"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Installed by the user into an isolated engine directory at a pinned commit; not present in MIT repository or npm tarball. AGPL source-offer obligations apply when distributing the engine."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/OpenMontageInc/OpenMontage"
+        },
+        {
+          "type": "license",
+          "url": "https://github.com/OpenMontageInc/OpenMontage/blob/f8caaff1a75e4ebd231748890d311dd7bed89e41/LICENSE"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "dsh:external:storydiffusion",
+      "name": "StoryDiffusion (optional worker adapter)",
+      "version": "external-optional-unbundled",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "external-optional-not-bundled"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Optional standalone worker adapter; upstream code, model weights and PyTorch runtime are not bundled."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/HVision-NKU/StoryDiffusion"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "dsh:referenced:gzh-article-pipeline",
+      "name": "gzh-article-pipeline (rules reference)",
+      "version": "bb598b8153fa0b531cf64d4de6f31c4bda7435b0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "source-reference-not-in-npm-tarball"
+        },
+        {
+          "name": "dsh:bundled",
+          "value": "false"
+        },
+        {
+          "name": "dsh:note",
+          "value": "Rules were adapted into TypeScript; upstream Python scripts and reference files remain in engines/gzh-pipeline and are not packed in the npm tarball."
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/lukaizj/gzh-article-pipeline"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/code-frame@7.29.7",
+      "name": "@babel/code-frame",
+      "version": "7.29.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/code-frame@7.29.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/code-frame"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/compat-data@7.29.7",
+      "name": "@babel/compat-data",
+      "version": "7.29.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/compat-data@7.29.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/compat-data"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/core@7.29.13",
+      "name": "@babel/core",
+      "version": "7.29.13",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/core@7.29.13",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/generator@7.29.14",
+      "name": "@babel/generator",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/generator@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/generator"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helper-compilation-targets@7.29.13",
+      "name": "@babel/helper-compilation-targets",
+      "version": "7.29.13",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-compilation-targets@7.29.13",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helper-compilation-targets"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helper-globals@7.29.7",
+      "name": "@babel/helper-globals",
+      "version": "7.29.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-globals@7.29.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helper-globals"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helper-module-imports@7.29.7",
+      "name": "@babel/helper-module-imports",
+      "version": "7.29.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-module-imports@7.29.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helper-module-imports"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helper-module-transforms@7.29.14",
+      "name": "@babel/helper-module-transforms",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-module-transforms@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helper-module-transforms"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helper-string-parser@7.29.14",
+      "name": "@babel/helper-string-parser",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-string-parser@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helper-string-parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helper-validator-identifier@7.29.7",
+      "name": "@babel/helper-validator-identifier",
+      "version": "7.29.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-validator-identifier@7.29.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helper-validator-identifier"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helper-validator-option@7.29.7",
+      "name": "@babel/helper-validator-option",
+      "version": "7.29.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-validator-option@7.29.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helper-validator-option"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/helpers@7.29.14",
+      "name": "@babel/helpers",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helpers@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/helpers"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/parser@7.24.1",
+      "name": "@babel/parser",
+      "version": "7.24.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/parser@7.24.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/parser@7.29.14",
+      "name": "@babel/parser",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/parser@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/runtime@7.29.14",
+      "name": "@babel/runtime",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/runtime@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/template@7.29.7",
+      "name": "@babel/template",
+      "version": "7.29.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/template@7.29.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/template"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/traverse@7.29.14",
+      "name": "@babel/traverse",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/traverse@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/traverse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/types@7.24.0",
+      "name": "@babel/types",
+      "version": "7.24.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/types@7.24.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40babel/types@7.29.14",
+      "name": "@babel/types",
+      "version": "7.29.14",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/types@7.29.14",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@babel/types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40deepseek-ai/cordis@4.1.0",
+      "name": "@deepseek-ai/cordis",
+      "version": "4.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40deepseek-ai/cordis@4.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@deepseek-ai/cordis"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40deepseek-ai/cosmokit@1.9.0",
+      "name": "@deepseek-ai/cosmokit",
+      "version": "1.9.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40deepseek-ai/cosmokit@1.9.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@deepseek-ai/cosmokit"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/win32-x64@0.28.1",
+      "name": "@esbuild/win32-x64",
+      "version": "0.28.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40esbuild/win32-x64@0.28.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@esbuild/win32-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell/gen-mapping@0.3.13",
+      "name": "@jridgewell/gen-mapping",
+      "version": "0.3.13",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/gen-mapping@0.3.13",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@jridgewell/gen-mapping"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell/remapping@2.3.5",
+      "name": "@jridgewell/remapping",
+      "version": "2.3.5",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/remapping@2.3.5",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@jridgewell/remapping"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell/resolve-uri@3.1.3",
+      "name": "@jridgewell/resolve-uri",
+      "version": "3.1.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/resolve-uri@3.1.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@jridgewell/resolve-uri"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell/source-map@0.3.11",
+      "name": "@jridgewell/source-map",
+      "version": "0.3.11",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/source-map@0.3.11",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@jridgewell/source-map"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0",
+      "name": "@jridgewell/sourcemap-codec",
+      "version": "1.6.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@jridgewell/sourcemap-codec"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell/trace-mapping@0.3.31",
+      "name": "@jridgewell/trace-mapping",
+      "version": "0.3.31",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/trace-mapping@0.3.31",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@jridgewell/trace-mapping"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40mediabunny/aac-encoder@1.64.0",
+      "name": "@mediabunny/aac-encoder",
+      "version": "1.64.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40mediabunny/aac-encoder@1.64.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@mediabunny/aac-encoder"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40mediabunny/flac-encoder@1.64.0",
+      "name": "@mediabunny/flac-encoder",
+      "version": "1.64.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40mediabunny/flac-encoder@1.64.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@mediabunny/flac-encoder"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40mediabunny/mp3-encoder@1.64.0",
+      "name": "@mediabunny/mp3-encoder",
+      "version": "1.64.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40mediabunny/mp3-encoder@1.64.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@mediabunny/mp3-encoder"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40phosphor-icons/react@2.1.10",
+      "name": "@phosphor-icons/react",
+      "version": "2.1.10",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40phosphor-icons/react@2.1.10",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@phosphor-icons/react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40react-three/fiber@8.18.0",
+      "name": "@react-three/fiber",
+      "version": "8.18.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40react-three/fiber@8.18.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@react-three/fiber"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/bundler@4.0.542",
+      "name": "@remotion/bundler",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/bundler@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/bundler"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/captions@4.0.542",
+      "name": "@remotion/captions",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/captions@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/captions"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/cli@4.0.542",
+      "name": "@remotion/cli",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/cli@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/cli"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/codemods@4.0.542",
+      "name": "@remotion/codemods",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/codemods@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/codemods"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/compositor-win32-x64-msvc@4.0.542",
+      "name": "@remotion/compositor-win32-x64-msvc",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/compositor-win32-x64-msvc@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/compositor-win32-x64-msvc"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/effects@4.0.542",
+      "name": "@remotion/effects",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/effects@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/effects"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "UNLICENSED"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/elevenlabs@4.0.542",
+      "name": "@remotion/elevenlabs",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/elevenlabs@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/elevenlabs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/licensing@4.0.542",
+      "name": "@remotion/licensing",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/licensing@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/licensing"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/media-utils@4.0.542",
+      "name": "@remotion/media-utils",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/media-utils@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/media-utils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/media@4.0.542",
+      "name": "@remotion/media",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/media@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/media"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/openai-whisper@4.0.542",
+      "name": "@remotion/openai-whisper",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/openai-whisper@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/openai-whisper"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/paths@4.0.542",
+      "name": "@remotion/paths",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/paths@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/paths"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/player@4.0.542",
+      "name": "@remotion/player",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/player@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/player"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/renderer@4.0.542",
+      "name": "@remotion/renderer",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/renderer@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/renderer"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/sdk@4.0.542",
+      "name": "@remotion/sdk",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/sdk@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/sdk"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Remotion License"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/streaming@4.0.542",
+      "name": "@remotion/streaming",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/streaming@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/streaming"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/studio-protocol@4.0.542",
+      "name": "@remotion/studio-protocol",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/studio-protocol@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/studio-protocol"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Remotion License"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/studio-server@4.0.542",
+      "name": "@remotion/studio-server",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/studio-server@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/studio-server"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/studio-shared@4.0.542",
+      "name": "@remotion/studio-shared",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/studio-shared@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/studio-shared"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/studio@4.0.542",
+      "name": "@remotion/studio",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/studio@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/studio"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/three@4.0.542",
+      "name": "@remotion/three",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/three@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/three"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/timeline-utils@4.0.542",
+      "name": "@remotion/timeline-utils",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/timeline-utils@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/timeline-utils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/web-renderer@4.0.542",
+      "name": "@remotion/web-renderer",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/web-renderer@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/web-renderer"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remotion/zod-types@4.0.542",
+      "name": "@remotion/zod-types",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40remotion/zod-types@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@remotion/zod-types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rspack/binding-win32-x64-msvc@2.3.0",
+      "name": "@rspack/binding-win32-x64-msvc",
+      "version": "2.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40rspack/binding-win32-x64-msvc@2.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@rspack/binding-win32-x64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rspack/binding@2.3.0",
+      "name": "@rspack/binding",
+      "version": "2.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40rspack/binding@2.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@rspack/binding"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rspack/core@2.3.0",
+      "name": "@rspack/core",
+      "version": "2.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40rspack/core@2.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@rspack/core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rspack/plugin-react-refresh@2.0.2",
+      "name": "@rspack/plugin-react-refresh",
+      "version": "2.0.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40rspack/plugin-react-refresh@2.0.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@rspack/plugin-react-refresh"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40standard-schema/spec@1.1.0",
+      "name": "@standard-schema/spec",
+      "version": "1.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40standard-schema/spec@1.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@standard-schema/spec"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-add-jsx-attribute@8.0.0",
+      "name": "@svgr/babel-plugin-add-jsx-attribute",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-add-jsx-attribute@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-add-jsx-attribute"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-remove-jsx-attribute@8.0.0",
+      "name": "@svgr/babel-plugin-remove-jsx-attribute",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-remove-jsx-attribute@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-remove-jsx-attribute"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-remove-jsx-empty-expression@8.0.0",
+      "name": "@svgr/babel-plugin-remove-jsx-empty-expression",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-remove-jsx-empty-expression@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-remove-jsx-empty-expression"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-replace-jsx-attribute-value@8.0.0",
+      "name": "@svgr/babel-plugin-replace-jsx-attribute-value",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-replace-jsx-attribute-value@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-replace-jsx-attribute-value"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-svg-dynamic-title@8.0.0",
+      "name": "@svgr/babel-plugin-svg-dynamic-title",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-svg-dynamic-title@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-svg-dynamic-title"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-svg-em-dimensions@8.0.0",
+      "name": "@svgr/babel-plugin-svg-em-dimensions",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-svg-em-dimensions@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-svg-em-dimensions"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-transform-react-native-svg@8.1.0",
+      "name": "@svgr/babel-plugin-transform-react-native-svg",
+      "version": "8.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-transform-react-native-svg@8.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-transform-react-native-svg"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-plugin-transform-svg-component@8.0.0",
+      "name": "@svgr/babel-plugin-transform-svg-component",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-plugin-transform-svg-component@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-plugin-transform-svg-component"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/babel-preset@8.1.0",
+      "name": "@svgr/babel-preset",
+      "version": "8.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/babel-preset@8.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/babel-preset"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/core@8.1.0",
+      "name": "@svgr/core",
+      "version": "8.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/core@8.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/hast-util-to-babel-ast@8.0.0",
+      "name": "@svgr/hast-util-to-babel-ast",
+      "version": "8.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/hast-util-to-babel-ast@8.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/hast-util-to-babel-ast"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40svgr/plugin-jsx@8.1.0",
+      "name": "@svgr/plugin-jsx",
+      "version": "8.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40svgr/plugin-jsx@8.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@svgr/plugin-jsx"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tanstack/react-virtual@3.14.9",
+      "name": "@tanstack/react-virtual",
+      "version": "3.14.9",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40tanstack/react-virtual@3.14.9",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@tanstack/react-virtual"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tanstack/virtual-core@3.17.7",
+      "name": "@tanstack/virtual-core",
+      "version": "3.17.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40tanstack/virtual-core@3.17.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@tanstack/virtual-core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/dom-mediacapture-transform@0.1.12",
+      "name": "@types/dom-mediacapture-transform",
+      "version": "0.1.12",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/dom-mediacapture-transform@0.1.12",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/dom-mediacapture-transform"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/dom-webcodecs@0.1.13",
+      "name": "@types/dom-webcodecs",
+      "version": "0.1.13",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/dom-webcodecs@0.1.13",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/dom-webcodecs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/eslint-scope@3.7.7",
+      "name": "@types/eslint-scope",
+      "version": "3.7.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/eslint-scope@3.7.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/eslint-scope"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/eslint@9.6.1",
+      "name": "@types/eslint",
+      "version": "9.6.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/eslint@9.6.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/eslint"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/estree@1.0.10",
+      "name": "@types/estree",
+      "version": "1.0.10",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/estree@1.0.10",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/estree"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/json-schema@7.0.15",
+      "name": "@types/json-schema",
+      "version": "7.0.15",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/json-schema@7.0.15",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/json-schema"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/node@24.19.2",
+      "name": "@types/node",
+      "version": "24.19.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/node@24.19.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/node"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/prop-types@15.7.15",
+      "name": "@types/prop-types",
+      "version": "15.7.15",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/prop-types@15.7.15",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/prop-types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/react-reconciler@0.26.7",
+      "name": "@types/react-reconciler",
+      "version": "0.26.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/react-reconciler@0.26.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/react-reconciler"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/react-reconciler@0.28.9",
+      "name": "@types/react-reconciler",
+      "version": "0.28.9",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/react-reconciler@0.28.9",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/react-reconciler"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/react@18.3.31",
+      "name": "@types/react",
+      "version": "18.3.31",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/react@18.3.31",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/webxr@0.5.24",
+      "name": "@types/webxr",
+      "version": "0.5.24",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/webxr@0.5.24",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@types/webxr"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/ast@1.14.1",
+      "name": "@webassemblyjs/ast",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/ast@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/ast"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/floating-point-hex-parser@1.13.2",
+      "name": "@webassemblyjs/floating-point-hex-parser",
+      "version": "1.13.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/floating-point-hex-parser@1.13.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/floating-point-hex-parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/helper-api-error@1.13.2",
+      "name": "@webassemblyjs/helper-api-error",
+      "version": "1.13.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/helper-api-error@1.13.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/helper-api-error"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/helper-buffer@1.14.1",
+      "name": "@webassemblyjs/helper-buffer",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/helper-buffer@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/helper-buffer"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/helper-numbers@1.13.2",
+      "name": "@webassemblyjs/helper-numbers",
+      "version": "1.13.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/helper-numbers@1.13.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/helper-numbers"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/helper-wasm-bytecode@1.13.2",
+      "name": "@webassemblyjs/helper-wasm-bytecode",
+      "version": "1.13.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/helper-wasm-bytecode@1.13.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/helper-wasm-bytecode"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/helper-wasm-section@1.14.1",
+      "name": "@webassemblyjs/helper-wasm-section",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/helper-wasm-section@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/helper-wasm-section"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/ieee754@1.13.2",
+      "name": "@webassemblyjs/ieee754",
+      "version": "1.13.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/ieee754@1.13.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/ieee754"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/leb128@1.13.2",
+      "name": "@webassemblyjs/leb128",
+      "version": "1.13.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/leb128@1.13.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/leb128"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/utf8@1.13.2",
+      "name": "@webassemblyjs/utf8",
+      "version": "1.13.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/utf8@1.13.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/utf8"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/wasm-edit@1.14.1",
+      "name": "@webassemblyjs/wasm-edit",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/wasm-edit@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/wasm-edit"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/wasm-gen@1.14.1",
+      "name": "@webassemblyjs/wasm-gen",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/wasm-gen@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/wasm-gen"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/wasm-opt@1.14.1",
+      "name": "@webassemblyjs/wasm-opt",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/wasm-opt@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/wasm-opt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/wasm-parser@1.14.1",
+      "name": "@webassemblyjs/wasm-parser",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/wasm-parser@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/wasm-parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40webassemblyjs/wast-printer@1.14.1",
+      "name": "@webassemblyjs/wast-printer",
+      "version": "1.14.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40webassemblyjs/wast-printer@1.14.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@webassemblyjs/wast-printer"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40xtuc/ieee754@1.2.0",
+      "name": "@xtuc/ieee754",
+      "version": "1.2.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40xtuc/ieee754@1.2.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@xtuc/ieee754"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40xtuc/long@4.2.2",
+      "name": "@xtuc/long",
+      "version": "4.2.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40xtuc/long@4.2.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "@xtuc/long"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/acorn-import-phases@1.0.4",
+      "name": "acorn-import-phases",
+      "version": "1.0.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/acorn-import-phases@1.0.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "acorn-import-phases"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/acorn@8.19.0",
+      "name": "acorn",
+      "version": "8.19.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/acorn@8.19.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "acorn"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ajv-formats@3.0.1",
+      "name": "ajv-formats",
+      "version": "3.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ajv-formats@3.0.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "ajv-formats"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ajv-keywords@5.1.0",
+      "name": "ajv-keywords",
+      "version": "5.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ajv-keywords@5.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "ajv-keywords"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ajv@8.20.0",
+      "name": "ajv",
+      "version": "8.20.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ajv@8.20.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "ajv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/argparse@2.0.1",
+      "name": "argparse",
+      "version": "2.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Python-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/argparse@2.0.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "argparse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ast-types@0.16.1",
+      "name": "ast-types",
+      "version": "0.16.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ast-types@0.16.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "ast-types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/base64-js@1.5.1",
+      "name": "base64-js",
+      "version": "1.5.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/base64-js@1.5.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "base64-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/baseline-browser-mapping@2.11.37",
+      "name": "baseline-browser-mapping",
+      "version": "2.11.37",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/baseline-browser-mapping@2.11.37",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "baseline-browser-mapping"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/browserslist@4.29.5",
+      "name": "browserslist",
+      "version": "4.29.5",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/browserslist@4.29.5",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "browserslist"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/buffer-from@1.1.2",
+      "name": "buffer-from",
+      "version": "1.1.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/buffer-from@1.1.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "buffer-from"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/buffer@6.0.3",
+      "name": "buffer",
+      "version": "6.0.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/buffer@6.0.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "buffer"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/callsites@3.1.0",
+      "name": "callsites",
+      "version": "3.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/callsites@3.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "callsites"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/camelcase@6.3.0",
+      "name": "camelcase",
+      "version": "6.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/camelcase@6.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "camelcase"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/caniuse-lite@1.0.30001826",
+      "name": "caniuse-lite",
+      "version": "1.0.30001826",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC-BY-4.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/caniuse-lite@1.0.30001826",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "caniuse-lite"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/chrome-trace-event@1.0.4",
+      "name": "chrome-trace-event",
+      "version": "1.0.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/chrome-trace-event@1.0.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "chrome-trace-event"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/client-zip@2.5.1",
+      "name": "client-zip",
+      "version": "2.5.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/client-zip@2.5.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "client-zip"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/commander@2.20.3",
+      "name": "commander",
+      "version": "2.20.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/commander@2.20.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "commander"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/convert-source-map@2.0.0",
+      "name": "convert-source-map",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/convert-source-map@2.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "convert-source-map"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cosmiconfig@8.3.6",
+      "name": "cosmiconfig",
+      "version": "8.3.6",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/cosmiconfig@8.3.6",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "cosmiconfig"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cross-spawn@7.1.2",
+      "name": "cross-spawn",
+      "version": "7.1.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/cross-spawn@7.1.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "cross-spawn"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/css-loader@7.1.4",
+      "name": "css-loader",
+      "version": "7.1.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/css-loader@7.1.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "css-loader"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/csstype@3.2.3",
+      "name": "csstype",
+      "version": "3.2.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/csstype@3.2.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "csstype"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/debug@4.4.3",
+      "name": "debug",
+      "version": "4.4.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/debug@4.4.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "debug"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/define-lazy-prop@2.0.0",
+      "name": "define-lazy-prop",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/define-lazy-prop@2.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "define-lazy-prop"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dot-case@3.0.4",
+      "name": "dot-case",
+      "version": "3.0.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/dot-case@3.0.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "dot-case"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dotenv@17.3.1",
+      "name": "dotenv",
+      "version": "17.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/dotenv@17.3.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "dotenv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/electron-to-chromium@1.5.486",
+      "name": "electron-to-chromium",
+      "version": "1.5.486",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/electron-to-chromium@1.5.486",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "electron-to-chromium"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/enhanced-resolve@5.27.0",
+      "name": "enhanced-resolve",
+      "version": "5.27.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/enhanced-resolve@5.27.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "enhanced-resolve"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/entities@4.5.0",
+      "name": "entities",
+      "version": "4.5.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/entities@4.5.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "entities"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/error-ex@1.3.4",
+      "name": "error-ex",
+      "version": "1.3.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/error-ex@1.3.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "error-ex"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/es-module-lexer@2.3.2",
+      "name": "es-module-lexer",
+      "version": "2.3.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/es-module-lexer@2.3.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "es-module-lexer"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/esbuild@0.28.1",
+      "name": "esbuild",
+      "version": "0.28.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/esbuild@0.28.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "esbuild"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/escalade@3.2.0",
+      "name": "escalade",
+      "version": "3.2.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/escalade@3.2.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "escalade"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/eslint-scope@5.1.1",
+      "name": "eslint-scope",
+      "version": "5.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/eslint-scope@5.1.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "eslint-scope"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/esprima@4.0.1",
+      "name": "esprima",
+      "version": "4.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/esprima@4.0.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "esprima"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/esrecurse@4.3.0",
+      "name": "esrecurse",
+      "version": "4.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/esrecurse@4.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "esrecurse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/estraverse@4.3.0",
+      "name": "estraverse",
+      "version": "4.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/estraverse@4.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "estraverse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/estraverse@5.3.0",
+      "name": "estraverse",
+      "version": "5.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/estraverse@5.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "estraverse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/events@3.3.0",
+      "name": "events",
+      "version": "3.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/events@3.3.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "events"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/execa@5.1.1",
+      "name": "execa",
+      "version": "5.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/execa@5.1.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "execa"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/fast-deep-equal@3.1.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "fast-deep-equal"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fast-uri@3.1.9",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/fast-uri@3.1.9",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "fast-uri"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fs-monkey@1.0.3",
+      "name": "fs-monkey",
+      "version": "1.0.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Unlicense"
+          }
+        }
+      ],
+      "purl": "pkg:npm/fs-monkey@1.0.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "fs-monkey"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/gensync@1.0.0-beta.2",
+      "name": "gensync",
+      "version": "1.0.0-beta.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/gensync@1.0.0-beta.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "gensync"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/get-stream@6.0.1",
+      "name": "get-stream",
+      "version": "6.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/get-stream@6.0.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "get-stream"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/glob-to-regexp@0.4.1",
+      "name": "glob-to-regexp",
+      "version": "0.4.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/glob-to-regexp@0.4.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "glob-to-regexp"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/graceful-fs@4.2.12",
+      "name": "graceful-fs",
+      "version": "4.2.12",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BlueOak-1.0.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/graceful-fs@4.2.12",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "graceful-fs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/has-flag@4.0.0",
+      "name": "has-flag",
+      "version": "4.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/has-flag@4.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "has-flag"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/human-signals@2.1.0",
+      "name": "human-signals",
+      "version": "2.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/human-signals@2.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "human-signals"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/icss-utils@5.1.0",
+      "name": "icss-utils",
+      "version": "5.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/icss-utils@5.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "icss-utils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ieee754@1.2.1",
+      "name": "ieee754",
+      "version": "1.2.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ieee754@1.2.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "ieee754"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/import-fresh@3.3.1",
+      "name": "import-fresh",
+      "version": "3.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/import-fresh@3.3.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "import-fresh"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-arrayish@0.2.1",
+      "name": "is-arrayish",
+      "version": "0.2.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/is-arrayish@0.2.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "is-arrayish"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-docker@2.2.1",
+      "name": "is-docker",
+      "version": "2.2.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/is-docker@2.2.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "is-docker"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-stream@2.0.1",
+      "name": "is-stream",
+      "version": "2.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/is-stream@2.0.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "is-stream"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-wsl@2.2.0",
+      "name": "is-wsl",
+      "version": "2.2.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/is-wsl@2.2.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "is-wsl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/isexe@2.0.0",
+      "name": "isexe",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/isexe@2.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "isexe"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/its-fine@1.2.5",
+      "name": "its-fine",
+      "version": "1.2.5",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/its-fine@1.2.5",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "its-fine"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/jest-worker@27.5.1",
+      "name": "jest-worker",
+      "version": "27.5.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/jest-worker@27.5.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "jest-worker"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/js-tokens@4.0.0",
+      "name": "js-tokens",
+      "version": "4.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/js-tokens@4.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "js-tokens"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/js-yaml@4.3.2",
+      "name": "js-yaml",
+      "version": "4.3.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/js-yaml@4.3.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "js-yaml"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/jsesc@3.1.0",
+      "name": "jsesc",
+      "version": "3.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/jsesc@3.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "jsesc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/json-parse-even-better-errors@2.3.1",
+      "name": "json-parse-even-better-errors",
+      "version": "2.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/json-parse-even-better-errors@2.3.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "json-parse-even-better-errors"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/json-schema-traverse@1.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "json-schema-traverse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/json5@2.2.3",
+      "name": "json5",
+      "version": "2.2.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/json5@2.2.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "json5"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/kiwi-schema@0.5.0",
+      "name": "kiwi-schema",
+      "version": "0.5.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/kiwi-schema@0.5.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "kiwi-schema"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/kleur@3.0.3",
+      "name": "kleur",
+      "version": "3.0.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/kleur@3.0.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "kleur"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lines-and-columns@1.2.4",
+      "name": "lines-and-columns",
+      "version": "1.2.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/lines-and-columns@1.2.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "lines-and-columns"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/loader-runner@4.3.2",
+      "name": "loader-runner",
+      "version": "4.3.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/loader-runner@4.3.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "loader-runner"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/loose-envify@1.4.0",
+      "name": "loose-envify",
+      "version": "1.4.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/loose-envify@1.4.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "loose-envify"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lower-case@2.0.2",
+      "name": "lower-case",
+      "version": "2.0.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/lower-case@2.0.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "lower-case"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lru-cache@5.1.1",
+      "name": "lru-cache",
+      "version": "5.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/lru-cache@5.1.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "lru-cache"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mediabunny@1.64.0",
+      "name": "mediabunny",
+      "version": "1.64.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/mediabunny@1.64.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "mediabunny"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/memfs@3.4.3",
+      "name": "memfs",
+      "version": "3.4.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Unlicense"
+          }
+        }
+      ],
+      "purl": "pkg:npm/memfs@3.4.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "memfs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/merge-stream@2.0.0",
+      "name": "merge-stream",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/merge-stream@2.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "merge-stream"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mime-db@1.52.0",
+      "name": "mime-db",
+      "version": "1.52.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/mime-db@1.52.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "mime-db"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mime-types@2.1.35",
+      "name": "mime-types",
+      "version": "2.1.35",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/mime-types@2.1.35",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "mime-types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mimic-fn@2.1.0",
+      "name": "mimic-fn",
+      "version": "2.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/mimic-fn@2.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "mimic-fn"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minimist@1.2.6",
+      "name": "minimist",
+      "version": "1.2.6",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/minimist@1.2.6",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "minimist"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ms@2.1.3",
+      "name": "ms",
+      "version": "2.1.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ms@2.1.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "ms"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/nanoid@3.3.20",
+      "name": "nanoid",
+      "version": "3.3.20",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/nanoid@3.3.20",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "nanoid"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/neo-async@2.6.2",
+      "name": "neo-async",
+      "version": "2.6.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/neo-async@2.6.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "neo-async"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/no-case@3.0.4",
+      "name": "no-case",
+      "version": "3.0.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/no-case@3.0.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "no-case"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/node-releases@2.0.64",
+      "name": "node-releases",
+      "version": "2.0.64",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/node-releases@2.0.64",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node-releases"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-run-path@4.0.1",
+      "name": "npm-run-path",
+      "version": "4.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/npm-run-path@4.0.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "npm-run-path"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/onetime@5.1.2",
+      "name": "onetime",
+      "version": "5.1.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/onetime@5.1.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "onetime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/open@8.4.2",
+      "name": "open",
+      "version": "8.4.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/open@8.4.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "open"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/parent-module@1.0.1",
+      "name": "parent-module",
+      "version": "1.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/parent-module@1.0.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "parent-module"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/parse-json@5.2.0",
+      "name": "parse-json",
+      "version": "5.2.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/parse-json@5.2.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "parse-json"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/path-key@3.1.1",
+      "name": "path-key",
+      "version": "3.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/path-key@3.1.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "path-key"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/path-type@4.0.0",
+      "name": "path-type",
+      "version": "4.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/path-type@4.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "path-type"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/picocolors@1.1.1",
+      "name": "picocolors",
+      "version": "1.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/picocolors@1.1.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "picocolors"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss-modules-extract-imports@3.1.0",
+      "name": "postcss-modules-extract-imports",
+      "version": "3.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/postcss-modules-extract-imports@3.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "postcss-modules-extract-imports"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss-modules-local-by-default@4.2.0",
+      "name": "postcss-modules-local-by-default",
+      "version": "4.2.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/postcss-modules-local-by-default@4.2.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "postcss-modules-local-by-default"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss-modules-scope@3.2.1",
+      "name": "postcss-modules-scope",
+      "version": "3.2.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/postcss-modules-scope@3.2.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "postcss-modules-scope"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss-modules-values@4.0.0",
+      "name": "postcss-modules-values",
+      "version": "4.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/postcss-modules-values@4.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "postcss-modules-values"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss-selector-parser@7.2.1",
+      "name": "postcss-selector-parser",
+      "version": "7.2.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/postcss-selector-parser@7.2.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "postcss-selector-parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss-value-parser@4.2.0",
+      "name": "postcss-value-parser",
+      "version": "4.2.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/postcss-value-parser@4.2.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "postcss-value-parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss@8.5.33",
+      "name": "postcss",
+      "version": "8.5.33",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/postcss@8.5.33",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "postcss"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/prismjs@1.30.0",
+      "name": "prismjs",
+      "version": "1.30.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/prismjs@1.30.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "prismjs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/prompts@2.4.2",
+      "name": "prompts",
+      "version": "2.4.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/prompts@2.4.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "prompts"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-dom@18.3.1",
+      "name": "react-dom",
+      "version": "18.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/react-dom@18.3.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "react-dom"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-reconciler@0.27.0",
+      "name": "react-reconciler",
+      "version": "0.27.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/react-reconciler@0.27.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "react-reconciler"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-refresh@0.18.0",
+      "name": "react-refresh",
+      "version": "0.18.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/react-refresh@0.18.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "react-refresh"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-use-measure@2.1.7",
+      "name": "react-use-measure",
+      "version": "2.1.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/react-use-measure@2.1.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "react-use-measure"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react@18.3.1",
+      "name": "react",
+      "version": "18.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/react@18.3.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/recast@0.23.21",
+      "name": "recast",
+      "version": "0.23.21",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/recast@0.23.21",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "recast"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/remotion@4.0.542",
+      "name": "remotion",
+      "version": "4.0.542",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remotion License"
+          }
+        }
+      ],
+      "purl": "pkg:npm/remotion@4.0.542",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "remotion"
+        },
+        {
+          "name": "dsh:declared-license",
+          "value": "Unknown"
+        },
+        {
+          "name": "dsh:license-note",
+          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/require-from-string@2.0.2",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/require-from-string@2.0.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "require-from-string"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/resolve-from@4.0.0",
+      "name": "resolve-from",
+      "version": "4.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/resolve-from@4.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "resolve-from"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/scheduler@0.21.0",
+      "name": "scheduler",
+      "version": "0.21.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/scheduler@0.21.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "scheduler"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/scheduler@0.23.2",
+      "name": "scheduler",
+      "version": "0.23.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/scheduler@0.23.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "scheduler"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/schema-utils@4.8.5",
+      "name": "schema-utils",
+      "version": "4.8.5",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/schema-utils@4.8.5",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "schema-utils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/semver@6.3.2",
+      "name": "semver",
+      "version": "6.3.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/semver@6.3.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "semver"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/semver@7.8.6",
+      "name": "semver",
+      "version": "7.8.6",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/semver@7.8.6",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "semver"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/shebang-command@2.0.0",
+      "name": "shebang-command",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/shebang-command@2.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "shebang-command"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/shebang-regex@3.0.0",
+      "name": "shebang-regex",
+      "version": "3.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/shebang-regex@3.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "shebang-regex"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/signal-exit@3.0.7",
+      "name": "signal-exit",
+      "version": "3.0.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/signal-exit@3.0.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "signal-exit"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/sisteransi@1.0.5",
+      "name": "sisteransi",
+      "version": "1.0.5",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/sisteransi@1.0.5",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "sisteransi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/snake-case@3.0.4",
+      "name": "snake-case",
+      "version": "3.0.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/snake-case@3.0.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "snake-case"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map-js@1.2.2",
+      "name": "source-map-js",
+      "version": "1.2.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/source-map-js@1.2.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "source-map-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map-support@0.5.21",
+      "name": "source-map-support",
+      "version": "0.5.21",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/source-map-support@0.5.21",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "source-map-support"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map@0.6.1",
+      "name": "source-map",
+      "version": "0.6.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/source-map@0.6.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "source-map"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map@0.8.0",
+      "name": "source-map",
+      "version": "0.8.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/source-map@0.8.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "source-map"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/strip-final-newline@2.0.0",
+      "name": "strip-final-newline",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/strip-final-newline@2.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "strip-final-newline"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/style-loader@4.0.0",
+      "name": "style-loader",
+      "version": "4.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/style-loader@4.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "style-loader"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/supports-color@8.1.1",
+      "name": "supports-color",
+      "version": "8.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/supports-color@8.1.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "supports-color"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/suspend-react@0.1.3",
+      "name": "suspend-react",
+      "version": "0.1.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/suspend-react@0.1.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "suspend-react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/svg-parser@2.1.0",
+      "name": "svg-parser",
+      "version": "2.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/svg-parser@2.1.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "svg-parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tapable@2.3.4",
+      "name": "tapable",
+      "version": "2.3.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/tapable@2.3.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "tapable"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/terser-webpack-plugin@5.6.1",
+      "name": "terser-webpack-plugin",
+      "version": "5.6.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/terser-webpack-plugin@5.6.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "terser-webpack-plugin"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/terser@5.51.3",
+      "name": "terser",
+      "version": "5.51.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/terser@5.51.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "terser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/three@0.170.0",
+      "name": "three",
+      "version": "0.170.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/three@0.170.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "three"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tiny-invariant@1.3.3",
+      "name": "tiny-invariant",
+      "version": "1.3.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/tiny-invariant@1.3.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "tiny-invariant"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/to-fast-properties@2.0.0",
+      "name": "to-fast-properties",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/to-fast-properties@2.0.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "to-fast-properties"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tslib@2.9.1",
+      "name": "tslib",
+      "version": "2.9.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "0BSD"
+          }
+        }
+      ],
+      "purl": "pkg:npm/tslib@2.9.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "tslib"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/typescript@5.9.3",
+      "name": "typescript",
+      "version": "5.9.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/typescript@5.9.3",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "typescript"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/undici-types@7.24.6",
+      "name": "undici-types",
+      "version": "7.24.6",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/undici-types@7.24.6",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "undici-types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/update-browserslist-db@1.3.4",
+      "name": "update-browserslist-db",
+      "version": "1.3.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/update-browserslist-db@1.3.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "update-browserslist-db"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/util-deprecate@1.0.2",
+      "name": "util-deprecate",
+      "version": "1.0.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/util-deprecate@1.0.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "util-deprecate"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/watchpack@2.6.4",
+      "name": "watchpack",
+      "version": "2.6.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/watchpack@2.6.4",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "watchpack"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/webpack-sources@3.7.1",
+      "name": "webpack-sources",
+      "version": "3.7.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/webpack-sources@3.7.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "webpack-sources"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/webpack@5.105.0",
+      "name": "webpack",
+      "version": "5.105.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/webpack@5.105.0",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "webpack"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/which@2.0.2",
+      "name": "which",
+      "version": "2.0.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/which@2.0.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "which"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ws@8.23.2",
+      "name": "ws",
+      "version": "8.23.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ws@8.23.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "ws"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/yallist@3.1.1",
+      "name": "yallist",
+      "version": "3.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/yallist@3.1.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "yallist"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/yaml@2.9.1",
+      "name": "yaml",
+      "version": "2.9.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:npm/yaml@2.9.1",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "yaml"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/zod@4.6.7",
+      "name": "zod",
+      "version": "4.6.7",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/zod@4.6.7",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "zod"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/zustand@3.7.2",
+      "name": "zustand",
+      "version": "3.7.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/zustand@3.7.2",
+      "properties": [
+        {
+          "name": "dsh:distribution",
+          "value": "npm-production-dependency"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "zustand"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/dsh-paipiange@0.5.3",
+      "dependsOn": [
+        "dsh:bundled:better-sqlite3",
+        "dsh:bundled:dsh-video-workbench",
+        "dsh:bundled:khazix-skills",
+        "dsh:external:ffmpeg",
+        "dsh:external:font-noto-sans-sc",
+        "dsh:external:font-source-han-serif-sc-heavy",
+        "dsh:external:hyperframes",
+        "dsh:external:nodejs-runtime",
+        "dsh:external:openmontage-bridge",
+        "dsh:external:openmontage-engine",
+        "dsh:external:storydiffusion",
+        "dsh:referenced:gzh-article-pipeline",
+        "pkg:npm/%40babel/code-frame@7.29.7",
+        "pkg:npm/%40babel/compat-data@7.29.7",
+        "pkg:npm/%40babel/core@7.29.13",
+        "pkg:npm/%40babel/generator@7.29.14",
+        "pkg:npm/%40babel/helper-compilation-targets@7.29.13",
+        "pkg:npm/%40babel/helper-globals@7.29.7",
+        "pkg:npm/%40babel/helper-module-imports@7.29.7",
+        "pkg:npm/%40babel/helper-module-transforms@7.29.14",
+        "pkg:npm/%40babel/helper-string-parser@7.29.14",
+        "pkg:npm/%40babel/helper-validator-identifier@7.29.7",
+        "pkg:npm/%40babel/helper-validator-option@7.29.7",
+        "pkg:npm/%40babel/helpers@7.29.14",
+        "pkg:npm/%40babel/parser@7.24.1",
+        "pkg:npm/%40babel/parser@7.29.14",
+        "pkg:npm/%40babel/runtime@7.29.14",
+        "pkg:npm/%40babel/template@7.29.7",
+        "pkg:npm/%40babel/traverse@7.29.14",
+        "pkg:npm/%40babel/types@7.24.0",
+        "pkg:npm/%40babel/types@7.29.14",
+        "pkg:npm/%40deepseek-ai/cordis@4.1.0",
+        "pkg:npm/%40deepseek-ai/cosmokit@1.9.0",
+        "pkg:npm/%40esbuild/win32-x64@0.28.1",
+        "pkg:npm/%40jridgewell/gen-mapping@0.3.13",
+        "pkg:npm/%40jridgewell/remapping@2.3.5",
+        "pkg:npm/%40jridgewell/resolve-uri@3.1.3",
+        "pkg:npm/%40jridgewell/source-map@0.3.11",
+        "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0",
+        "pkg:npm/%40jridgewell/trace-mapping@0.3.31",
+        "pkg:npm/%40mediabunny/aac-encoder@1.64.0",
+        "pkg:npm/%40mediabunny/flac-encoder@1.64.0",
+        "pkg:npm/%40mediabunny/mp3-encoder@1.64.0",
+        "pkg:npm/%40phosphor-icons/react@2.1.10",
+        "pkg:npm/%40react-three/fiber@8.18.0",
+        "pkg:npm/%40remotion/bundler@4.0.542",
+        "pkg:npm/%40remotion/captions@4.0.542",
+        "pkg:npm/%40remotion/cli@4.0.542",
+        "pkg:npm/%40remotion/codemods@4.0.542",
+        "pkg:npm/%40remotion/compositor-win32-x64-msvc@4.0.542",
+        "pkg:npm/%40remotion/effects@4.0.542",
+        "pkg:npm/%40remotion/elevenlabs@4.0.542",
+        "pkg:npm/%40remotion/licensing@4.0.542",
+        "pkg:npm/%40remotion/media-utils@4.0.542",
+        "pkg:npm/%40remotion/media@4.0.542",
+        "pkg:npm/%40remotion/openai-whisper@4.0.542",
+        "pkg:npm/%40remotion/paths@4.0.542",
+        "pkg:npm/%40remotion/player@4.0.542",
+        "pkg:npm/%40remotion/renderer@4.0.542",
+        "pkg:npm/%40remotion/sdk@4.0.542",
+        "pkg:npm/%40remotion/streaming@4.0.542",
+        "pkg:npm/%40remotion/studio-protocol@4.0.542",
+        "pkg:npm/%40remotion/studio-server@4.0.542",
+        "pkg:npm/%40remotion/studio-shared@4.0.542",
+        "pkg:npm/%40remotion/studio@4.0.542",
+        "pkg:npm/%40remotion/three@4.0.542",
+        "pkg:npm/%40remotion/timeline-utils@4.0.542",
+        "pkg:npm/%40remotion/web-renderer@4.0.542",
+        "pkg:npm/%40remotion/zod-types@4.0.542",
+        "pkg:npm/%40rspack/binding-win32-x64-msvc@2.3.0",
+        "pkg:npm/%40rspack/binding@2.3.0",
+        "pkg:npm/%40rspack/core@2.3.0",
+        "pkg:npm/%40rspack/plugin-react-refresh@2.0.2",
+        "pkg:npm/%40standard-schema/spec@1.1.0",
+        "pkg:npm/%40svgr/babel-plugin-add-jsx-attribute@8.0.0",
+        "pkg:npm/%40svgr/babel-plugin-remove-jsx-attribute@8.0.0",
+        "pkg:npm/%40svgr/babel-plugin-remove-jsx-empty-expression@8.0.0",
+        "pkg:npm/%40svgr/babel-plugin-replace-jsx-attribute-value@8.0.0",
+        "pkg:npm/%40svgr/babel-plugin-svg-dynamic-title@8.0.0",
+        "pkg:npm/%40svgr/babel-plugin-svg-em-dimensions@8.0.0",
+        "pkg:npm/%40svgr/babel-plugin-transform-react-native-svg@8.1.0",
+        "pkg:npm/%40svgr/babel-plugin-transform-svg-component@8.0.0",
+        "pkg:npm/%40svgr/babel-preset@8.1.0",
+        "pkg:npm/%40svgr/core@8.1.0",
+        "pkg:npm/%40svgr/hast-util-to-babel-ast@8.0.0",
+        "pkg:npm/%40svgr/plugin-jsx@8.1.0",
+        "pkg:npm/%40tanstack/react-virtual@3.14.9",
+        "pkg:npm/%40tanstack/virtual-core@3.17.7",
+        "pkg:npm/%40types/dom-mediacapture-transform@0.1.12",
+        "pkg:npm/%40types/dom-webcodecs@0.1.13",
+        "pkg:npm/%40types/eslint-scope@3.7.7",
+        "pkg:npm/%40types/eslint@9.6.1",
+        "pkg:npm/%40types/estree@1.0.10",
+        "pkg:npm/%40types/json-schema@7.0.15",
+        "pkg:npm/%40types/node@24.19.2",
+        "pkg:npm/%40types/prop-types@15.7.15",
+        "pkg:npm/%40types/react-reconciler@0.26.7",
+        "pkg:npm/%40types/react-reconciler@0.28.9",
+        "pkg:npm/%40types/react@18.3.31",
+        "pkg:npm/%40types/webxr@0.5.24",
+        "pkg:npm/%40webassemblyjs/ast@1.14.1",
+        "pkg:npm/%40webassemblyjs/floating-point-hex-parser@1.13.2",
+        "pkg:npm/%40webassemblyjs/helper-api-error@1.13.2",
+        "pkg:npm/%40webassemblyjs/helper-buffer@1.14.1",
+        "pkg:npm/%40webassemblyjs/helper-numbers@1.13.2",
+        "pkg:npm/%40webassemblyjs/helper-wasm-bytecode@1.13.2",
+        "pkg:npm/%40webassemblyjs/helper-wasm-section@1.14.1",
+        "pkg:npm/%40webassemblyjs/ieee754@1.13.2",
+        "pkg:npm/%40webassemblyjs/leb128@1.13.2",
+        "pkg:npm/%40webassemblyjs/utf8@1.13.2",
+        "pkg:npm/%40webassemblyjs/wasm-edit@1.14.1",
+        "pkg:npm/%40webassemblyjs/wasm-gen@1.14.1",
+        "pkg:npm/%40webassemblyjs/wasm-opt@1.14.1",
+        "pkg:npm/%40webassemblyjs/wasm-parser@1.14.1",
+        "pkg:npm/%40webassemblyjs/wast-printer@1.14.1",
+        "pkg:npm/%40xtuc/ieee754@1.2.0",
+        "pkg:npm/%40xtuc/long@4.2.2",
+        "pkg:npm/acorn-import-phases@1.0.4",
+        "pkg:npm/acorn@8.19.0",
+        "pkg:npm/ajv-formats@3.0.1",
+        "pkg:npm/ajv-keywords@5.1.0",
+        "pkg:npm/ajv@8.20.0",
+        "pkg:npm/argparse@2.0.1",
+        "pkg:npm/ast-types@0.16.1",
+        "pkg:npm/base64-js@1.5.1",
+        "pkg:npm/baseline-browser-mapping@2.11.37",
+        "pkg:npm/browserslist@4.29.5",
+        "pkg:npm/buffer-from@1.1.2",
+        "pkg:npm/buffer@6.0.3",
+        "pkg:npm/callsites@3.1.0",
+        "pkg:npm/camelcase@6.3.0",
+        "pkg:npm/caniuse-lite@1.0.30001826",
+        "pkg:npm/chrome-trace-event@1.0.4",
+        "pkg:npm/client-zip@2.5.1",
+        "pkg:npm/commander@2.20.3",
+        "pkg:npm/convert-source-map@2.0.0",
+        "pkg:npm/cosmiconfig@8.3.6",
+        "pkg:npm/cross-spawn@7.1.2",
+        "pkg:npm/css-loader@7.1.4",
+        "pkg:npm/csstype@3.2.3",
+        "pkg:npm/debug@4.4.3",
+        "pkg:npm/define-lazy-prop@2.0.0",
+        "pkg:npm/dot-case@3.0.4",
+        "pkg:npm/dotenv@17.3.1",
+        "pkg:npm/electron-to-chromium@1.5.486",
+        "pkg:npm/enhanced-resolve@5.27.0",
+        "pkg:npm/entities@4.5.0",
+        "pkg:npm/error-ex@1.3.4",
+        "pkg:npm/es-module-lexer@2.3.2",
+        "pkg:npm/esbuild@0.28.1",
+        "pkg:npm/escalade@3.2.0",
+        "pkg:npm/eslint-scope@5.1.1",
+        "pkg:npm/esprima@4.0.1",
+        "pkg:npm/esrecurse@4.3.0",
+        "pkg:npm/estraverse@4.3.0",
+        "pkg:npm/estraverse@5.3.0",
+        "pkg:npm/events@3.3.0",
+        "pkg:npm/execa@5.1.1",
+        "pkg:npm/fast-deep-equal@3.1.3",
+        "pkg:npm/fast-uri@3.1.9",
+        "pkg:npm/fs-monkey@1.0.3",
+        "pkg:npm/gensync@1.0.0-beta.2",
+        "pkg:npm/get-stream@6.0.1",
+        "pkg:npm/glob-to-regexp@0.4.1",
+        "pkg:npm/graceful-fs@4.2.12",
+        "pkg:npm/has-flag@4.0.0",
+        "pkg:npm/human-signals@2.1.0",
+        "pkg:npm/icss-utils@5.1.0",
+        "pkg:npm/ieee754@1.2.1",
+        "pkg:npm/import-fresh@3.3.1",
+        "pkg:npm/is-arrayish@0.2.1",
+        "pkg:npm/is-docker@2.2.1",
+        "pkg:npm/is-stream@2.0.1",
+        "pkg:npm/is-wsl@2.2.0",
+        "pkg:npm/isexe@2.0.0",
+        "pkg:npm/its-fine@1.2.5",
+        "pkg:npm/jest-worker@27.5.1",
+        "pkg:npm/js-tokens@4.0.0",
+        "pkg:npm/js-yaml@4.3.2",
+        "pkg:npm/jsesc@3.1.0",
+        "pkg:npm/json-parse-even-better-errors@2.3.1",
+        "pkg:npm/json-schema-traverse@1.0.0",
+        "pkg:npm/json5@2.2.3",
+        "pkg:npm/kiwi-schema@0.5.0",
+        "pkg:npm/kleur@3.0.3",
+        "pkg:npm/lines-and-columns@1.2.4",
+        "pkg:npm/loader-runner@4.3.2",
+        "pkg:npm/loose-envify@1.4.0",
+        "pkg:npm/lower-case@2.0.2",
+        "pkg:npm/lru-cache@5.1.1",
+        "pkg:npm/mediabunny@1.64.0",
+        "pkg:npm/memfs@3.4.3",
+        "pkg:npm/merge-stream@2.0.0",
+        "pkg:npm/mime-db@1.52.0",
+        "pkg:npm/mime-types@2.1.35",
+        "pkg:npm/mimic-fn@2.1.0",
+        "pkg:npm/minimist@1.2.6",
+        "pkg:npm/ms@2.1.3",
+        "pkg:npm/nanoid@3.3.20",
+        "pkg:npm/neo-async@2.6.2",
+        "pkg:npm/no-case@3.0.4",
+        "pkg:npm/node-releases@2.0.64",
+        "pkg:npm/npm-run-path@4.0.1",
+        "pkg:npm/onetime@5.1.2",
+        "pkg:npm/open@8.4.2",
+        "pkg:npm/parent-module@1.0.1",
+        "pkg:npm/parse-json@5.2.0",
+        "pkg:npm/path-key@3.1.1",
+        "pkg:npm/path-type@4.0.0",
+        "pkg:npm/picocolors@1.1.1",
+        "pkg:npm/postcss-modules-extract-imports@3.1.0",
+        "pkg:npm/postcss-modules-local-by-default@4.2.0",
+        "pkg:npm/postcss-modules-scope@3.2.1",
+        "pkg:npm/postcss-modules-values@4.0.0",
+        "pkg:npm/postcss-selector-parser@7.2.1",
+        "pkg:npm/postcss-value-parser@4.2.0",
+        "pkg:npm/postcss@8.5.33",
+        "pkg:npm/prismjs@1.30.0",
+        "pkg:npm/prompts@2.4.2",
+        "pkg:npm/react-dom@18.3.1",
+        "pkg:npm/react-reconciler@0.27.0",
+        "pkg:npm/react-refresh@0.18.0",
+        "pkg:npm/react-use-measure@2.1.7",
+        "pkg:npm/react@18.3.1",
+        "pkg:npm/recast@0.23.21",
+        "pkg:npm/remotion@4.0.542",
+        "pkg:npm/require-from-string@2.0.2",
+        "pkg:npm/resolve-from@4.0.0",
+        "pkg:npm/scheduler@0.21.0",
+        "pkg:npm/scheduler@0.23.2",
+        "pkg:npm/schema-utils@4.8.5",
+        "pkg:npm/semver@6.3.2",
+        "pkg:npm/semver@7.8.6",
+        "pkg:npm/shebang-command@2.0.0",
+        "pkg:npm/shebang-regex@3.0.0",
+        "pkg:npm/signal-exit@3.0.7",
+        "pkg:npm/sisteransi@1.0.5",
+        "pkg:npm/snake-case@3.0.4",
+        "pkg:npm/source-map-js@1.2.2",
+        "pkg:npm/source-map-support@0.5.21",
+        "pkg:npm/source-map@0.6.1",
+        "pkg:npm/source-map@0.8.0",
+        "pkg:npm/strip-final-newline@2.0.0",
+        "pkg:npm/style-loader@4.0.0",
+        "pkg:npm/supports-color@8.1.1",
+        "pkg:npm/suspend-react@0.1.3",
+        "pkg:npm/svg-parser@2.1.0",
+        "pkg:npm/tapable@2.3.4",
+        "pkg:npm/terser-webpack-plugin@5.6.1",
+        "pkg:npm/terser@5.51.3",
+        "pkg:npm/three@0.170.0",
+        "pkg:npm/tiny-invariant@1.3.3",
+        "pkg:npm/to-fast-properties@2.0.0",
+        "pkg:npm/tslib@2.9.1",
+        "pkg:npm/typescript@5.9.3",
+        "pkg:npm/undici-types@7.24.6",
+        "pkg:npm/update-browserslist-db@1.3.4",
+        "pkg:npm/util-deprecate@1.0.2",
+        "pkg:npm/watchpack@2.6.4",
+        "pkg:npm/webpack-sources@3.7.1",
+        "pkg:npm/webpack@5.105.0",
+        "pkg:npm/which@2.0.2",
+        "pkg:npm/ws@8.23.2",
+        "pkg:npm/yallist@3.1.1",
+        "pkg:npm/yaml@2.9.1",
+        "pkg:npm/zod@4.6.7",
+        "pkg:npm/zustand@3.7.2"
+      ]
+    }
+  ]
+}

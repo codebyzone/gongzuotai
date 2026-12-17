@@ -37,7 +37,8 @@
     "cordis.patch.yml",
     "README.md",
     "CHANGELOG.md",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "SBOM.json"
   ],
   "dsh": {
     "bundle": {
@@ -65,9 +66,11 @@
     "sync:about:github": "node scripts/sync-about-github.mjs",
     "sync:gzh-pipeline": "node scripts/sync-gzh-pipeline.mjs",
     "sync:writing-style": "node scripts/sync-writing-style.mjs",
-    "prepack": "pnpm build:plugin",
-    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build:plugin",
-    "release": "pnpm typecheck && pnpm test && pnpm build:plugin && npm pack --pack-destination .artifacts"
+    "sbom": "node scripts/generate-sbom.mjs",
+    "sbom:check": "node scripts/generate-sbom.mjs --check",
+    "prepack": "pnpm sbom:check && pnpm build:plugin",
+    "prepublishOnly": "pnpm typecheck && pnpm sbom:check && pnpm test && pnpm build:plugin",
+    "release": "pnpm typecheck && pnpm sbom:check && pnpm test && pnpm build:plugin && npm pack --pack-destination .artifacts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "^4.1.0",
@@ -97,10 +100,18 @@
     "tsdown": "^0.17.2",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",
-    "vitest": "3.2.4"
+    "vitest": "4.1.12"
   },
   "engines": {
     "node": ">=20"
   },
-  "packageManager": "pnpm@9.11.0"
+  "packageManager": "pnpm@9.11.0",
+  "pnpm": {
+    "overrides": {
+      "ws@<8.23.0": "8.23.2",
+      "cross-spawn@<7.1.2": "7.1.2",
+      "semver@>=7.0.0 <7.8.6": "7.8.6",
+      "tar@<8.1.9": "8.1.9"
+    }
+  }
 }

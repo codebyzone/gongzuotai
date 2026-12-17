@@ -26,7 +26,7 @@ import {
 } from './projectReviewModel'
 import { ASPECT_RATIO_OPTIONS } from './videoStudioModel'
 
-export type ProjectEditableTextField = Exclude<keyof ProjectEditForm, 'sources' | 'budgetRequirePaidApproval'>
+export type ProjectEditableTextField = Exclude<keyof ProjectEditForm, 'sources' | 'budgetRequirePaidApproval' | 'ttsRemoteConsent'>
 
 export interface ProjectEditorViewProps {
   form: ProjectEditForm
@@ -39,6 +39,7 @@ export interface ProjectEditorViewProps {
   error: OpenMontageErrorInfo | null
   onFieldChange: (field: ProjectEditableTextField, value: string) => void
   onBudgetApprovalChange: (value: boolean) => void
+  onTtsRemoteConsentChange: (value: boolean) => void
   onSourceChange: (key: string, field: 'title' | 'url' | 'sourceType' | 'summary', value: string) => void
   onAddSource: () => void
   onRemoveSource: (key: string) => void
@@ -58,6 +59,7 @@ export function ProjectEditorView({
   error,
   onFieldChange,
   onBudgetApprovalChange,
+  onTtsRemoteConsentChange,
   onSourceChange,
   onAddSource,
   onRemoveSource,
@@ -227,6 +229,31 @@ export function ProjectEditorView({
             <span>付费调用前必须人工批准</span>
           </label>
           <p className="pa-vstudio__form-note">金额会按两位小数换算为最小货币单位（例如 10.00 USD = 1000），避免浮点累加误差。</p>
+        </fieldset>
+
+        <fieldset className="pa-review__fieldset">
+          <legend>远程 TTS 外发授权</legend>
+          <label className="pa-vstudio__field">
+            <span>音色 ID（可选）</span>
+            <input
+              type="text"
+              value={form.ttsVoiceId}
+              maxLength={200}
+              disabled={controlsDisabled}
+              onChange={(event) => onFieldChange('ttsVoiceId', event.target.value)}
+              placeholder="留空则由当前 TTS 工具使用默认音色"
+            />
+          </label>
+          <label className="pa-review__checkbox">
+            <input
+              type="checkbox"
+              checked={form.ttsRemoteConsent}
+              disabled={controlsDisabled}
+              onChange={(event) => onTtsRemoteConsentChange(event.target.checked)}
+            />
+            <span>允许将旁白文本发送到已配置的远程 TTS 服务</span>
+          </label>
+          <p className="pa-vstudio__form-note">默认关闭。只有当前旁白工具为远程服务且勾选此项时，Host 才会把旁白文本外发给该服务；本地 TTS 无需勾选，参考图与配音文件不会因此外发。</p>
         </fieldset>
 
         <fieldset className="pa-review__fieldset">
@@ -451,6 +478,11 @@ export function ProjectEditorPanel({
       onFieldChange={updateField}
       onBudgetApprovalChange={(value) => {
         setForm((current) => ({ ...current, budgetRequirePaidApproval: value }))
+        setError(null)
+        setNotice(null)
+      }}
+      onTtsRemoteConsentChange={(value) => {
+        setForm((current) => ({ ...current, ttsRemoteConsent: value }))
         setError(null)
         setNotice(null)
       }}

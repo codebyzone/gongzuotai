@@ -528,7 +528,8 @@ describe('OpenMontage Host API and SSE', () => {
     })
     const harness = createHarness()
     cleanups.push(harness.cleanup)
-    await apply(harness.context, { dataRoot, openmontageWorkspace: createSyntheticWorkspace(dataRoot).workspace, openmontageCapabilityProbe: mutableDemoProbe(demoSnapshot()).capabilityProbe })
+    const crudWorkspace = createSyntheticWorkspace(dataRoot)
+    await apply(harness.context, { dataRoot, openmontageWorkspace: crudWorkspace.workspace, openmontageCapabilityProbe: mutableDemoProbe(demoSnapshot()).capabilityProbe })
     const base = await startHarnessServer(harness.routes)
 
     const createBody = {
@@ -639,8 +640,15 @@ describe('OpenMontage Host API and SSE', () => {
     expect((await api(base, '.openmontage.project')).status).toBe(422)
     expect((await api(base, '.openmontage.project?id=missing-project')).status).toBe(404)
 
-    const patchBody = { clientRequestId: 'update-alpha', expectedRevision: 1, title: '更新后的标题', fps: 30 }
-    const patched = await api<{ duplicate: boolean; project: { revision: number; title: string; settings: { fps?: number } }; snapshot: { lastEventSeq: number } }>(base, `.openmontage.project?id=${projectId}`, {
+    const patchBody = {
+      clientRequestId: 'update-alpha',
+      expectedRevision: 1,
+      title: '更新后的标题',
+      fps: 30,
+      ttsVoiceId: '  虚构音色-01  ',
+      ttsRemoteConsent: false,
+    }
+    const patched = await api<{ duplicate: boolean; project: { revision: number; title: string; settings: { fps?: number; ttsVoiceId?: string; ttsRemoteConsent?: boolean } }; snapshot: { lastEventSeq: number } }>(base, `.openmontage.project?id=${projectId}`, {
       method: 'PATCH',
       body: JSON.stringify(patchBody),
     })
@@ -648,6 +656,14 @@ describe('OpenMontage Host API and SSE', () => {
     expect(patched.data.duplicate).toBe(false)
     expect(patched.data.project.title).toBe('更新后的标题')
     expect(patched.data.project.settings.fps).toBe(30)
+    expect(patched.data.project.settings.ttsVoiceId).toBe('虚构音色-01')
+    expect(patched.data.project.settings.ttsRemoteConsent).toBe(false)
+    const badTts = await api<{ code: string }>(base, `.openmontage.project?id=${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ clientRequestId: 'update-tts-invalid', expectedRevision: 2, ttsRemoteConsent: 'yes' }),
+    })
+    expect(badTts.status).toBe(422)
+    expect(badTts.data.code).toBe('VALIDATION_ERROR')
     expect(patched.data.project.revision).toBe(2)
     expect(patched.data.snapshot.lastEventSeq).toBe(2)
 
@@ -709,20 +725,23 @@ describe('OpenMontage Host API and SSE', () => {
     const allList = await api<{ projects: Array<{ id: string }> }>(base, '.openmontage.projects?includeArchived=true')
     expect(allList.data.projects.some((item) => item.id === projectId)).toBe(true)
 
+    const projectWorkspaceDir = join(crudWorkspace.projectsRoot, projectId)
+    expect(existsSync(projectWorkspaceDir)).toBe(true)
     const deleteBody = { clientRequestId: 'delete-alpha', expectedRevision: 3, confirm: true, mode: 'delete' }
-    const deleted = await api<{ duplicate: boolean; deleted: boolean; mode: string; projectId: string }>(base, `.openmontage.project?id=${projectId}`, {
+    const deleted = await api<{ duplicate: boolean; deleted: boolean; mode: string; projectId: string; workspaceRemoved: boolean }>(base, `.openmontage.project?id=${projectId}`, {
       method: 'DELETE',
       body: JSON.stringify(deleteBody),
     })
     expect(deleted.status).toBe(200)
-    expect(deleted.data).toMatchObject({ duplicate: false, deleted: true, mode: 'delete', projectId })
+    expect(deleted.data).toMatchObject({ duplicate: false, deleted: true, mode: 'delete', projectId, workspaceRemoved: true })
+    expect(existsSync(projectWorkspaceDir)).toBe(false)
     expect((await api(base, `.openmontage.project?id=${projectId}`)).status).toBe(404)
-    const deleteDuplicate = await api<{ duplicate: boolean; deleted: boolean; projectId: string }>(base, `.openmontage.project?id=${projectId}`, {
+    const deleteDuplicate = await api<{ duplicate: boolean; deleted: boolean; projectId: string; workspaceRemoved: boolean }>(base, `.openmontage.project?id=${projectId}`, {
       method: 'DELETE',
       body: JSON.stringify(deleteBody),
     })
     expect(deleteDuplicate.status).toBe(200)
-    expect(deleteDuplicate.data).toMatchObject({ duplicate: true, deleted: true, projectId })
+    expect(deleteDuplicate.data).toMatchObject({ duplicate: true, deleted: true, projectId, workspaceRemoved: true })
   }, 30_000)
 
   it('imports sources with immutable snapshots, explicit versions, retention policies and no paid calls', async () => {

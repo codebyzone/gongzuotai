@@ -117,17 +117,19 @@ let engineModule: {
 } | null = null
 
 /**
- * 视频引擎渲染所需的 SIL OFL 字体（瘦包后不再打进 tarball）。
+ * 视频引擎渲染所需的 SIL OFL 字体与许可文件（瘦包后不再打进 tarball）。
  * `urlPath` 为 GitHub 仓库内实际路径（含 src/host/ 前缀），
  * `cachePath` 为本地缓存相对路径（与 remoteAssets.ts 的缓存根对齐）。
  */
 const REMOTE_FONTS = [
   { urlPath: 'src/host/videoEngine/packages/shared/fonts/NotoSansSC-VF.woff2', cachePath: 'videoEngine/packages/shared/fonts/NotoSansSC-VF.woff2', sha256: '0fe36c8e0cef92f1134a2e0b2453edf2074d5ded4ffe7c38500b4fa6814310e8' },
   { urlPath: 'src/host/videoEngine/packages/shared/fonts/SourceHanSerifSC-Heavy.woff2', cachePath: 'videoEngine/packages/shared/fonts/SourceHanSerifSC-Heavy.woff2', sha256: 'a8a5b285c7c21298fe1ecdd53bdc0a21571a3504e86159f97303936b32b16889' },
+  { urlPath: 'src/host/videoEngine/packages/shared/fonts/LICENSES.md', cachePath: 'videoEngine/packages/shared/fonts/LICENSES.md', sha256: '213e98e1d8114bc6ba15c8b4b6207ee073684870e1bf022e2ac84ab66de7cf41' },
+  { urlPath: 'src/host/videoEngine/packages/shared/fonts/OFL.txt', cachePath: 'videoEngine/packages/shared/fonts/OFL.txt', sha256: 'a3cdfcacde5e42dc05dcb4e95b1ef72110e9b4ebd56ddac3e05ca980d5af2301' },
 ]
 
 /**
- * 出片前确保字体就位：若本地包内已有字体目录则直接用；否则按需下载到缓存，
+ * 出片前确保字体与 OFL 许可文件就位：若本地包内已有字体目录则直接用；否则按需下载到缓存，
  * 并通过 PAIPIANGE_FONTS_DIR 注入给 vendored 引擎（compliance.js 读取该变量）。
  * 下载失败不抛错（引擎会降级，缺字体的渲染由引擎自行兜底/报错）。
  * dataRoot 缺省时按 StoragePaths 的默认规则（DSH_HOME / ~/.dsh）推断。

@@ -413,11 +413,11 @@ export class ProjectWorkspaceService {
     }
   }
 
-  discardNewProject(projectId: string): void {
+  deleteProjectWorkspace(projectId: string): boolean {
     assertProjectId(projectId)
     const root = this.getProjectsRoot()
     const paths = this.resolveSafePaths(root, projectId, { requireRoot: false })
-    if (!existsSync(paths.projectDir)) return
+    if (!existsSync(paths.projectDir)) return false
     const stat = lstatSync(paths.projectDir)
     if (stat.isSymbolicLink() || !stat.isDirectory()) {
       throw new ProjectWorkspaceError('WORKSPACE_PATH_UNSAFE', '拒绝清理非标准项目目录')
@@ -428,6 +428,11 @@ export class ProjectWorkspaceService {
       throw new ProjectWorkspaceError('WORKSPACE_PATH_UNSAFE', '拒绝清理项目根目录之外的项目目录')
     }
     rmSync(paths.projectDir, { recursive: true, force: true })
+    return true
+  }
+
+  discardNewProject(projectId: string): void {
+    this.deleteProjectWorkspace(projectId)
   }
 
   private resolveSafePaths(

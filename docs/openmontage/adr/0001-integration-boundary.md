@@ -154,15 +154,18 @@ Harness Client (MIT, .pa-root UI)
 
 ## 4. 许可核查记录与义务
 
-| 组件 | 核查结果（T01/T02/T05） | 义务/风险 | 商业分发状态 |
+T56 复核日期：2026-12-17；审核人：Paipiange Codex；机器可读清单：根目录 `SBOM.json`；完整声明：`THIRD_PARTY_NOTICES.md`；验收记录：`docs/openmontage/evidence/T56/COMMANDS.md`。以下“T56 处置”仅针对当前 MIT 插件仓库与 npm 发行包，不构成法律意见。
+
+| 组件 | 核查结果（T01/T02/T05/T56） | 义务/风险 | T56 处置与发行状态 |
 |---|---|---|---|
-| OpenMontage 引擎 | 上游仓库 LICENSE 为 AGPL-3.0（commit `f8caaff...`） | 不复制源码到 MIT 仓库；分发修改版/衍生作品需按 AGPL 提供对应源码与许可；若作为网络服务向用户提供修改版，需评估 AGPL §13 对应源码提供义务；需确认独立 Bridge/进程组合是否构成衍生/组合作品 | **未决（阻塞）**：需 T56 法律/合规审查；当前仅内部测试 |
-| 独立 Bridge / fork | Bridge 计划独立 AGPL-3.0 发行单元，仅 MIT 侧保留协议客户端 | 记录补丁、版本、源码获取地址/提供方式；不得把 AGPL 代码移入 MIT 仓库；发布时附 LICENSE/NOTICE/third-party notices | 方案确定，对外分发前仍受上游 AGPL 审查阻塞 |
-| Remotion | `remotion@4.0.484` 的 package.json 为 `SEE LICENSE IN LICENSE.md`；README 明确“special license and requires obtaining a company license in some cases”；已安装包中未见完整 LICENSE.md 文本 | 非标准 OSI 许可；需取得并审查完整条款、确认公司规模/商业使用是否需付费 company license；已观察到需外置浏览器渲染（Chromium/浏览器许可亦需随打包核查） | **未决（阻塞）**：商业分发前必须完成法务/许可审查；内部测试可用 |
-| FFmpeg | 本机 `7.1-full_build-www.gyan.dev`，构建含 `--enable-gpl --enable-version3` | GPL/version3 二进制若随产品分发，需履行对应源码/许可提供义务；GPL 构建可能与闭源/专有分发不兼容；可评估 LGPL 构建或仅调用用户环境/独立分发方案（需复核） | **未决（阻塞）**：打包分发前审查；当前调用本机外部二进制仅内部测试 |
-| HyperFrames | npm `hyperframes@0.10.46`，npm 元数据 `license=Apache-2.0`；通过 `npx` 临时缓存/doctor 验证 | Apache-2.0 需保留版权/许可声明与 NOTICE；其依赖包、registry blocks、字体/模板等需逐一审计；`npx` 首次网络/缓存策略与离线可用性待定；完整 render 尚未实测 | 包本身已记录；依赖/离线/打包合规待 T56，未整体放行 |
-| Node.js | 引擎隔离 `v22.23.4`；本机 PATH `v24.16.0` | MIT；分发 Node 二进制需附许可声明 | 已记录（如随包分发需附声明） |
-| 音乐/音效/素材/字体/第三方 provider | 本轮未接入付费素材/音乐生成；工作台素材库/用户上传来源需逐个记录 rights/license；Google Fonts 等字体（OFL 等）需随包附许可 | 不得默认假设“网上可下载=可商用”；素材库导入需保留来源与许可元数据；provider ToS/生成内容商用条款需在 T33–T38/T56 核查；不得捆绑未授权音乐/影视片段/字体 | **未决**：逐项审查前不开放商业分发与默认付费调用 |
+| OpenMontage 引擎 | 上游仓库 LICENSE 为 AGPL-3.0（固定 commit `f8caaff...`） | 分发修改版/衍生作品需按 AGPL 提供对应源码与许可；如向网络用户提供修改版服务，需履行 AGPL §13 对应源码提供义务 | **不阻塞当前 MIT 插件发行**：不复制 AGPL 源码到 MIT 仓库/npm 包；仅由安装器在用户本机隔离目录克隆固定 commit，独立进程运行；对外分发引擎本身时须附 AGPL-3.0 LICENSE/源码提供说明 |
+| 独立 Bridge / fork | 独立私有仓库为 AGPL-3.0 发行单元，仅 MIT 侧保留 `BridgeClient` 与协议 schema | 记录补丁/版本/源码获取方式；不得把 AGPL 代码移入 MIT 仓库；分发时附 LICENSE/NOTICE/第三方声明 | **独立边界已落实**：主仓库与 npm 包不含 Bridge Python 实现；对外分发 Bridge 时按 AGPL 附对应源码与许可 |
+| Remotion | `remotion` 及 `@remotion/*` 4.0.542 为 Remotion License 双重许可（非 OSI）；部分包 package.json 为 `Unknown`/`UNLICENSED`（`@remotion/effects`） | 个人、≤3 人营利组织、非营利组织、评估使用免费；>3 人营利公司需 Company License；禁止出售/再许可 Remotion 衍生品 | **已披露的商用用户责任**：npm tarball 不再分发 Remotion 源码/二进制，`dependencies` 由 npm 安装；`THIRD_PARTY_NOTICES.md` 与 SBOM 如实标注 11 个包及 Company License 触发条件；捆绑 Remotion 的发行或对外服务前需复核/取得授权 |
+| FFmpeg | 本机 `7.1-full_build`，含 `--enable-gpl --enable-version3`（GPL-3.0-or-later） | GPL/version3 二进制若随产品分发，需履行对应源码/许可提供义务 | **已规避随包分发风险**：仅调用用户 PATH 中的外部二进制，不随 npm 包/源码发行；文档提示 GPLv3 义务与 LGPL 备选 |
+| HyperFrames | npm `hyperframes@0.10.46`，Apache-2.0 | Apache-2.0 需保留版权/许可声明与 NOTICE；依赖/离线/打包需审计 | **当前不启用、不打包**：运行时禁用且不在 npm tarball；将来启用/捆绑前重新审计 |
+| Node.js | 引擎隔离 `v22.23.4`（官方分发） | MIT；分发 Node 二进制需附许可声明 | **不随插件包分发**：安装器从 nodejs.org 下载并校验 SHA-256；SBOM 记录版本与 MIT |
+| 字体 | Noto Sans SC / Source Han Serif SC Heavy，OFL-1.1 | 随软件分发需附版权声明与完整 OFL 文本；不得单独出售字体 | **已修正**：npm 包不含 `.woff2`；源码仓库保留字体、`LICENSES.md` 与完整 `OFL.txt`；运行时下载字体同时缓存两份许可文件并校验 SHA-256 |
+| 音乐/音效/素材/模型/第三方 provider | 不内置模型权重、音乐、音视频素材；用户自配 Muse2API/ComfyUI/TTS/RedFox | 不得默认假设“网上可下载=可商用”；服务商 ToS 与生成内容条款需用户核验 | **当前发行边界内无捆绑风险**：素材/模型/provider 均为用户自行导入或配置，RedFox 为外部付费 API；后续新增内置素材前必须记录来源/许可元数据 |
 
 ## 5. 已确认 / 未确认与阻塞项
 
@@ -177,8 +180,8 @@ Harness Client (MIT, .pa-root UI)
 
 ### 5.2 未确认 / 阻塞
 
-1. **商业分发许可（阻塞）**：AGPL 对“工作台 + 独立 Bridge 进程”组合/分发的具体义务需专业法律审查；Remotion 商业 company license 是否适用未知；FFmpeg GPLv3 构建能否随包分发未定；HyperFrames 依赖/素材/字体全链路许可未逐项审计。
-2. **商业分发风险未解决前仅允许内部测试**：不得发布 npm/宣传可用、不得对外提供网络服务或分发安装包；所有实验留在本机私有目录。
+1. **商业分发许可（T56 已按发行边界处置）**：当前 MIT 插件仓库/npm 包不捆绑 OpenMontage/Bridge AGPL 源码、Remotion 二进制、FFmpeg GPLv3 二进制、HyperFrames 或 `.woff2` 字体；`pnpm audit`/`pnpm audit --prod` 为 0 vulnerabilities。Remotion Company License 由超过 3 人的营利性使用方自行评估取得；若改变发行形态（捆绑上述组件、代理分发或对外提供修改版网络服务），必须先完成法务复核并更新 SBOM/声明。
+2. **对外分发/网络服务边界**：不得把 AGPL 引擎/Bridge 源码复制进 MIT 仓库或以 MIT 再许可；分发引擎/Bridge 必须附 AGPL 许可与对应源码提供方式。仅做本地插件普通发布不构成阻塞，但仍不做未授权对外网络服务或捆绑分发。
 3. **Bridge 详细安全实现未完成**：M1 需实现协议 schema/大小/超时、路径/symlink 校验、允许列表、进程树取消、日志脱敏、Budget/对账、损坏检查点恢复；本 ADR 给出约束而非已完成实现。
 4. **Harness Agent API 直接集成未验证**：T03 采用 headless CLI；若后续改用进程内 SDK，需重新验证权限/取消/凭证边界。
 5. **HyperFrames 完整 render、Remotion 浏览器固定/离线策略、跨平台（macOS/Linux）** 尚未验证。
@@ -190,5 +193,5 @@ Harness Client (MIT, .pa-root UI)
 - M1（T07–T14）按本 ADR 实现：MIT 侧 EngineManager/feature flag（默认关闭、opt-in 安装、不自动改 PATH）、独立 AGPL Bridge 协议（stdio NDJSON、`hello` 版本握手、allowlist、超时/取消/日志脱敏）、SQLite 迁移/Repository、路径与进程安全、预算与审批、检查点同步（捕获损坏 JSON、忽略 `.json.tmp`、先备份 marker）。
 - Provider 适配（T33/T35/T37）放在 Bridge/私有 fork 侧，经 `register_module`/`discover` 注册到 allowlist，由 selector 自动发现；保持上游现有 provider 文件不变，不向 Agent/用户暴露动态 import。
 - AgentRunner 先接 Harness headless CLI；保留 OpenCode 仅作受控适配器；Codex 标记不可用，不绕过授权。
-- T56 前完成许可证/素材合规清单与法务审查；未通过前不进行商业发布或对外分发；`docs/openmontage/PROGRESS.md` 与 `IMPLEMENTATION.md` 保持任务状态真实。
+- T56 已完成许可/安全/隐私审查（2026-12-17，审核人：Paipiange Codex）并记录于根目录 `THIRD_PARTY_NOTICES.md`、`SECURITY.md`、`SBOM.json` 与 `docs/openmontage/evidence/T56/COMMANDS.md`；后续依赖或发行形态变化时必须更新这些文件并重新审查。未通过前不进行捆绑发行或对外提供修改版网络服务；`docs/openmontage/PROGRESS.md` 与 `IMPLEMENTATION.md` 保持任务状态真实。
 - 任何与本 ADR 冲突的上游/源码事实，先更新本 ADR 或新增 ADR 再实施；不得为了让文档成立而破坏现有功能或绕过安全/许可约束。

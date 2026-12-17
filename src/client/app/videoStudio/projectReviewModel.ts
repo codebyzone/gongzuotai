@@ -29,6 +29,8 @@ export interface ProjectEditForm {
   budgetCurrency: string
   budgetCap: string
   budgetRequirePaidApproval: boolean
+  ttsVoiceId: string
+  ttsRemoteConsent: boolean
   sources: ProjectSourceRow[]
 }
 
@@ -193,6 +195,8 @@ export function defaultProjectEditForm(snapshot: OpenMontageSnapshot | null): Pr
     budgetCurrency: budget.currency,
     budgetCap: budget.capMinor !== null ? formatMinorAsDecimal(budget.capMinor) : '',
     budgetRequirePaidApproval: budget.requirePaidApproval,
+    ttsVoiceId: asString(settings.ttsVoiceId),
+    ttsRemoteConsent: asBoolean(settings.ttsRemoteConsent) === true,
     sources: sourceRowsFromSettings(settings),
   }
 }
@@ -272,6 +276,12 @@ export function buildUpdateProjectPayload(
     }
   }
 
+  const ttsVoiceId = form.ttsVoiceId.trim()
+  if (ttsVoiceId !== asString(settings.ttsVoiceId).trim()) payload.ttsVoiceId = ttsVoiceId
+  if (form.ttsRemoteConsent !== (asBoolean(settings.ttsRemoteConsent) === true)) {
+    payload.ttsRemoteConsent = form.ttsRemoteConsent
+  }
+
   const nextSources = buildSourcesPayload(project, form)
   if (stableStringify(nextSources) !== stableStringify(originalSourcesFor(settings))) {
     payload.researchSources = nextSources
@@ -315,6 +325,7 @@ export function validateProjectEditForm(snapshot: OpenMontageSnapshot, form: Pro
   if (!/^[A-Z]{3}$/.test(currency)) return '预算币种必须是 3 位大写字母，例如 USD 或 CNY'
   const cap = parseBudgetCapMinor(form.budgetCap)
   if (!cap.valid) return '预算上限格式不合法，请输入最多两位小数的非负金额'
+  if (form.ttsVoiceId.trim().length > 200) return 'TTS 音色 ID 不能超过 200 个字符'
 
   if (form.sources.length > 50) return '授权来源最多支持 50 条'
   const seenUrls = new Set<string>()

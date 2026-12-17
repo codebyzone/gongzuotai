@@ -241,6 +241,7 @@ describe('project editor UI', () => {
         error={null}
         onFieldChange={noop}
         onBudgetApprovalChange={noop}
+        onTtsRemoteConsentChange={noop}
         onSourceChange={noop}
         onAddSource={noop}
         onRemoveSource={noop}
@@ -255,6 +256,9 @@ describe('project editor UI', () => {
     expect(html).toContain('帧率（fps）')
     expect(html).toContain('预算上限')
     expect(html).toContain('付费调用前必须人工批准')
+    expect(html).toContain('远程 TTS 外发授权')
+    expect(html).toContain('允许将旁白文本发送到已配置的远程 TTS 服务')
+    expect(html).toContain('本地 TTS 无需勾选')
     expect(html).toContain('来源一')
     expect(html).toContain('https://example.com/a')
     expect(html).toContain('移除来源 1')
@@ -272,6 +276,7 @@ describe('project editor UI', () => {
         error={{ code: 'REVISION_CONFLICT', title: '乐观锁冲突', message: 'expectedRevision 已过期', hint: '请刷新', isRevisionConflict: true, isStaleProposal: false, requiresRefresh: true, blockingReasons: [] } as OpenMontageErrorInfo}
         onFieldChange={noop}
         onBudgetApprovalChange={noop}
+        onTtsRemoteConsentChange={noop}
         onSourceChange={noop}
         onAddSource={noop}
         onRemoveSource={noop}

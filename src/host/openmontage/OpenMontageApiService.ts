@@ -212,6 +212,8 @@ const CREATE_KEYS = new Set([
   'sourceAssetIds',
   'providerPreferences',
   'researchSources',
+  'ttsVoiceId',
+  'ttsRemoteConsent',
 ])
 const UPDATE_KEYS = new Set([
   'clientRequestId',
@@ -226,6 +228,8 @@ const UPDATE_KEYS = new Set([
   'sourceAssetIds',
   'providerPreferences',
   'researchSources',
+  'ttsVoiceId',
+  'ttsRemoteConsent',
   'settings',
 ])
 const CREATE_LIBRARY_KEYS = ['seriesId', 'templateId', 'templateVersion', 'libraryAssets'] as const
@@ -297,6 +301,8 @@ const SETTINGS_KEYS = new Set([
   'sourceAssetIds',
   'providerPreferences',
   'researchSources',
+  'ttsVoiceId',
+  'ttsRemoteConsent',
 ])
 const BUDGET_KEYS = new Set(['currency', 'capMinor', 'requirePaidApproval'])
 const IMPORT_KEYS = new Set([
@@ -7649,6 +7655,14 @@ export class OpenMontageApiService {
           },
         }
       }
+      let workspaceRemoved = false
+      if (this.workspace) {
+        try {
+          workspaceRemoved = this.workspace.deleteProjectWorkspace(projectId)
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
       const deleted = this.repo.deleteProject(projectId, expectedRevision)
       if (!deleted) throw new OpenMontageApiError('PROJECT_NOT_FOUND', '视频项目不存在')
       return {
@@ -7658,6 +7672,7 @@ export class OpenMontageApiService {
           deleted: true,
           mode: 'delete',
           projectId,
+          workspaceRemoved,
         },
       }
     })
@@ -10150,6 +10165,18 @@ export class OpenMontageApiService {
     }
     if (source.researchSources !== undefined) {
       patch.researchSources = parseResearchSources(source.researchSources)
+    }
+    if (source.ttsVoiceId !== undefined) {
+      if (typeof source.ttsVoiceId !== 'string' || source.ttsVoiceId.length > 200) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'ttsVoiceId 必须是不超过 200 个字符的字符串')
+      }
+      patch.ttsVoiceId = source.ttsVoiceId.trim()
+    }
+    if (source.ttsRemoteConsent !== undefined) {
+      if (typeof source.ttsRemoteConsent !== 'boolean') {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'ttsRemoteConsent 必须是布尔值')
+      }
+      patch.ttsRemoteConsent = source.ttsRemoteConsent
     }
     assertNoSecretKeys(patch, 'settings')
     void existing

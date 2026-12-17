@@ -219,12 +219,25 @@ describe('project review model', () => {
       budgetCurrency: 'CNY',
       budgetCap: '12.34',
       budgetRequirePaidApproval: false,
+      ttsVoiceId: '',
+      ttsRemoteConsent: false,
     })
     expect(form.sources).toHaveLength(1)
     expect(form.sources[0]).toMatchObject({ id: 'source-1', title: '来源一', url: 'https://example.com/a', sourceType: 'report', summary: '原始摘要' })
 
     const titleOnly = buildUpdateProjectPayload(snapshot, { ...form, title: '修改后的标题' }, 'req-1')
     expect(titleOnly).toEqual({ clientRequestId: 'req-1', expectedRevision: 3, title: '修改后的标题' })
+
+    const ttsPayload = buildUpdateProjectPayload(snapshot, {
+      ...form,
+      ttsVoiceId: '  远程音色-虚构  ',
+      ttsRemoteConsent: true,
+    }, 'req-tts')
+    expect(ttsPayload).toMatchObject({
+      ttsVoiceId: '远程音色-虚构',
+      ttsRemoteConsent: true,
+    })
+    expect(validateProjectEditForm(snapshot, { ...form, ttsVoiceId: 'x'.repeat(201) })).toContain('TTS 音色')
 
     const sourceEdit: ProjectEditForm = {
       ...form,

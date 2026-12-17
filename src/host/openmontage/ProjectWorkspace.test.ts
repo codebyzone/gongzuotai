@@ -254,6 +254,19 @@ describe('ProjectWorkspaceService', () => {
     workspace.discardNewProject(project.id)
   })
 
+  it('removes a project workspace on explicit delete and reports whether it existed', async () => {
+    const root = makeRoot()
+    const projectsRoot = join(root, 'projects')
+    const workspace = new ProjectWorkspaceService({ projectsRoot, initializer: new SyntheticProjectInitializer() })
+    const project = projectInput(root)
+    const result = await workspace.syncProject(project)
+    expect(existsSync(result.projectDir)).toBe(true)
+    expect(workspace.deleteProjectWorkspace(project.id)).toBe(true)
+    expect(existsSync(result.projectDir)).toBe(false)
+    expect(workspace.deleteProjectWorkspace(project.id)).toBe(false)
+    expect(() => workspace.deleteProjectWorkspace('../escape')).toThrowError(ProjectWorkspaceError)
+  })
+
   it.skipIf(!hasRealEngine)('initializes a real upstream project via installed engine init_project', async () => {
     const root = makeRoot()
     const projectsRoot = join(root, 'real-projects')

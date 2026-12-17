@@ -254,7 +254,7 @@ UI 验收同时覆盖 1280×774、390×844 和减少动画模式。开发预览�
 - 模板结构、占位符语法与贡献方式见 [docs/templates.md](./docs/templates.md)。
 - 想贡献代码请先读 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 - 发现漏洞请查看 [SECURITY.md](./SECURITY.md)。
-- 第三方依赖许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+- 第三方依赖许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)，机器可读物料清单见 [SBOM.json](./SBOM.json)。
 
 ## 友情链接
 

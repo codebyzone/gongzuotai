@@ -11,6 +11,13 @@ All fonts bundled under `packages/shared/fonts/` are licensed under the **SIL Op
    - Copyright: Adobe / Google (Source Han Serif / 思源宋体)
    - License: SIL Open Font License 1.1 (`http://scripts.sil.org/OFL`)
 
+## Full License Text
+
+The complete SIL Open Font License 1.1 text is preserved verbatim in `OFL.txt`
+alongside this file. The `paipiange` npm package keeps these license files in
+the source repository and downloads the font files together with this notice
+and `OFL.txt` into its local cache when fonts are fetched at runtime.
+
 ## Policy Note
 
 Windows system fonts such as `Microsoft YaHei` (微软雅黑) and `SimHei` / `SimSun` require separate commercial font distribution licenses when embedded or sold commercially. `dsh-video-workbench` defaults to bundled **Noto Sans SC** and **Source Han Serif SC** for all HTML5 and Remotion video templates, while flagging non-OFL commercial fonts in `video_lint`.

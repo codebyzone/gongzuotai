@@ -508,6 +508,8 @@ export interface OpenMontageProjectSettings {
   sourceAssetIds?: string[]
   providerPreferences?: Record<string, unknown>
   researchSources?: unknown[]
+  ttsVoiceId?: string
+  ttsRemoteConsent?: boolean
   series?: OpenMontageProjectSeriesAttachment
   template?: OpenMontageProjectTemplateAttachment
   libraryAssets?: OpenMontageProjectAssetAttachment[]
@@ -1556,6 +1558,8 @@ export interface UpdateOpenMontageProjectInput {
   sourceAssetIds?: string[]
   providerPreferences?: Record<string, unknown>
   researchSources?: unknown[]
+  ttsVoiceId?: string
+  ttsRemoteConsent?: boolean
 }
 
 export interface UpdateOpenMontageProjectResult {

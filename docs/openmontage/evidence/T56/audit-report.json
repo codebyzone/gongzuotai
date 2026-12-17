@@ -1,0 +1,189 @@
+{
+  "task": "T56",
+  "title": "安全、隐私、开源和商用发布审查",
+  "reviewer": "Paipiange Codex",
+  "reviewDate": "2026-12-17",
+  "result": "PASS",
+  "scope": "dsh-paipiange@0.5.3 source tree and npm tarball; external components recorded with distribution boundary in SBOM.json and THIRD_PARTY_NOTICES.md",
+  "dependencyAudit": {
+    "commands": [
+      "pnpm audit --json",
+      "pnpm audit --prod --json"
+    ],
+    "allDependencies": 506,
+    "prodDependencies": 305,
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0
+    },
+    "versionPins": {
+      "vitest": "4.1.12",
+      "pnpmOverrides": {
+        "ws@<8.23.0": "8.23.2",
+        "cross-spawn@<7.1.2": "7.1.2",
+        "semver@>=7.0.0 <7.8.6": "7.8.6",
+        "tar@<8.1.9": "8.1.9"
+      }
+    }
+  },
+  "sbom": {
+    "path": "SBOM.json",
+    "format": "CycloneDX",
+    "specVersion": "1.5",
+    "sha256": "31e7680558403de119f281500425473f9fa720f6f0cad9a3caeb07d631780bc1",
+    "totalComponents": 267,
+    "npmProductionPackages": 255,
+    "auditedExternalOrBundledComponents": 12,
+    "licenseCounts": {
+      "MIT": 205,
+      "Apache-2.0": 7,
+      "BSD-2-Clause": 9,
+      "BSD-3-Clause": 6,
+      "ISC": 14,
+      "MPL-2.0": 4,
+      "Remotion License": 11,
+      "AGPL-3.0-only": 2,
+      "GPL-3.0-or-later": 1,
+      "OFL-1.1": 2,
+      "CC-BY-4.0": 1,
+      "Unlicense": 2,
+      "Python-2.0": 1,
+      "BlueOak-1.0.0": 1,
+      "0BSD": 1
+    },
+    "customComponents": [
+      "dsh:bundled:better-sqlite3",
+      "dsh:bundled:dsh-video-workbench",
+      "dsh:bundled:khazix-skills",
+      "dsh:external:ffmpeg",
+      "dsh:external:font-noto-sans-sc",
+      "dsh:external:font-source-han-serif-sc-heavy",
+      "dsh:external:hyperframes",
+      "dsh:external:nodejs-runtime",
+      "dsh:external:openmontage-bridge",
+      "dsh:external:openmontage-engine",
+      "dsh:external:storydiffusion",
+      "dsh:referenced:gzh-article-pipeline"
+    ]
+  },
+  "packageAudit": {
+    "command": "npm pack --dry-run --json --ignore-scripts",
+    "files": 205,
+    "packedSizeBytes": 21161510,
+    "unpackedSizeBytes": 40553696,
+    "contains": [
+      "SBOM.json",
+      "THIRD_PARTY_NOTICES.md",
+      "LICENSE",
+      "README.md",
+      "CHANGELOG.md",
+      "lib/videoEngine/packages/shared/fonts/LICENSES.md",
+      "lib/videoEngine/packages/shared/fonts/OFL.txt",
+      "engines/writing-styles/khazix/LICENSE",
+      "engines/writing-styles/khazix/NOTICE"
+    ],
+    "forbiddenMatches": {
+      "woff2Fonts": 0,
+      "envFiles": 0,
+      "sqliteFiles": 0,
+      "logs": 0,
+      "venvOrNodeModules": 0,
+      "openMontageEngineOrBridgeSource": 0,
+      "pythonCache": 0
+    }
+  },
+  "licensing": {
+    "openMontageEngine": {
+      "license": "AGPL-3.0-only",
+      "pinnedCommit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+      "distribution": "external-opt-in-not-bundled"
+    },
+    "openMontageBridge": {
+      "license": "AGPL-3.0-only",
+      "distribution": "external-user-provided-not-bundled"
+    },
+    "remotion": {
+      "version": "4.0.542",
+      "declaredPackages": 11,
+      "license": "Remotion License (non-OSI two-tier license)",
+      "distribution": "npm dependency; source/binaries not included in npm tarball"
+    },
+    "ffmpeg": {
+      "version": "7.1-full_build",
+      "license": "GPL-3.0-or-later",
+      "distribution": "external-user-installed-not-bundled"
+    },
+    "fonts": {
+      "license": "OFL-1.1",
+      "distribution": "runtime-downloaded-not-bundled-in-npm-tarball",
+      "licenseFiles": {
+        "OFL.txt": "a3cdfcacde5e42dc05dcb4e95b1ef72110e9b4ebd56ddac3e05ca980d5af2301",
+        "LICENSES.md": "213e98e1d8114bc6ba15c8b4b6207ee073684870e1bf022e2ac84ab66de7cf41"
+      },
+      "runtimeDownloadSpecs": [
+        "NotoSansSC-VF.woff2",
+        "SourceHanSerifSC-Heavy.woff2",
+        "LICENSES.md",
+        "OFL.txt"
+      ]
+    },
+    "vendorLemoOpuscar": "gitignored local reference only; not tracked and not distributed"
+  },
+  "privacyAndSecurity": {
+    "projectDeleteRequiresConfirmAndRevision": true,
+    "projectDeleteCleansWorkspace": true,
+    "activeProjectDeleteBlocked": true,
+    "ttsRemoteConsentDefault": false,
+    "ttsRemoteConsentConfigurableInApiAndUi": true,
+    "remoteMediaConsentExplicitInImportReview": true,
+    "changedFilesSecretOrAbsolutePathHits": 0
+  },
+  "deployment": {
+    "command": "bash scripts/deploy.sh",
+    "electronVersion": "44.11.5",
+    "electronAbi": 149,
+    "verify": {
+      "betterSqlite3": true,
+      "pluginVersion": "0.5.3"
+    },
+    "localNodeAbiRestored": true,
+    "harnessRestartedNormally": true,
+    "hashes": {
+      "lib/client.js": "ad8cfd88f44b0823bd709a169f5e75e0edaa68d21e0405228d2ab366acda28a7",
+      "lib/index.js": "b5ba00e313a818043b11b03b961637b1222f3e198e2e355ae12e28ff080e92a3"
+    },
+    "deployedHashesMatchLocalBuild": true
+  },
+  "checks": {
+    "typecheck": "PASS",
+    "build": "PASS",
+    "sbomCheck": "PASS",
+    "focusedSecurityPrivacyDeletionTests": "4 files / 37 tests passed",
+    "packageContractTests": "1 file / 4 tests passed",
+    "renderOutputRetryZero": "1 file / 2 tests passed",
+    "fullOfflineTests": {
+      "command": "PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot",
+      "exitCode": 0,
+      "testFiles": {
+        "passed": 209,
+        "skipped": 1,
+        "total": 210
+      },
+      "tests": {
+        "passed": 1588,
+        "skipped": 2,
+        "total": 1590
+      },
+      "durationSeconds": 607.89
+    }
+  },
+  "limitations": [
+    "This document is an engineering audit, not legal advice.",
+    "Remotion Company License must be evaluated/obtained by for-profit users with more than 3 employees.",
+    "If distributing the OpenMontage engine or Bridge, AGPL-3.0 license and corresponding source obligations apply.",
+    "FFmpeg GPLv3 build, Node runtime, HyperFrames and font files are not bundled in the npm tarball."
+  ]
+}

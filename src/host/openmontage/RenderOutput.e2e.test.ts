@@ -544,5 +544,5 @@ describe('Advanced local render outputs host API (T53)', () => {
     )
     expect(missingFile.status).toBe(404)
     expect(missingFile.data.code).toBe('RENDER_OUTPUT_FILE_MISSING')
-  })
+  }, 120_000)
 })

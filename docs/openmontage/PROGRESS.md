@@ -7,9 +7,9 @@
 
 - 当前阶段：M7 测试、安装与产品化（M0–M6 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01–T55
+- 已完成任务：T01–T56
 - 进行中任务：无
-- 下一可执行任务：T56（安全、隐私、开源和商用发布审查）
+- 下一可执行任务：T57（升级、回滚、备份与卸载）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -20,7 +20,7 @@
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
 | M5 跨工坊联动 | 已完成 | T39–T44 全部通过 |
 | M6 高级视频 AI 功能 | 已完成 | T45–T53 全部通过 |
-| M7 测试、安装与产品化 | 进行中 | T54、T55 已通过，T56–T60 待执行 |
+| M7 测试、安装与产品化 | 进行中 | T54–T56 已通过，T57–T60 待执行 |
 
 ---
 
@@ -2391,3 +2391,42 @@
   - 下一可执行任务：T56（安全、隐私、开源和商用发布审查）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T55；未 push）
+
+## T56 — 安全、隐私、开源和商用发布审查（2026-12-17）
+
+- 状态：已通过（审核人：Paipiange Codex；审核日期：2026-12-17；工程审查记录，不构成法律意见）
+- 实施内容：
+  - 依赖扫描与版本固定：`package.json` 将 `vitest` 3.2.4→4.1.12，新增 `pnpm.overrides` 固定 `ws@<8.23.0→8.23.2`、`cross-spawn@<7.1.2→7.1.2`、`semver@>=7.0.0 <7.8.6→7.8.6`、`tar@<8.1.9→8.1.9`，刷新 `pnpm-lock.yaml`；`pnpm audit --json` 与 `pnpm audit --prod --json` 均为 0 漏洞（全量 506 / 生产 305 依赖）。
+  - SBOM 与门禁：新增 `scripts/generate-sbom.mjs`（确定性 CycloneDX 1.5 JSON，无本机绝对路径，支持 `--check`）与 `SBOM.json`（255 个生产 npm 包 + 12 个审计组件 = 267，SHA-256 `31e7680558403de119f281500425473f9fa720f6f0cad9a3caeb07d631780bc1`）；`package.json` 新增 `sbom`/`sbom:check` 脚本，`SBOM.json` 加入 `files`，`prepack`、`prepublishOnly`、`release` 与 CI/发布 workflow 加入 `pnpm sbom:check` 门禁；`src/host/package.test.ts` 白名单契约同步。
+  - 许可证、AGPL 与商用审查：重写 `THIRD_PARTY_NOTICES.md`、`SECURITY.md`，更新 `docs/openmontage/adr/0001-integration-boundary.md` §4–§6 与 `README.md`。记录 Remotion 4.0.542 11 个包的双层许可与 >3 人营利需 Company License、`@remotion/effects` `UNLICENSED` 元数据说明；OpenMontage 引擎 commit `f8caaff1a75e4ebd231748890d311dd7bed89e41` 与 Bridge 的 AGPL-3.0 源码/声明/§13 边界；FFmpeg GPLv3 与 Node 外部不打包边界、HyperFrames 禁用不打包、vendored dsh-video-workbench/khazix/gzh-pipeline/StoryDiffusion、Lemo 本地参考不跟踪、RedFox 外部 API。
+  - 字体许可：新增 `src/host/videoEngine/packages/shared/fonts/OFL.txt`（SIL OFL 1.1 全文）并更新 `LICENSES.md`；`src/host/videogen/remotionEngine.ts` 运行时下载两份 woff2 字体及 `LICENSES.md`/`OFL.txt`，四个文件均校验 SHA-256；npm tarball 不含 woff2，保留两份许可文本。
+  - 安全、隐私与远端外发：`ProjectWorkspace.ts` 新增 `deleteProjectWorkspace(projectId)`（拒绝符号链接/越界路径），`OpenMontageApiService.ts` 的 `delete` 模式先清理工作区并返回 `workspaceRemoved`，拒绝运行中项目删除；设置 API/校验与客户端（`hostClient/openmontage.ts`、`projectReviewModel.ts`、`ProjectEditorPanel.tsx`）新增 `ttsVoiceId`（≤200 字符、trim）与显式 `ttsRemoteConsent`（默认关闭，仅授权后发送旁白文本）；新增/更新 `ProjectWorkspace.test.ts`、`HostApi.e2e.test.ts`、`projectReviewModel.test.ts`、`projectReviewUi.test.tsx`。
+  - 测试稳定性：`RenderOutput.e2e.test.ts` 真实 FFmpeg 多比例转码用例显式设置 `120_000ms` 超时；新增 `docs/openmontage/evidence/T56/audit-report.json`、`COMMANDS.md`。
+- 实际测试命令：
+  - `pnpm audit --json`；`pnpm audit --prod --json`；`pnpm sbom:check`；`node scripts/generate-sbom.mjs --check`；`npm pack --dry-run --json --ignore-scripts`
+  - `pnpm typecheck`；`pnpm build`
+  - `PAIPIANGE_OFFLINE=1 pnpm exec vitest run src/host/openmontage/ProjectWorkspace.test.ts src/host/openmontage/OpenMontageSecurity.test.ts src/client/app/videoStudio/projectReviewModel.test.ts src/client/app/videoStudio/projectReviewUi.test.tsx --reporter=dot`
+  - `PAIPIANGE_OFFLINE=1 pnpm exec vitest run src/host/openmontage/HostApi.e2e.test.ts --retry 0 --reporter=dot -t "supports project CRUD"`
+  - `PAIPIANGE_OFFLINE=1 pnpm exec vitest run src/host/package.test.ts --reporter=dot`
+  - `PAIPIANGE_OFFLINE=1 pnpm exec vitest run src/host/openmontage/RenderOutput.e2e.test.ts --retry 0 --reporter=dot`
+  - `bash scripts/deploy.sh`；`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot`
+- 测试结果（退出码及关键输出）：
+  - 两套 `pnpm audit` 退出码 0，漏洞全 0；`pnpm sbom:check` PASS（255 npm + 12 审计组件 = 267）。
+  - `pnpm typecheck` 退出码 0；`pnpm build` 退出码 0（仅既有 chunk 体积警告）；`lib/client.js` 12,494.57 kB、`lib/index.js` 3,966.98 kB、`lib/index.d.ts` 199.29 kB。
+  - 安全/隐私/删除/设置 UI 聚焦：4 files / 37 tests passed；Host API 项目 CRUD：1 passed | 18 skipped；打包白名单契约：1 file / 4 tests passed；真实 FFmpeg 渲染：1 file / 2 tests passed（8.12s）。
+  - 发行包 `npm pack --dry-run --json --ignore-scripts`：205 个文件，packed 21,161,510 B，unpacked 40,553,696 B；包含 `SBOM.json`、`THIRD_PARTY_NOTICES.md`、`LICENSE`、`README.md`、`CHANGELOG.md`、khazix `LICENSE`/`NOTICE`、字体 `LICENSES.md`/`OFL.txt`；不含 woff2、`.env`、SQLite、日志、venv/node_modules、`__pycache__`/`.pyc`、OpenMontage 引擎/Bridge 源码。
+  - `bash scripts/deploy.sh` 退出码 0（Electron 44.11.5 / ABI 149，`better-sqlite3 OK`、`dsh-paipiange 0.5.3`，本地 Node ABI 已恢复）；部署包与本地构建 SHA-256 一致（`lib/client.js ad8cfd88…`、`lib/index.js b5ba00e3…`）；Harness 已按普通模式重启。
+  - 全量离线测试 `PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot` 退出码 0；Test Files `209 passed | 1 skipped (210)`，Tests `1588 passed | 2 skipped (1590)`，耗时 607.89s；无失败，跳过项与 T55 基线一致。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T56/audit-report.json`
+  - `docs/openmontage/evidence/T56/COMMANDS.md`
+  - `SBOM.json`
+  - `scripts/generate-sbom.mjs`
+  - `src/host/videoEngine/packages/shared/fonts/OFL.txt`
+- 费用与远端任务记录：未调用任何付费 API、未发起付费生成任务、未使用生产密钥、未发布 npm 或 git push；`pnpm audit` 仅查询 npm 公共漏洞库；部署仅针对本机 Harness。
+- 已知限制与后续事项：
+  - 工程审查非法律意见；>3 人营利性使用方使用 Remotion 渲染需自行评估/购买 Company License，`@remotion/effects` 的 `UNLICENSED` 元数据如商用需向 Remotion 确认；对外分发 OpenMontage 引擎/Bridge 或其修改版须履行 AGPL-3.0 源码提供义务，网络服务场景需评估 §13；FFmpeg/Node/HyperFrames/字体不随包分发。
+  - 若未来改变发行形态（捆绑 AGPL/FFmpeg/字体/模型、对外网络服务），须重新法务审查并更新 `SBOM.json`/`THIRD_PARTY_NOTICES.md`。
+  - 下一可执行任务：T57（升级、回滚、备份与卸载）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T56；未 push）
