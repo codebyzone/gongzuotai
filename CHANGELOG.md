@@ -50,6 +50,7 @@
 
 ### 变更
 
+- **最终验收与交接**：新增 [OpenMontage 最终验收与交接报告](./docs/openmontage/ACCEPTANCE.md) 与 T60 机读证据，汇总已实现/实验性/禁用能力、全部已开放流水线验收矩阵、真实 MP4/截图/报告、候选包审查与可复现命令；T01–T60 全部完成，未自动发布或推送。
 - **文档与发行审查**：README、安装与故障排查文档补充 OpenMontage 干净机器安装（含 Harness pnpm 11 的 `allowBuilds: esbuild` 与 `dsh.profile.bundles` 启用步骤）、模型复用、费用/许可、生命周期与故障处理；新增真实界面截图与真实渲染演示/证据链接；候选发行包清单审查记录见 `docs/openmontage/evidence/T58/COMMANDS.md`。
 
 ### 修复

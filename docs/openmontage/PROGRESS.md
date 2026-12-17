@@ -5,11 +5,11 @@
 
 ## 总览
 
-- 当前阶段：M7 测试、安装与产品化（M0–M6 已完成）
+- 当前阶段：M7 测试、安装与产品化（M0–M7 已完成，T01–T60 全部通过）
 - 最近更新：2026-12-17
-- 已完成任务：T01–T59
+- 已完成任务：T01–T60
 - 进行中任务：无
-- 下一可执行任务：T60（最终总验收与交接）
+- 下一可执行任务：无（交付完成；发布/推送等待用户授权）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -20,7 +20,7 @@
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
 | M5 跨工坊联动 | 已完成 | T39–T44 全部通过 |
 | M6 高级视频 AI 功能 | 已完成 | T45–T53 全部通过 |
-| M7 测试、安装与产品化 | 进行中 | T54–T59 已通过，T60 待执行 |
+| M7 测试、安装与产品化 | 已完成 | T54–T60 全部通过；最终验收与交接见 `docs/openmontage/ACCEPTANCE.md` |
 
 ---
 
@@ -2535,4 +2535,39 @@
   - 磁盘/内存阈值为本机进程级只读探测，不替代操作系统配额或容器 cgroup 配额；失败探测降级为非阻断并记录问题，不自动重试。
   - 下一可执行任务：T60（最终总验收与交接）
   - 未做 git push，未发布正式版本
-- Commit：本地提交（T59；未 push）
+- Commit：本地提交（T59；未 push，提交 `5dea465`）
+
+## T60 — 最终总验收与交接（2026-12-17）
+
+- 状态：已完成并验收通过（`result: PASS`）
+- 实施内容：
+  - 新增 `docs/openmontage/ACCEPTANCE.md`：交付物、成熟度边界（已实现/实验性/未支持）、已开放流水线验收矩阵（`animated-explainer`、`gzh`、`comic`、`storybook`、`hotspot`、`github`、`reference`、`screen_demo`、`animation`、`character-animation`、`cinematic`、`hybrid`、`documentary-montage`、`clip-factory`、`podcast-repurpose`、`talking-head`、`avatar-spokesperson`（未开放）、`localization-dub`）、自动化/构建记录、可复现命令、安全/许可/费用与交接限制。
+  - 新增 `docs/openmontage/evidence/T60/verify_t60.mjs` 与生成的 `acceptance-report.json`：离线核验版本/许可、T01–T60 勾选、文档与证据存在、截图签名、T54/T55 真实 MP4 ffprobe 与 SHA、T54/T55/T59 报告、SBOM 门禁、候选包清单/入口哈希/禁止文件/敏感模式与交接文档。
+  - 新增 `docs/openmontage/evidence/T60/COMMANDS.md`；修改 `README.md`、`docs/openmontage/USER_GUIDE.md`、`CHANGELOG.md` 补充最终验收链接与 T59/T60 证据入口；仅将 `IMPLEMENTATION.md` T60 复选框改为 `[x]`；更新本文件总览与 T60 记录。
+- 实际测试命令：
+  - `pnpm sbom:check`；`pnpm typecheck`；`pnpm build`
+  - `PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot`
+  - `npm pack --pack-destination .artifacts --ignore-scripts`
+  - `node docs/openmontage/evidence/T60/verify_t60.mjs`
+  - `bash scripts/deploy.sh`；重启本机 Harness
+  - `git diff --cached --check`；提交前敏感模式扫描
+- 测试结果（退出码及关键输出）：
+  - `pnpm sbom:check` 退出码 0（255 npm + 12 审计组件 = 267）；`pnpm typecheck` 退出码 0；`pnpm build` 退出码 0（仅既有 chunk 体积警告）；`lib/client.js` 12,593.88 kB、`lib/index.js` 4,063.12 kB、`lib/index.d.ts` 202.91 kB。
+  - 候选包 `dsh-paipiange-0.5.3.tgz`：205 文件、21,202,180 B、SHA-256 `8084252f0e0323c0a880d8f2251ef7f4891139da9ec1550350e237ef9fc5a787`；入口文件哈希与本地构建一致；无禁止文件，敏感模式仅已知既有模拟夹具。
+  - `node docs/openmontage/evidence/T60/verify_t60.mjs`：退出码 0，全部检查为 true（版本/许可、60 项任务勾选、文档与 58 份 COMMANDS 证据及 T06 ADR、验收矩阵覆盖、6 张真实截图、4 个真实 MP4 ffprobe/SHA、T54/T55/T59 报告、SBOM、候选包、交接文档）。
+  - 全量离线回归：退出码 0；Test Files `213 passed | 1 skipped (214)`，Tests `1611 passed | 2 skipped (1613)`，耗时 389.22s；无失败。
+  - 本机部署：`bash scripts/deploy.sh` 退出码 0（Electron 44.11.5 / ABI 149，`[verify] better-sqlite3 OK, result = 42`、`[verify] dsh-paipiange OK, version = 0.5.3`）；Harness 已重启（5 个进程）。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/ACCEPTANCE.md`
+  - `docs/openmontage/evidence/T60/COMMANDS.md`
+  - `docs/openmontage/evidence/T60/verify_t60.mjs`
+  - `docs/openmontage/evidence/T60/acceptance-report.json`
+  - 候选包（未入库）：`.artifacts/dsh-paipiange-0.5.3.tgz`
+- 费用与远端任务记录：全程未调用付费 API、未发起付费或远端任务、未使用真实密钥、未发布 npm、未 push/tag/Release；仅读取本地文件、本机 FFmpeg/FFprobe 并运行 SBOM/构建/离线测试/部署脚本。
+- 已知限制与后续事项：
+  - 仅 Windows x64 实机验证；macOS arm64 / Linux x64 实验性未实机验证；其他平台不支持安装隔离引擎但既有功能正常。
+  - `avatar-spokesperson`、3D 动画、HyperFrames/3D 运行、`synthetic_terminal`、离线 ASR、Mimi 唇同步与远程素材生成/付费供应商保持禁用或未接入。
+  - 各流水线真实样片验收后已从运行 Harness 清理（避免残留用户数据库/工作区），规格与 SHA 记录在各 `COMMANDS.md`；仓库保留 T54/T55 真实 MP4、T32 真实截图与 T59 脱敏报告。
+  - 候选包未发布、未 push；发布/推送等待用户明确授权并按发布规范处理版本号。
+  - 无后续未完成任务。
+- Commit：本地提交（T60；未 push）

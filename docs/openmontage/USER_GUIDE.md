@@ -274,6 +274,8 @@ AI 视频工坊工具栏提供以下专用入口，均只创建对应草稿项�
   - T56 安全、隐私、开源与商用审查：[evidence/T56/COMMANDS.md](evidence/T56/COMMANDS.md)
   - T57 升级、回滚、备份与卸载：[evidence/T57/COMMANDS.md](evidence/T57/COMMANDS.md)
   - T58 文档与发行包清单审查：[evidence/T58/COMMANDS.md](evidence/T58/COMMANDS.md)
+  - T59 性能、可观测性与资源保护：[evidence/T59/COMMANDS.md](evidence/T59/COMMANDS.md)
+  - T60 最终总验收与交接：[ACCEPTANCE.md](ACCEPTANCE.md)、[evidence/T60/COMMANDS.md](evidence/T60/COMMANDS.md)
 
 ## 10. 故障排查
 

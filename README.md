@@ -124,6 +124,7 @@ OpenMontage 引擎为可选能力：未安装引擎时插件既有功能照常�
 - **生命周期**：设置面板提供引擎升级（staging 原子切换）、上一版本回滚、项目备份恢复（自动 `pre-restore` 安全备份）、安全卸载（默认仅移除隔离引擎，保留项目/导出/备份/源素材）。
 - **真实演示与截图**：真实界面见下方「界面预览 · OpenMontage」；真实成片抽帧见 [rendered-frame-01-hook.jpg](./docs/screenshots/openmontage/rendered-frame-01-hook.jpg) 与 [rendered-frame-04-climax.jpg](./docs/screenshots/openmontage/rendered-frame-04-climax.jpg)；真实本地渲染 MP4（合成测试源，非 AI 生成内容）见 [aspect-9x16-720x1280.mp4](./docs/openmontage/evidence/T54/real-mp4/aspect-9x16-720x1280.mp4) 与 [preview-320x180.mp4](./docs/openmontage/evidence/T54/real-mp4/preview-320x180.mp4)。
 - **完整教程、费用/许可与故障排查**：见 [docs/openmontage/USER_GUIDE.md](./docs/openmontage/USER_GUIDE.md)、[docs/install.md](./docs/install.md)、[docs/troubleshooting.md](./docs/troubleshooting.md)。
+- **最终验收与交接**：见 [docs/openmontage/ACCEPTANCE.md](./docs/openmontage/ACCEPTANCE.md) 与 `docs/openmontage/evidence/T60/COMMANDS.md`（流水线验收矩阵、候选包与可复现命令）。
 - **许可边界**：插件与 npm 包为 MIT，不含 OpenMontage AGPL-3.0 源码/Bridge 或 Python venv；引擎仅由用户显式安装到本机私有目录独立运行。详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) 与 [SBOM.json](./SBOM.json)。
 
 ## 界面预览

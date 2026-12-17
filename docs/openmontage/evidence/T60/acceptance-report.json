@@ -1,0 +1,185 @@
+{
+  "version": "1.0",
+  "purpose": "T60 final acceptance and handoff verification",
+  "generatedAt": "2026-12-17T05:25:41.094Z",
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "nodeVersion": "v24.16.0",
+    "ffmpeg": "ffmpeg version 7.1-full_build-www.gyan.dev Copyright (c) 2000-2024 the FFmpeg developers",
+    "offlineEvidenceOnly": true,
+    "paidCalls": false,
+    "remoteCalls": 0
+  },
+  "result": "PASS",
+  "checks": {
+    "versionAndLicenseConsistent": true,
+    "allTasksChecked": true,
+    "docsAndEvidencePresent": true,
+    "acceptanceMentionsAllPipelines": true,
+    "realScreenshotsPresent": true,
+    "realMediaVerified": true,
+    "offlineEvidenceReportsPass": true,
+    "sbomCheckPassed": true,
+    "candidatePackageValid": true,
+    "handoffDocsComplete": true
+  },
+  "details": {
+    "versionChecks": {
+      "packageJson": true,
+      "sbomMetadata": true,
+      "readme": true,
+      "userGuide": true,
+      "notices": true,
+      "changelog": true,
+      "licenseFiles": true
+    },
+    "packageVersion": "0.5.3",
+    "license": "MIT",
+    "sbomComponents": 267,
+    "checkedTasks": 60,
+    "uncheckedTasks": [],
+    "missingDocs": [],
+    "commandEvidenceTasks": 58,
+    "t06AdrEvidence": "docs/openmontage/adr/0001-integration-boundary.md",
+    "acceptanceTokens": 18,
+    "screenshots": [
+      {
+        "name": "delivery-390.png",
+        "bytes": 113086,
+        "sha256": "7cb1280d1cd856b0188a8b5f31e3e3792386e0f18d1b4c360321e280fecec316"
+      },
+      {
+        "name": "delivery-exported-1280.png",
+        "bytes": 194238,
+        "sha256": "d15652bd09425234d9448a0894bf7ea033a7f6c3600533db7f5424b6f07f51e0"
+      },
+      {
+        "name": "delivery-ready-1280.png",
+        "bytes": 190464,
+        "sha256": "bd8ca5179042c9fbfbf279dd20115d065f19eecf036c3c9f99922eef34a802b8"
+      },
+      {
+        "name": "edit-compose-r4-1280.png",
+        "bytes": 198795,
+        "sha256": "fe3a07418a2563979bdcfc3b041441a38a3a8c4d9e6cd0af9cf24e8d78e3bc78"
+      },
+      {
+        "name": "rendered-frame-01-hook.jpg",
+        "bytes": 94147,
+        "sha256": "ff439658268020a7b133c520ed1933055ec483c5ee64aee86e34effd086d2560"
+      },
+      {
+        "name": "rendered-frame-04-climax.jpg",
+        "bytes": 96191,
+        "sha256": "16984e0cb5e55e051381e3d5d63c22919c89ecc8889f14036cf83c440f4bff75"
+      }
+    ],
+    "media": [
+      {
+        "file": "docs/openmontage/evidence/T54/real-mp4/preview-320x180.mp4",
+        "ok": true,
+        "sha256": "55f937cd76645d9b43c4d43a6681c0ffd66329e197bd62acd377dbbfd990b2b2",
+        "width": 320,
+        "height": 180,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "durationSeconds": 1.509002,
+        "sizeBytes": 46897,
+        "formatName": "mov,mp4,m4a,3gp,3g2,mj2"
+      },
+      {
+        "file": "docs/openmontage/evidence/T54/real-mp4/aspect-9x16-720x1280.mp4",
+        "ok": true,
+        "sha256": "400cbf1bfe00d054677804df6ffe30c156785aa2d9656fe3b15c41b85885ef79",
+        "width": 720,
+        "height": 1280,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "durationSeconds": 1.509002,
+        "sizeBytes": 119677,
+        "formatName": "mov,mp4,m4a,3gp,3g2,mj2"
+      },
+      {
+        "file": "docs/openmontage/evidence/T55/real-mp4/long-path-preview-320x180.mp4",
+        "ok": true,
+        "sha256": "55f937cd76645d9b43c4d43a6681c0ffd66329e197bd62acd377dbbfd990b2b2",
+        "width": 320,
+        "height": 180,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "durationSeconds": 1.509002,
+        "sizeBytes": 46897,
+        "formatName": "mov,mp4,m4a,3gp,3g2,mj2"
+      },
+      {
+        "file": "docs/openmontage/evidence/T55/real-mp4/long-path-aspect-9x16-720x1280.mp4",
+        "ok": true,
+        "sha256": "400cbf1bfe00d054677804df6ffe30c156785aa2d9656fe3b15c41b85885ef79",
+        "width": 720,
+        "height": 1280,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "durationSeconds": 1.509002,
+        "sizeBytes": 119677,
+        "formatName": "mov,mp4,m4a,3gp,3g2,mj2"
+      }
+    ],
+    "reportChecks": {
+      "t54RealRenderPass": true,
+      "t55PlatformPass": true,
+      "t59BenchmarkChecks": true,
+      "t59UiChecks": true
+    },
+    "sbomCheckExitCode": 0,
+    "candidatePackage": {
+      "tarballSha256": "8084252f0e0323c0a880d8f2251ef7f4891139da9ec1550350e237ef9fc5a787",
+      "tarballBytes": 21202180,
+      "totalFiles": 205,
+      "versionMatches": true,
+      "topLevel": [
+        "CHANGELOG.md",
+        "LICENSE",
+        "README.md",
+        "SBOM.json",
+        "THIRD_PARTY_NOTICES.md",
+        "cordis.patch.yml",
+        "engines",
+        "lib",
+        "locale",
+        "package.json"
+      ],
+      "presentRequired": true,
+      "entrySha256": {
+        "lib/index.js": {
+          "tar": "f4528c8342ca665d1fb738af8881567a885f80b851c7fcab30a693f13b8dfb7a",
+          "local": "f4528c8342ca665d1fb738af8881567a885f80b851c7fcab30a693f13b8dfb7a",
+          "matchesLocal": true
+        },
+        "lib/client.js": {
+          "tar": "97f72e6bd89e05e1b32ee7a21549879e92a1e1fd65596a15d22fa956218ec1ef",
+          "local": "97f72e6bd89e05e1b32ee7a21549879e92a1e1fd65596a15d22fa956218ec1ef",
+          "matchesLocal": true
+        },
+        "lib/index.d.ts": {
+          "tar": "2ec0a669e13fc107524262835445bf8ada5512019162b709b1e9c7b3cbebdf88",
+          "local": "2ec0a669e13fc107524262835445bf8ada5512019162b709b1e9c7b3cbebdf88",
+          "matchesLocal": true
+        }
+      },
+      "forbiddenHits": [],
+      "secretMatches": [
+        {
+          "file": "lib/videoEngine/scripts/self-test.mjs",
+          "kind": "openai_style_key",
+          "count": 1
+        }
+      ],
+      "secretMatchesOnlyKnownFixtures": true
+    },
+    "handoffDocs": {
+      "t60CommandsExists": true,
+      "progressMentionsT60": true
+    }
+  }
+}
