@@ -1,0 +1,43 @@
+{
+  "name": "dsh-paipiange",
+  "version": "0.5.3",
+  "filename": "dsh-paipiange-0.5.3.tgz",
+  "packedBytes": 21184598,
+  "unpackedBytes": 40663797,
+  "totalFiles": 205,
+  "tarballSha256": "327d3131a3bf01fa8eb981a4c36f262630c676726dc5b48ea4c4752f03d4a69e",
+  "entrySha256": {
+    "lib/index.js": "d8d31e140af550e86b1ad69aa0fd9bd01f1359bec7d3b89ad37f9fd3095bee29",
+    "lib/client.js": "a6ee4b04f028036bb15590d1311efffa1ca5873a5543b0de47163c10ed15c1f6",
+    "lib/index.d.ts": "6c2d26e5f2baaaf10a7c809cbd1760d9115a2573b6d8ee018b11f0cc5f037652",
+    "package.json": "3c47fc3a96bf944b0c4ca5f3f13ae9b4a4ab971410b3ebd0347218c654e7199b"
+  },
+  "topLevel": [
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md",
+    "SBOM.json",
+    "THIRD_PARTY_NOTICES.md",
+    "cordis.patch.yml",
+    "engines",
+    "lib",
+    "locale",
+    "package.json"
+  ],
+  "forbiddenAbsent": {
+    ".env/.env.*": true,
+    "sqliteDatabases": true,
+    "logs": true,
+    "openMontageEngineOrBridgeSource": true,
+    "pythonVenvOrNodeModules": true,
+    "woff2Fonts": true,
+    "userAbsolutePaths": true,
+    "realSecrets": true
+  },
+  "notes": [
+    "lib/videoEngine contains pre-existing vendored local video engine assets/scripts; Python bridge scripts are legacy local TTS helpers, not OpenMontage AGPL engine/bridge source.",
+    "lib/native contains vendored better-sqlite3 Electron prebuilt binaries for darwin-arm64 and win32-x64 (no node-gyp compile needed).",
+    "Secret-pattern matches are limited to test fixtures in lib/videoEngine/scripts/self-test.mjs (sk-mock-secret-987654321 and secret-test-key-9988), not real credentials.",
+    "OpenMontage mentions in lib/index.js and lib/index.d.ts are compiled client/protocol identifiers and notices only; no OpenMontage Python source, repo checkout, venv or Bridge implementation is packaged."
+  ]
+}

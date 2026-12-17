@@ -1,0 +1,39 @@
+{
+  "cleanProfileInitialized": true,
+  "isolatedProfileAndElectronDataUsed": true,
+  "candidateInstallWithoutAllowBuilds": {
+    "exitCode": 1,
+    "errorCode": "ERR_PNPM_IGNORED_BUILDS",
+    "package": "esbuild"
+  },
+  "candidateInstallWithAllowBuilds": {
+    "exitCode": 0,
+    "installedVersion": "0.5.3"
+  },
+  "cliDidNotAutoAddProfileBundle": true,
+  "bundleManuallyAddedToProfile": true,
+  "pluginVisibleInSidebar": true,
+  "studioPage": {
+    "navReachable": true,
+    "hasOpenMontageHeader": true,
+    "showsNoEngineOrReadyChip": true,
+    "noPaidCallsChip": true
+  },
+  "settingsPage": {
+    "hasOpenMontageSection": true,
+    "platformLabelWindowsX64Supported": true,
+    "readyBanner": true,
+    "engineInstalledReady": true,
+    "renderReady": true,
+    "agentAvailable": true,
+    "activeCommit": true,
+    "oneInstalledVersion": true,
+    "installTaskCompletedAllSevenStages": true,
+    "probes": true,
+    "paidGenerationUnavailableExplicit": true,
+    "noModelConfigsOnCleanProfile": true
+  },
+  "paidCalls": false,
+  "remoteGenerationCalls": 0,
+  "note": "Isolated clean DSH_HOME temp profile; model credentials intentionally absent; engine and render readiness verified in settings UI; real local render pipeline passed separately in T55."
+}

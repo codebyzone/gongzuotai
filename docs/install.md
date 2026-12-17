@@ -19,13 +19,14 @@ OpenMontage 引擎是插件内的可选能力：未安装引擎时，插件本�
 | Linux x64 | 实验性（未实机验证） | 已提供固定校验值的隔离 Node 分发配置，尚未在 Linux 实机验证，仅供实验使用。 |
 | 其他平台 | 不支持 | 暂无固定校验值的隔离 Node 分发，无法安装 OpenMontage 引擎；插件其他功能不受影响。 |
 
-## 构建发布包
+## 构建发布包（仅候选包）
 
 ```bash
 pnpm install
 pnpm build          # typecheck + 预览构建 + 插件构建
 pnpm test           # 全部单元测试（应全绿）
-pnpm pack           # 生成 dsh-paipiange-0.2.0.tgz
+pnpm sbom:check     # 校验 SBOM.json 与锁文件一致
+pnpm release        # typecheck + sbom:check + test + build:plugin + npm pack 到 .artifacts/
 ```
 
 `prepack` 会自动重跑 `build:plugin`，保证 tarball 内的 `lib/` 是最新产物。
@@ -62,15 +63,54 @@ typecheck + build → 用 `scripts/publish-dual.cjs` 切换包名 → `npm publi
 
 > 注意：trusted publishing 要求 npm CLI ≥ 11.5.1、Node ≥ 22.14.0，workflow 已固定 Node 22。
 
+## OpenMontage 引擎干净机器安装（Windows x64）
+
+OpenMontage 是可选本地视频引擎，不随 npm 包分发。干净机器从零到可生成状态按以下步骤：
+
+1. **准备环境**：安装 DeepSeek Harness；确认 `git --version`、`uv --version`（或 `python3.11 --version`）、`ffmpeg -version`、`ffprobe -version` 均可用；预留数 GB 磁盘并保持联网（安装时访问 GitHub、Node.js 分发站与依赖源）。
+2. **安装插件**：先启动并退出一次 Harness 初始化 desktop profile；在 profile 的 `pnpm-workspace.yaml` 加入 `allowBuilds` 并允许 `esbuild: true`（避免 pnpm 11 因 esbuild 构建脚本报 `ERR_PNPM_IGNORED_BUILDS`）；按下一节方式一或方式三钉版本安装 `dsh-paipiange@0.5.3`，确认 `dsh.profile.bundles` 含 `dsh-paipiange` 并重启 Harness，侧栏出现「拍片哥工作台」。
+3. **安装隔离引擎**：进入「AI 视频工坊 → 设置中心 → OpenMontage 引擎与供应商」，确认「平台支持」为 `Windows x64 · 首版支持`，点击「确认安装引擎」并在弹窗确认。安装器会将固定 commit 引擎、隔离 Node、Python 3.11 venv 与合成器依赖安装到 `~/.dsh/paipiange/openmontage/engines/<commit>/`，不会修改系统全局 PATH。
+4. **确认就绪**：等待安装进度完成，检查「安装状态与版本」显示已安装并就绪、渲染依赖为 `FFmpeg / ffprobe 就绪`、「依赖探测与缺口」无阻塞缺口。Agent 运行器为可选项，未配置时会显示真实不可用原因。
+5. **配置模型后端**：进入「设置中心 → 后端管理」添加并测试连接文字/图片 API、ComfyUI、语音 TTS 或 Muse2API，按用途启用能力；返回 OpenMontage 面板确认「已有模型配置（复用 ID）」出现对应分组与配置（本面板不展示、不要求重新填写密钥）。
+6. **验证可生成**：进入「AI 视频工坊」新建虚构测试项目，生成研究简报与创意方案、人工批准并显式选择渲染运行时，按流水线推进并完成本地渲染/交付预览。未配置远端付费模型时可先验证本地阶段与渲染依赖。
+
+更完整的操作步骤、快捷入口、费用/许可与故障排查见 [docs/openmontage/USER_GUIDE.md](./openmontage/USER_GUIDE.md)。
+
+## 发行包内容审查
+
+`package.json` 的 `files` 白名单只允许 `lib/`、`locale/`、`engines/writing-styles/khazix/`、`cordis.patch.yml`、`README.md`、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`SBOM.json`（以及根 `LICENSE`）。可用以下命令审查候选包：
+
+```bash
+npm pack --dry-run --json --ignore-scripts
+```
+
+必须确认包内不含：`.env`/`.env.*`、SQLite 数据库、用户数据、日志、OpenMontage 引擎/Bridge 源码、Python venv、`node_modules`、`__pycache__`/`.pyc`、`*.woff2` 字体或本机绝对路径。T58 审查记录见 [docs/openmontage/evidence/T58/COMMANDS.md](./openmontage/evidence/T58/COMMANDS.md)。
+
 ## 安装
 
 ### 方式一：dsh 插件命令（推荐，新机器首选）
 
-在已装好 DeepSeek Harness 的机器上，用 dsh 的插件安装命令，**务必钉版本号**：
+在已装好 DeepSeek Harness 的机器上，用 dsh 的插件安装命令，**务必钉版本号**。
+新机器首次安装按以下顺序操作（Windows x64 已实测）：
 
-```bash
-dsh plugin add dsh-paipiange@0.3.7
-```
+1. 先启动 Harness 桌面端并退出一次，让它初始化 `~/.dsh/profiles/desktop`。
+2. 编辑 `~/.dsh/profiles/desktop/pnpm-workspace.yaml`，追加：
+
+   ```yaml
+   allowBuilds:
+     esbuild: true
+   ```
+
+   Harness 内置 pnpm 11 默认 `strictDepBuilds`，而 `@remotion/bundler` 传递依赖 `esbuild` 的安装脚本需要执行；不配置会报 `ERR_PNPM_IGNORED_BUILDS` 并以退出码 1 结束。
+3. 执行安装命令（`--profile desktop` 必须显式指定）：
+
+   ```bash
+   dsh plugin --profile desktop add dsh-paipiange@0.5.3
+   ```
+
+4. `dsh plugin` 只转发 pnpm 安装依赖，不会自动改写 `dsh.profile.bundles`；请确认
+   `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` 包含 `"dsh-paipiange"`，
+   若不存在就手动加入（见方式三），然后重启 Harness。
 
 ### 方式二：dsh 插件市场界面
 
@@ -85,7 +125,7 @@ dsh plugin add dsh-paipiange@0.3.7
 ```json
 {
   "dependencies": {
-    "dsh-paipiange": "0.3.7"
+    "dsh-paipiange": "0.5.3"
   },
   "dsh": {
     "profile": {
@@ -99,7 +139,7 @@ dsh plugin add dsh-paipiange@0.3.7
 
 > ### ⚠️ 四个必踩的坑，务必规避
 >
-> **坑 1：一定要钉版本号 `@0.3.7`，不要裸包名或 `^0.2.0`。**
+> **坑 1：一定要钉版本号 `@0.5.3`，不要裸包名或 `^0.2.0`。**
 >
 > pnpm 的 `minimumReleaseAge`（默认 1440 分钟 = 24 小时）会过滤「发布不足 24 小时」的
 > 版本：裸包名 / `^0.2.0` 范围会**静默回退**到发布满 24 小时的最新版。对于当天刚发的
@@ -114,7 +154,7 @@ dsh plugin add dsh-paipiange@0.3.7
 > 会把 `file:` 路径 URL 编码进符号链接目录名（含中文「工作台」和 `+` 号），dsh 主程序
 > 动态 import 插件时无法解析该符号链接，报
 > `ERR_MODULE_NOT_FOUND: Cannot find package 'dsh-paipiange'`，插件「只有名字、没有
-> 描述」，功能失效。**必须用 npm 版本号 `"dsh-paipiange": "0.3.7"`（走 registry，符号
+> 描述」，功能失效。**必须用 npm 版本号 `"dsh-paipiange": "0.5.3"`（走 registry，符号
 > 链接为纯 ASCII 路径）。**
 >
 > **坑 3：市场搜索务必用 `dsh-paipiange`，不要搜裸名 `paipiange`。**
@@ -127,9 +167,9 @@ dsh plugin add dsh-paipiange@0.3.7
 >
 > **坑 4：旧版本已 deprecate，但 deprecate 挡不住 minimumReleaseAge 门控。**
 >
-> npm 上 0.2.0~0.2.5 已全部标记 deprecated（broken），0.3.7 是唯一推荐版本。但 pnpm 的
+> npm 上 0.2.0~0.2.5 已全部标记 deprecated（broken），0.5.3 是当前推荐版本。但 pnpm 的
 > 时间门控优先级高于 deprecated 标记，所以即便旧版已 deprecate，裸包名/范围仍可能回退
-> 到旧版——**还是得钉 `@0.3.7`**。
+> 到旧版——**还是得钉 `@0.5.3`**。
 >
 > **若希望裸包名也能始终装到最新版**（一劳永逸），可在 Harness profile 的
 > `pnpm-workspace.yaml` 中关闭发布年龄门控：
@@ -168,4 +208,4 @@ dsh plugin add dsh-paipiange@0.3.7
 
 - Host 仅在官方 `webServer` 服务上注册 `/api/paipiange.*` 私有路由，并接受 `ctx.connection.requestRejection` 信任校验；不会对公网开放。
 - 模型 API key 只存 Host 侧 `app_settings`，响应 summary 永不回传 key。
-- 详细验收与兼容性记录见 [docs/compatibility.md](./docs/compatibility.md) 与 [docs/harness-acceptance.md](./docs/harness-acceptance.md)。
+- 详细验收与兼容性记录见 [docs/compatibility.md](./compatibility.md) 与 [docs/harness-acceptance.md](./harness-acceptance.md)。

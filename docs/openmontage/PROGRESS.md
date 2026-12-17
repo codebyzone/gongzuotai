@@ -7,9 +7,9 @@
 
 - 当前阶段：M7 测试、安装与产品化（M0–M6 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01–T56
+- 已完成任务：T01–T58
 - 进行中任务：无
-- 下一可执行任务：T57（升级、回滚、备份与卸载）
+- 下一可执行任务：T59（性能、可观测性与商业化预留）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -20,7 +20,7 @@
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
 | M5 跨工坊联动 | 已完成 | T39–T44 全部通过 |
 | M6 高级视频 AI 功能 | 已完成 | T45–T53 全部通过 |
-| M7 测试、安装与产品化 | 进行中 | T54–T56 已通过，T57–T60 待执行 |
+| M7 测试、安装与产品化 | 进行中 | T54–T58 已通过，T59–T60 待执行 |
 
 ---
 
@@ -2463,3 +2463,39 @@
   - 下一可执行任务：T58（文档、使用教程与发行包）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T57；未 push）
+
+## T58 — 文档、使用教程与发行包（2026-12-17）
+
+- 状态：已完成，文档/截图/候选发行包审查与隔离干净 profile 安装验收通过
+- 实施内容：
+  - 新增 `docs/openmontage/USER_GUIDE.md`：干净机器准备、插件安装（含 Harness pnpm 11 `allowBuilds: esbuild` 与 `dsh.profile.bundles` 实测步骤）、隔离引擎安装、模型/供应商复用、AI 视频工坊流程、快捷入口、升级/回滚/备份/恢复/卸载、费用/许可、真实截图/演示、故障排查。
+  - 修改 `README.md`、`docs/install.md`、`docs/troubleshooting.md`、`CHANGELOG.md`：版本统一钉定 `0.5.3`；补充 OpenMontage 视频工坊章节、候选包构建/审查、干净机器安装与故障排查；修复 install 文档既有相对链接；整理未发布 CHANGELOG 条目。
+  - 新增/精选真实截图至 `docs/screenshots/openmontage/`（6 张来自 T32 实机验收的虚构项目脱敏截图/真实 MP4 抽帧）。
+  - 新增 `docs/openmontage/evidence/T58/COMMANDS.md`、`package-audit.json`、`package-files.txt`、`clean-install-report.json`。
+  - 仅将 `IMPLEMENTATION.md` 中 T58 复选框改为 `[x]`，更新本文件总览与 T58 记录。
+- 实际测试命令：
+  - `pnpm typecheck`；`pnpm sbom:check`；`pnpm build`
+  - `PAIPIANGE_OFFLINE=1 pnpm exec vitest run src/host/package.test.ts --reporter=dot`
+  - `PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot`
+  - `npm pack --dry-run --json --ignore-scripts`；`npm pack --pack-destination .artifacts --ignore-scripts`；解包清单/敏感模式扫描脚本
+  - 隔离临时 `DSH_HOME` + 独立 Electron 数据目录启动 Harness，使用内置 CLI 安装候选 tarball，并在设置面板执行引擎安装；CDP 读取界面布尔状态
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck` 退出码 0；`pnpm sbom:check` PASS（255 npm + 12 审计组件 = 267）；`pnpm build` 退出码 0（仅既有 chunk 体积警告）；`lib/client.js` 12,539.49 kB、`lib/index.js` 4,021.89 kB、`lib/index.d.ts` 200.25 kB。
+  - 打包契约测试 1 file / 4 tests passed；全量离线测试退出码 0：Test Files `211 passed | 1 skipped (212)`，Tests `1600 passed | 2 skipped (1602)`，耗时 391.81s；无失败。
+  - 候选包：205 个文件，packed 21,184,598 B，unpacked 40,663,797 B；tarball SHA-256 `327d3131a3bf01fa8eb981a4c36f262630c676726dc5b48ea4c4752f03d4a69e`；不含 `.env`/SQLite/日志/OpenMontage AGPL 源码/venv/node_modules/字体/用户绝对路径/真实密钥；敏感模式仅命中 `self-test.mjs` 既有模拟夹具。
+  - 干净隔离 profile 实测发现并修复文档：首次 `dsh plugin --profile desktop add <tgz>` 因 Harness 内置 pnpm 11 默认拦截 `esbuild` 构建脚本报 `ERR_PNPM_IGNORED_BUILDS`（退出码 1）；在隔离 profile `pnpm-workspace.yaml` 追加 `allowBuilds` 并允许 `esbuild: true` 后重试退出码 0；CLI 不自动追加 bundle，需按文档把 `dsh-paipiange` 加入 `dsh.profile.bundles`。
+  - 隔离干净 profile 重启后侧栏出现「拍片哥工作台」、AI 视频工坊与设置中心 OpenMontage 面板正常；未安装时显示真实缺口；从 UI 确认安装引擎后 7 个阶段全部完成（100%），引擎/渲染/Agent 均就绪、隔离 Python 3.11.15、Node v22.23.4、活动 commit `f8caaff1a75e4ebd231748890d311dd7bed89e41`、安装版本 1 个；付费生成显示未接入；未配置任何模型密钥。验证后删除隔离目录并恢复普通模式 Harness（调试端口已关闭）。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/USER_GUIDE.md`
+  - `docs/openmontage/evidence/T58/COMMANDS.md`
+  - `docs/openmontage/evidence/T58/package-audit.json`
+  - `docs/openmontage/evidence/T58/package-files.txt`
+  - `docs/openmontage/evidence/T58/clean-install-report.json`
+  - `docs/screenshots/openmontage/`
+- 费用与远端任务记录：未调用付费 API、未发起付费生成任务、未使用真实密钥、未发布 npm、未 push/tag；隔离安装仅访问公开依赖源/GitHub/Node.js 分发站并使用本机 git/uv/ffmpeg；证据已脱敏。
+- 已知限制与后续事项：
+  - 干净安装验证为同机独立 `DSH_HOME` + 独立 Electron 数据目录模拟，非全新物理机；模型后端按隐私/费用要求未配置（真实本地渲染由 T55 实机工作流证据覆盖）。
+  - 候选包仅输出 `.artifacts/dsh-paipiange-0.5.3.tgz`，未经用户授权未发布或推送。
+  - 下一可执行任务：T59（性能、可观测性与商业化预留）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T58；未 push）

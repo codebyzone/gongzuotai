@@ -12,6 +12,11 @@
 6. [新路由报 HTML 错误（`Unexpected token '<'`）](#6-新路由报-html-错误)
 7. [视频生成失败 / 出片为空](#7-视频生成失败)
 8. [图片/文字模型调用报错](#8-模型调用报错)
+9. [OpenMontage 插件或引擎无法安装或未就绪](#9-openmontage-引擎安装失败)
+10. [OpenMontage 平台不支持 / 实验性警告](#10-openmontage-平台支持)
+11. [OpenMontage 能力不可用或模型分组为空](#11-openmontage-能力与模型)
+12. [OpenMontage 备份/升级/回滚/卸载被阻止或恢复失败](#12-openmontage-生命周期)
+13. [OpenMontage 成片无法预览或导出](#13-openmontage-交付受限)
 
 ---
 
@@ -129,8 +134,62 @@
 
 ---
 
+<a id="9-openmontage-引擎安装失败"></a>
+## 9. OpenMontage 插件或引擎无法安装或未就绪
+
+**现象**：插件安装命令失败、侧栏没有「拍片哥工作台」，或设置面板显示「安装失败」「依赖不完整」、安装无法开始。
+
+**常见原因与解决**：
+- 插件安装报 `ERR_PNPM_IGNORED_BUILDS`（esbuild）：Harness 内置 pnpm 11 默认拦截构建脚本。在 `~/.dsh/profiles/desktop/pnpm-workspace.yaml` 增加 `allowBuilds:` 与 `esbuild: true` 后重试，详见 [docs/install.md](./install.md)。
+- `dsh plugin --profile desktop add` 已成功但侧栏无入口：检查 `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` 是否包含 `"dsh-paipiange"`；CLI 只转发 pnpm，不会自动追加 bundle，手动补上后重启 Harness。
+- `PYTHON_BOOTSTRAP_MISSING`：未找到 `uv` 或 Python 3.11。安装 `uv`（推荐）或 Python 3.11 并加入 PATH，重启 Harness 后重新确认安装。
+- 获取固定 commit 仓库失败：确认 `git` 在 PATH 中且可访问 GitHub。
+- 下载隔离 Node / 依赖失败：确认网络可访问 Node.js 分发站与依赖源、磁盘空间充足；修复后重试。
+- 「安装中」长时间无进展：安装需要联网下载依赖，保持 Harness 运行；可在面板点击「取消安装」，之后重新安装。
+- 引擎已安装但渲染依赖未就绪：检查 `ffmpeg -version` 与 `ffprobe -version`，安装后重启 Harness 让新 PATH 生效，再点「刷新状态」。
+- 安装失败不会激活半成品，也不会删除项目/成片或覆盖旧可用版本；查看面板中的失败阶段、错误码与消息，修复环境后重装。
+
+<a id="10-openmontage-平台支持"></a>
+## 10. OpenMontage 平台不支持 / 实验性警告
+
+**现象**：安装按钮禁用，或确认弹窗提示实验性/不支持。
+
+**原因**：当前仅 **Windows x64** 首版支持；macOS arm64 / Linux x64 为实验性（尚未实机验证）；其他平台无固定校验值的隔离 Node 分发。
+
+**解决**：在 Windows x64 使用隔离引擎；其他平台插件既有功能照常可用。是否开放首版以实机验证结果为准，详见 [docs/openmontage/USER_GUIDE.md](./openmontage/USER_GUIDE.md)。
+
+<a id="11-openmontage-能力与模型"></a>
+## 11. OpenMontage 能力不可用或模型分组为空
+
+**现象**：真实能力快照显示能力缺口、Agent 不可用，或「已有模型配置（复用 ID）」对应分组为空。
+
+**排查**：
+1. 模型分组为空或连接失败：进入「设置中心 → 后端管理」新增/编辑后端并点击「测试连接」；确认后端类型属于对应分组（文字 API / 启用对话的 Muse2API → 文字与剧本；图片 API / ComfyUI / 启用图片的 Muse2API → 图像；TTS → 旁白与语音；启用视频的 Muse2API → 视频）。
+2. Agent 运行器不可用：Agent 需要独立配置的 Harness headless 环境（`openmontageAgentDshHome`），不会借用主目录凭据；依赖 Agent 的阶段会显示真实禁用原因，不伪造结果。
+3. 远程 TTS 被拒绝：进入项目编辑，显式勾选「远程 TTS 外发授权」并填写合法音色 ID；本地 TTS 无需该授权。
+4. 密钥始终由「后端管理」保存，OpenMontage 面板不读取也不要求重新填写密钥。
+
+<a id="12-openmontage-生命周期"></a>
+## 12. OpenMontage 备份/升级/回滚/卸载被阻止或恢复失败
+
+- **项目正在运行**：备份/恢复、升级、回滚、卸载会被后台拒绝，并在界面提示先停止运行中的项目/任务；等待安装或升级回滚任务结束后重试。
+- **升级目标无效**：升级需输入完整 40 位十六进制 commit；安装或校验失败会保留旧活动版本，旧项目继续固定自身版本。
+- **回滚按钮禁用**：没有可用且完整的上一版本，或当前有任务运行；可先修复/重新升级版本。
+- **恢复失败**（`BACKUP_NOT_FOUND` / `BACKUP_ID_INVALID` / `BACKUP_INTEGRITY_FAILED`）：刷新备份列表，确认备份未被外部移动或修改；校验失败不会触碰现有数据。恢复前会自动创建 `pre-restore` 安全备份。
+- **卸载会删项目吗**：默认只移除隔离引擎，保留项目记录、项目目录、导出成片、备份与素材库源素材；仅在确认弹窗中显式勾选的清理项才会删除。
+
+<a id="13-openmontage-交付受限"></a>
+## 13. OpenMontage 成片无法预览或导出
+
+**现象**：交付面板的预览/导出/导入素材库按钮禁用并显示限制说明。
+
+**原因**：成片必须同时通过成片质检、人工审批且输入未过期；上游产物或项目配置变化会使旧输入过期。
+
+**解决**：查看交付校验问题并重新生成/审批/合成；具体问题按面板给出的原因处理。升级后旧项目仍按固定 `engineCommit` 执行，若该版本不可用可回滚版本或从项目备份恢复。
+
 ## 更多
 
 - 安装与部署见 [install.md](./install.md)、[native-rebuild.md](./native-rebuild.md)。
+- OpenMontage 完整教程与验收记录见 [openmontage/USER_GUIDE.md](./openmontage/USER_GUIDE.md)。
 - 架构与数据流见 [architecture.md](./architecture.md)。
 - 隐私与提交规范见 [../AGENTS.md](../AGENTS.md)。

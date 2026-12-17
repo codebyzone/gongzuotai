@@ -24,15 +24,20 @@ GitHub 访问不便时，可通过夸克网盘获取源码压缩包：
 **新机器首选：dsh 插件命令，务必钉版本号**
 
 ```bash
-dsh plugin add dsh-paipiange@0.3.16
+# 先启动并退出一次 Harness，初始化 desktop profile；再按 docs/install.md 配置 pnpm 11 的 esbuild 构建允许
+dsh plugin --profile desktop add dsh-paipiange@0.5.3
 ```
 
 也可在 Harness 插件市场（Plugin Market）搜索 `dsh-paipiange` 一键安装，或手动在 profile 的
-`package.json` 声明 `"dsh-paipiange": "0.3.16"`。
+`package.json` 声明 `"dsh-paipiange": "0.5.3"` 并把 `dsh-paipiange` 加入 `dsh.profile.bundles`。
+
+> 新机器使用 Harness 内置 pnpm 11 时，`@remotion/bundler` 依赖的 `esbuild` 构建脚本默认被拦截，
+> 会报 `ERR_PNPM_IGNORED_BUILDS`；请先在 `~/.dsh/profiles/desktop/pnpm-workspace.yaml` 增加
+> `allowBuilds` 并设置 `esbuild: true`（完整步骤见 [docs/install.md](./docs/install.md)）。
 
 > ⚠️ **四个必踩的坑，务必规避：**
 >
-> **1. 一定要钉版本号 `@0.3.16`，不要裸包名或 `^0.2.0`。** pnpm 的 `minimumReleaseAge`
+> **1. 一定要钉版本号 `@0.5.3`，不要裸包名或 `^0.2.0`。** pnpm 的 `minimumReleaseAge`
 > （默认 24 小时）会过滤「发布不足 24 小时」的版本，裸包名/范围会静默回退到旧版
 > （0.2.0~0.2.3 的 `better-sqlite3` 是强依赖，缺 Python 时触发 `node-gyp` 编译失败）。
 > 只有 0.2.6+ 彻底移除了 better-sqlite3 依赖（vendor 内置二进制），安装期零编译。
@@ -47,7 +52,7 @@ dsh plugin add dsh-paipiange@0.3.16
 > 与 dsh 按 entry 名「paipiange」对账时 id 错配，会导致侧边栏 tab 不显示、插件无描述。
 > 请优先安装 `dsh-paipiange`（id 与包名一致，正常显示）。
 >
-> **4. 旧版已 deprecate，但挡不住 minimumReleaseAge 门控，还是得钉 `@0.3.16`。**
+> **4. 旧版已 deprecate，但挡不住 minimumReleaseAge 门控，还是得钉 `@0.5.3`。**
 >
 > 若希望裸包名也能始终装到最新版，可在 Harness profile 的 `pnpm-workspace.yaml` 关闭
 > 发布年龄门控：
@@ -98,6 +103,7 @@ bash scripts/deploy.sh
 - **模板中心、提示词库与素材库**：模板中心支持两步确认删除模板并即时同步首页；提示词库内置 1,686 条公开图片提示词（含 GPT-Image-2 案例分类），支持一键带入图像工作台；首页轮播与素材库支持 `Ctrl+V` 粘贴传图。
 - **工具羊毛与关于页**：内置软件/网站/福利聚合页与「关于」页，支持 GitHub 仓库夸克网盘下载及限制仓库彩蛋解锁。
 - **自定义 TTS 与多后端管理**：设置中心支持多模型后端配置、ChatGPT2API 号池预设，以及 OpenAI 兼容 / 自定义 HTTP TTS 语音后端配置与连通性测试。
+- **OpenMontage 视频工坊（AI 视频工坊）**：在 `AI 视频工坊` 中提供从研究简报、创意方案与人工审批、剧本/分镜/素材、剪辑/字幕/音轨到本地渲染合成、成片质检与交付导出/素材库入库的完整流水线；支持隔离引擎安装/取消/恢复/升级/回滚、项目固定版本、项目级一致性备份恢复与安全卸载，以及 GitHub 宣传片、参考视频分析、产品演示、动画、电影短片/混合/纪录片、长视频/播客切片、口播/数字人、视频翻译与配音、批量生产、系列与模板库、高级本地多比例输出；并联动公众号工坊、手绘漫画、童话书与爆款文章创建视频草稿。详见 [OpenMontage 使用教程](./docs/openmontage/USER_GUIDE.md)。
 - **Muse2API 集成（v0.5.0）**：新增「Muse 创作」中心（文生图 / 图生图 / 文生视频 / 图生视频 + 纯文本对话），并将 Muse 图片/视频后端接入公众号工坊配图、手绘漫画分镜、专属童话书插画（私有素材需作品内明确授权）与素材库「发送到 Muse 图生视频」；密钥只存本机 Host，配置教程见下方「Muse2API 后端配置」。
 - **爆款文章（RedFox）**：侧栏「运营与发现」新增爆款文章入口，支持全网聚合热点与分平台热榜（快手 / 抖音 / 微博 / 百度 / B站 / 知乎 / 今日头条；小红书因上游数据异常暂未展示），数据仅保存在本机 SQLite 缓存；浏览、搜索、首页组件与公众号工坊的「爆款文章」来源一律只读缓存、绝不自动扣费，刷新与测试必须用户确认且受每日调用预算保护；支持收藏选题、备注与一键转为公众号创作项目（幂等，不自动生成/配图/同步微信）；新增「爆款搜索」栏目：按公众号 / 小红书平台、时间范围（近 1/7/30 天或指定起始日）与关键词（可留空）搜索爆款文章，每次查询与小红书翻页按调用计费且须确认、结果仅本次展示不写入缓存，支持分页、相关搜索词与 CSV/JSON 导出；新增「爆款榜单」栏目：公众号（10W+ 阅读 / 原创爆款 / 综合实力 / 阅读增长 / 头条增长）与小红书（日榜 / 七日榜 / 黑马榜）8 张榜单，只读本地缓存、首次加载与刷新须确认计费；账号二级视图支持公众号 / 小红书账号搜索与作品列表（按调用计费且须确认）；榜单与作品条目可「存为灵感」沉淀到灵感中心「热点收藏」，同一来源幂等去重；新增「内容拆解」面板：公众号单篇全文 / 小红书笔记详情（评论抓取与视频转文字入口暂隐藏），支持一键转公众号工坊；首页「创作灵感」卡片新增跳转爆款文章按钮，所有二次确认弹窗支持 Enter 快捷确认。配置与费用说明见下方「爆款文章（RedFox）数据源」。
 - 页面导航、侧栏折叠、移动抽屉、搜索、灵感切换、Toast、表单校验反馈、375px 至桌面宽度响应式适配、键盘焦点与减少动画支持。
@@ -105,6 +111,20 @@ bash scripts/deploy.sh
 - 本地待发布清单和基于真实草稿状态的数据统计；发布管理保存操作历史、微信 `media_id`、失败原因、重试次数、状态刷新、版本快照与发布前检查。
 - Host 侧 SQLite v14 schema（支持从 `v0.3.13` 等旧库无损自动迁移）、跨平台私有数据目录、持久化生成队列（跨页面/重启继续、并发限制、暂停/继续/取消、指数退避重试）与一致性备份恢复。
 - 真实插件 `apply()` 端到端回归覆盖 Harness 鉴权、路由、SQLite 迁移、生成队列重启恢复、童话书与手绘漫画完整链路，以及公众号创作工坊流水线冒烟测试（九节点推进、手动审核、乐观锁、暂停恢复、失败重试）。
+
+## OpenMontage 视频工坊（AI 视频工坊）
+
+OpenMontage 引擎为可选能力：未安装引擎时插件既有功能照常使用。Windows x64 首版支持；macOS arm64 / Linux x64 实验性（未实机验证）；其他平台不支持安装隔离引擎。
+
+- **安装引擎**：进入「拍片哥工作台 → AI 视频工坊 → 设置中心 → OpenMontage 引擎与供应商」，确认平台支持后点击「确认安装引擎」，按进度完成固定 commit 仓库、隔离 Node/Python 与合成器依赖安装；全程不修改系统全局 PATH，可取消与重试。
+- **配置模型**：沿用「设置中心 → 后端管理」中已有的文字/图片 API、ComfyUI、TTS、Muse2API 配置；OpenMontage 面板只复用配置 ID、不展示密钥，并给出真实能力快照与依赖缺口。
+- **生产流程**：新建视频项目 → 生成研究简报与创意方案 → 人工批准并显式选择渲染运行时 → 逐阶段生成剧本/分镜/素材/剪辑 → 本地渲染合成与质检 → 预览、导出 MP4/SRT/封面/ZIP 并无损导入素材库。审批前不会推进下游或发起付费资产调用。
+- **快捷入口**：GitHub 宣传片、参考视频分析、产品演示、动画、电影短片/混合/纪录片、长视频/播客切片、口播/数字人、视频翻译与配音；跨工坊可从公众号定稿「生成视频」、手绘漫画「生成动态漫画」、童话书「生成动画故事」、爆款文章「转解说视频」创建草稿（只建草稿，不修改原文，不自动扣费）。
+- **批量与模板**：批量生产支持并发上限 1–8、预算隔离与人工审批阻塞；系列与模板库支持版本化模板与可复用资产。
+- **生命周期**：设置面板提供引擎升级（staging 原子切换）、上一版本回滚、项目备份恢复（自动 `pre-restore` 安全备份）、安全卸载（默认仅移除隔离引擎，保留项目/导出/备份/源素材）。
+- **真实演示与截图**：真实界面见下方「界面预览 · OpenMontage」；真实成片抽帧见 [rendered-frame-01-hook.jpg](./docs/screenshots/openmontage/rendered-frame-01-hook.jpg) 与 [rendered-frame-04-climax.jpg](./docs/screenshots/openmontage/rendered-frame-04-climax.jpg)；真实本地渲染 MP4（合成测试源，非 AI 生成内容）见 [aspect-9x16-720x1280.mp4](./docs/openmontage/evidence/T54/real-mp4/aspect-9x16-720x1280.mp4) 与 [preview-320x180.mp4](./docs/openmontage/evidence/T54/real-mp4/preview-320x180.mp4)。
+- **完整教程、费用/许可与故障排查**：见 [docs/openmontage/USER_GUIDE.md](./docs/openmontage/USER_GUIDE.md)、[docs/install.md](./docs/install.md)、[docs/troubleshooting.md](./docs/troubleshooting.md)。
+- **许可边界**：插件与 npm 包为 MIT，不含 OpenMontage AGPL-3.0 源码/Bridge 或 Python venv；引擎仅由用户显式安装到本机私有目录独立运行。详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) 与 [SBOM.json](./SBOM.json)。
 
 ## 界面预览
 
@@ -120,9 +140,22 @@ bash scripts/deploy.sh
   </tr>
 </table>
 
+OpenMontage / AI 视频工坊（真实 Windows x64 Harness 验收截图，虚构项目）：
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/openmontage/edit-compose-r4-1280.png" alt="AI 视频工坊 · 剪辑与本地合成" width="100%"></td>
+    <td align="center"><img src="docs/screenshots/openmontage/delivery-ready-1280.png" alt="AI 视频工坊 · 成片交付就绪" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/openmontage/delivery-exported-1280.png" alt="AI 视频工坊 · 成片导出完成" width="100%"></td>
+    <td align="center"><img src="docs/screenshots/openmontage/rendered-frame-01-hook.jpg" alt="AI 视频工坊 · 真实成片抽帧" width="100%"></td>
+  </tr>
+</table>
+
 ## 当前边界
 
-- 视频创作不调用付费文生视频供应商：可用本机 ComfyUI / LLM+无头渲染的本地路线，或用户自建的 Muse2API 服务；本地渲染参考开源插件 [dsh-video-workbench](https://github.com/Merziller/dsh-video-workbench)。
+- 视频创作不调用付费文生视频供应商：可用本机 ComfyUI / LLM+无头渲染的本地路线、OpenMontage 本地流水线，或用户自建的 Muse2API 服务；OpenMontage 引擎为独立 AGPL-3.0 组件，需用户显式安装且不随 npm 包分发；本地渲染参考开源插件 [dsh-video-workbench](https://github.com/Merziller/dsh-video-workbench)。
 - 爆款文章依赖外部付费数据源 RedFox（用户自行开通并配置密钥），数据仅保存在本机 SQLite 缓存；浏览、搜索与首页组件一律只读缓存、绝不自动扣费，刷新与测试必须用户确认且受每日调用预算、冷却时间与全局并发保护。未配置密钥时爆款文章显示引导与禁用状态，不影响工作台其他功能。
 - 微信公众号只同步到草稿箱；最终群发仍由用户在公众号后台确认。
 - 为保护隐私，发布重试不会把图片 Base64 或第三方凭证写入数据库；已处理的图片仅在当前面板会话内缓存，用于失败后免重传的断点重试，关闭面板即释放。
@@ -234,7 +267,13 @@ UI 验收同时覆盖 1280×774、390×844 和减少动画模式。开发预览�
 <details>
 <summary>AI 视频生成怎么用，会不会调用付费文生视频？</summary>
 
-视频创作支持本机 ComfyUI、LLM 编写动画 HTML → 无头浏览器逐帧截图 → FFmpeg 合成（参考 [dsh-video-workbench](https://github.com/Merziller/dsh-video-workbench)），以及用户自建的 Muse2API 服务（见「Muse2API 后端配置」）。全部由用户自己的环境出片，不调用付费文生视频供应商。相关第三方组件许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+AI 视频工坊接入 OpenMontage 本地知识视频流水线：先在「设置中心 → OpenMontage 引擎与供应商」确认平台支持并安装隔离引擎，再复用已有模型后端，按研究方案审批 → 剧本分镜素材 → 剪辑合成 → 成片质检 → 交付导出逐步推进。也支持本机 ComfyUI、LLM 编写动画 HTML → 无头浏览器逐帧截图 → FFmpeg 合成（参考 [dsh-video-workbench](https://github.com/Merziller/dsh-video-workbench)）与用户自建的 Muse2API 服务。页面、本地渲染、导出与入库不自动发起付费调用，远端模型/素材生成需人工审批与显式授权。完整步骤与故障排查见 [OpenMontage 使用教程](./docs/openmontage/USER_GUIDE.md)。相关第三方组件许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+</details>
+
+<details>
+<summary>OpenMontage 引擎需要单独装 Python 或 Node 吗？卸载会删项目吗？</summary>
+
+不需要全局安装 Node 22 或修改系统 Python：安装器会在插件私有目录下载校验隔离 Node，并用 `uv` 或 Python 3.11 创建隔离 venv（需要本机有 `git`、`uv` 或 Python 3.11、`ffmpeg`/`ffprobe`）。默认卸载只移除隔离引擎，保留项目记录、项目目录、导出成片、备份与素材库源素材；只有确认弹窗中显式勾选的清理项才会删除。详见 [docs/openmontage/USER_GUIDE.md](./docs/openmontage/USER_GUIDE.md)。
 </details>
 
 <details>
