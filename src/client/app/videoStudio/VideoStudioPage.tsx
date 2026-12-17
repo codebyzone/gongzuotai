@@ -14,14 +14,17 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 import {
   approveOpenMontageProject,
   createOpenMontageProject,
+  createOpenMontageProjectsBatch,
   generateOpenMontageProposal,
   generateOpenMontageResearch,
+  getOpenMontageLibrary,
   getOpenMontageProject,
   getOpenMontageProposal,
   HostError,
   listOpenMontagePipelines,
   listOpenMontageProjects,
   rejectOpenMontageProject,
+  type OpenMontageLibraryCatalog,
   type OpenMontagePipelineList,
   type OpenMontagePipelineStage,
   type OpenMontagePipelineSummary,
@@ -57,7 +60,11 @@ import { MediaPipelineReviewPanel } from './MediaPipelineReviewPanel'
 import { ClipPipelineReviewPanel } from './ClipPipelineReviewPanel'
 import { SpokespersonReviewPanel } from './SpokespersonReviewPanel'
 import { LocalizationDubReviewPanel } from './LocalizationDubReviewPanel'
+import { LibraryManager } from './LibraryManager'
+import { LibraryAssociationPanel } from './LibraryAssociationPanel'
+import { libraryAssetKindLabel, libraryCostPolicyLabel } from '../../../shared/openmontage/library'
 import localizationDubStyles from './localizationDub.css?raw'
+import libraryStyles from './library.css?raw'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import githubPromoStyles from './githubPromo.css?raw'
@@ -78,13 +85,17 @@ import {
 import {
   ASPECT_RATIO_OPTIONS,
   OPENMONTAGE_STATUS_FILTERS,
+  applyLibraryTemplateToForm,
   createClientRequestId,
   defaultCreateVideoProjectForm,
   filterProjectsByQuery,
   formatBudget,
+  parseBatchTitles,
+  projectLibrarySummary,
   projectSpecSummary,
   projectStatusLabel,
   projectStatusTone,
+  selectedLibraryAssetRefs,
   validateCreateVideoProjectForm,
   type CreateVideoProjectForm,
 } from './videoStudioModel'
@@ -141,6 +152,12 @@ export function VideoStudioPage({
   const titleInputRef = useRef<HTMLInputElement>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
 
+  const [libraryCatalog, setLibraryCatalog] = useState<OpenMontageLibraryCatalog | null>(null)
+  const [libraryLoading, setLibraryLoading] = useState(true)
+  const [libraryError, setLibraryError] = useState<string | null>(null)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const librarySeq = useRef(0)
+
   const loadProjects = useCallback(async (filter: '' | OpenMontageProjectStatus) => {
     const seq = ++projectsSeq.current
     setProjectsLoading(true)
@@ -177,18 +194,41 @@ export function VideoStudioPage({
     }
   }, [])
 
+  const loadLibrary = useCallback(async () => {
+    const seq = ++librarySeq.current
+    setLibraryLoading(true)
+    setLibraryError(null)
+    try {
+      const result = await getOpenMontageLibrary()
+      if (seq !== librarySeq.current) return
+      setLibraryCatalog({
+        series: result.series,
+        assets: result.assets,
+        templates: result.templates,
+        paidCalls: false,
+      })
+    } catch (cause) {
+      if (seq !== librarySeq.current) return
+      setLibraryError(errorMessage(cause, '读取系列与模板库失败，请检查本地 Host 服务'))
+    } finally {
+      if (seq === librarySeq.current) setLibraryLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     void loadProjects(statusFilter)
   }, [loadProjects, statusFilter])
 
   useEffect(() => {
     void loadPipelines(false)
+    void loadLibrary()
     return () => {
       projectsSeq.current += 1
       pipelinesSeq.current += 1
       snapshotSeq.current += 1
+      librarySeq.current += 1
     }
-  }, [loadPipelines])
+  }, [loadPipelines, loadLibrary])
 
   const openProject = useCallback(async (projectId: string) => {
     const seq = ++snapshotSeq.current
@@ -236,8 +276,16 @@ export function VideoStudioPage({
     setCreateError(null)
     createRequestRef.current = null
     setCreateOpen(true)
+    void loadLibrary()
     if (validPipelines.length === 0 && !pipelinesLoading) void loadPipelines(true)
   }
+
+  const openLibraryManager = () => {
+    setLibraryOpen(true)
+    void loadLibrary()
+  }
+
+  const closeLibraryManager = useCallback(() => setLibraryOpen(false), [])
 
   const closeCreate = () => {
     if (creating) return
@@ -264,15 +312,31 @@ export function VideoStudioPage({
     setForm((current) => ({ ...current, pipeline: defaultCreateVideoProjectForm(validPipelines).pipeline }))
   }, [createOpen, form.pipeline, validPipelines])
 
-  const updateForm = (field: keyof CreateVideoProjectForm, value: string) => {
+  const updateForm = <K extends keyof CreateVideoProjectForm>(field: K, value: CreateVideoProjectForm[K]) => {
     setForm((current) => ({ ...current, [field]: value }))
+    if (createError) setCreateError(null)
+  }
+
+  const selectTemplate = (templateId: string) => {
+    const template = libraryCatalog?.templates.find((item) => item.templateId === templateId)
+    setForm((current) => applyLibraryTemplateToForm(current, template))
+    if (createError) setCreateError(null)
+  }
+
+  const toggleLibraryAsset = (assetId: string, checked: boolean) => {
+    setForm((current) => ({
+      ...current,
+      libraryAssetIds: checked
+        ? Array.from(new Set([...current.libraryAssetIds, assetId]))
+        : current.libraryAssetIds.filter((id) => id !== assetId),
+    }))
     if (createError) setCreateError(null)
   }
 
   const submitCreate = async (event: FormEvent) => {
     event.preventDefault()
     if (creating) return
-    if (pipelinesLoading) {
+    if (pipelinesLoading && !form.templateId) {
       setCreateError('正在读取真实流水线，请稍候再试')
       return
     }
@@ -281,15 +345,38 @@ export function VideoStudioPage({
       setCreateError(validation)
       return
     }
-    const payload = {
-      title: form.title.trim(),
-      topic: form.topic.trim() || undefined,
-      pipeline: form.pipeline.trim(),
-      language: form.language.trim(),
-      durationSec: Number(form.durationSec),
-      aspectRatio: form.aspectRatio.trim(),
-      fps: Number(form.fps),
+    const selectedTemplate = form.templateId
+      ? libraryCatalog?.templates.find((item) => item.templateId === form.templateId) ?? null
+      : null
+    if (form.templateId && !selectedTemplate) {
+      setCreateError('所选模板已不存在，请刷新系列与模板库后重新选择')
+      return
     }
+    const libraryAssets = selectedLibraryAssetRefs(form, libraryCatalog?.assets ?? [])
+    const libraryFields = {
+      ...(form.seriesId ? { seriesId: form.seriesId } : {}),
+      ...(selectedTemplate ? { templateId: selectedTemplate.templateId, templateVersion: selectedTemplate.currentVersion } : {}),
+      ...(libraryAssets.length > 0 ? { libraryAssets } : {}),
+    }
+    const payload = form.batchMode
+      ? {
+          templateId: selectedTemplate!.templateId,
+          templateVersion: selectedTemplate!.currentVersion,
+          ...(form.seriesId ? { seriesId: form.seriesId } : {}),
+          ...(form.topic.trim() ? { topic: form.topic.trim() } : {}),
+          ...(libraryAssets.length > 0 ? { libraryAssets } : {}),
+          items: parseBatchTitles(form.batchTitles).map((title) => ({ title })),
+        }
+      : {
+          title: form.title.trim(),
+          topic: form.topic.trim() || undefined,
+          pipeline: form.pipeline.trim(),
+          language: form.language.trim(),
+          durationSec: Number(form.durationSec),
+          aspectRatio: form.aspectRatio.trim(),
+          fps: Number(form.fps),
+          ...libraryFields,
+        }
     const fingerprint = JSON.stringify(payload)
     if (!createRequestRef.current || createRequestRef.current.fingerprint !== fingerprint) {
       createRequestRef.current = { fingerprint, id: createClientRequestId() }
@@ -297,8 +384,25 @@ export function VideoStudioPage({
     setCreating(true)
     setCreateError(null)
     try {
+      if (form.batchMode) {
+        const result = await createOpenMontageProjectsBatch({
+          ...(payload as Parameters<typeof createOpenMontageProjectsBatch>[0]),
+          clientRequestId: createRequestRef.current.id,
+        })
+        setCreating(false)
+        setCreateOpen(false)
+        createRequestRef.current = null
+        onToast(`${result.count} 个草稿项目已批量创建（未启动运行）`, 'success')
+        setQuery('')
+        if (statusFilter !== '') {
+          setStatusFilter('')
+        } else {
+          void loadProjects('')
+        }
+        return
+      }
       const result = await createOpenMontageProject({
-        ...payload,
+        ...(payload as Parameters<typeof createOpenMontageProject>[0]),
         clientRequestId: createRequestRef.current.id,
       })
       setCreating(false)
@@ -318,7 +422,7 @@ export function VideoStudioPage({
       if (!result.snapshot) void openProject(result.project.id)
     } catch (cause) {
       setCreating(false)
-      setCreateError(errorMessage(cause, '创建视频项目失败，请检查输入后重试'))
+      setCreateError(errorMessage(cause, form.batchMode ? '批量创建草稿失败，请检查模板与输入后重试' : '创建视频项目失败，请检查输入后重试'))
     }
   }
 
@@ -331,6 +435,10 @@ export function VideoStudioPage({
   const engineReady = status?.engine?.engineReady === true
   const renderReady = status?.engine?.renderReady === true
   const agentReady = status?.agentRunner?.available === true
+  const selectedTemplate = form.templateId
+    ? libraryCatalog?.templates.find((item) => item.templateId === form.templateId) ?? null
+    : null
+  const reusableAssets = libraryCatalog?.assets ?? []
 
   return (
     <section className="pa-vstudio" aria-label="AI 视频工坊">
@@ -349,6 +457,7 @@ export function VideoStudioPage({
       <style>{animationStyles}</style>
       <style>{mediaPipelineStyles}</style>
       <style>{localizationDubStyles}</style>
+      <style>{libraryStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -391,6 +500,14 @@ export function VideoStudioPage({
               {onOpenSettings && (
                 <button type="button" className="pa-vstudio__btn" onClick={onOpenSettings}>设置中心</button>
               )}
+              <button
+                type="button"
+                className="pa-vstudio__btn"
+                data-testid="library-manager-open"
+                onClick={openLibraryManager}
+              >
+                系列与模板库
+              </button>
               <button type="button" className="pa-vstudio__btn" onClick={() => void loadProjects(statusFilter)} disabled={projectsLoading}>
                 <ArrowClockwise aria-hidden="true" size={17} />{projectsLoading ? '加载中…' : '刷新列表'}
               </button>
@@ -583,6 +700,11 @@ export function VideoStudioPage({
                       ? project.settings.topic
                       : '尚未填写主题，可在项目配置中补充'}
                   </p>
+                  {projectLibrarySummary(project) && (
+                    <p className="pa-vstudio__card-library" data-testid="project-library-summary">
+                      {projectLibrarySummary(project)}
+                    </p>
+                  )}
                   <dl className="pa-vstudio__meta">
                     <div><dt>流水线</dt><dd>{project.pipeline}</dd></div>
                     <div><dt>规格</dt><dd>{projectSpecSummary(project) || '默认配置'}</dd></div>
@@ -626,22 +748,129 @@ export function VideoStudioPage({
             </header>
 
             <form className="pa-vstudio__form" onSubmit={submitCreate} noValidate>
-              <label className="pa-vstudio__field">
-                <span>项目标题<em aria-hidden="true">*</em></span>
+              <div className="pa-library-create__selector">
+                <label className="pa-vstudio__field">
+                  <span>所属系列（可选）</span>
+                  <select
+                    value={form.seriesId}
+                    onChange={(event) => updateForm('seriesId', event.target.value)}
+                    disabled={creating || libraryLoading}
+                    aria-label="选择所属系列"
+                  >
+                    <option value="">不关联系列</option>
+                    {(libraryCatalog?.series ?? []).map((series) => (
+                      <option key={series.id} value={series.id}>{series.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="pa-vstudio__field">
+                  <span>版本化模板（可选）</span>
+                  <select
+                    value={form.templateId}
+                    onChange={(event) => selectTemplate(event.target.value)}
+                    disabled={creating || libraryLoading}
+                    aria-label="选择版本化模板"
+                  >
+                    <option value="">不使用模板</option>
+                    {(libraryCatalog?.templates ?? []).map((template) => (
+                      <option key={template.templateId} value={template.templateId}>
+                        {template.name} v{template.currentVersion} · {template.pipeline}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {libraryLoading && (
+                <p className="pa-vstudio__inline-note" role="status">
+                  <SpinnerGap aria-hidden="true" size={15} className="pa-vstudio__spin" />
+                  <span>正在读取系列与模板库…</span>
+                </p>
+              )}
+              {!libraryLoading && libraryError && (
+                <div className="pa-vstudio__inline-note" role="status">
+                  <span>系列与模板库读取失败：{libraryError}</span>
+                  <button type="button" className="pa-vstudio__link-btn" onClick={() => void loadLibrary()}>重试</button>
+                </div>
+              )}
+              {selectedTemplate && (
+                <div className="pa-library-create__template-note" data-testid="selected-template-note">
+                  <strong>{selectedTemplate.name} v{selectedTemplate.currentVersion}</strong>
+                  <span>流水线固定为 {selectedTemplate.pipeline}</span>
+                  <span>费用策略：{libraryCostPolicyLabel(selectedTemplate.costPolicy)}</span>
+                  <span>模板参数会作为默认值，可在下方按需覆盖；创建后绑定快照不可变。</span>
+                </div>
+              )}
+
+              {reusableAssets.length > 0 && (
+                <fieldset className="pa-library-create__assets">
+                  <legend>复用授权资产（角色 / 音色 / 风格，可选）</legend>
+                  <div className="pa-library-create__asset-list">
+                    {reusableAssets.map((asset) => {
+                      const checked = form.libraryAssetIds.includes(asset.assetId)
+                      return (
+                        <label key={asset.assetId} className="pa-library-create__asset">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(event) => toggleLibraryAsset(asset.assetId, event.target.checked)}
+                            disabled={creating}
+                          />
+                          <span className="pa-library-panel__kind">{libraryAssetKindLabel(asset.kind)}</span>
+                          <span className="pa-library-create__asset-body">
+                            <strong>{asset.name} v{asset.currentVersion}</strong>
+                            <small>来源：{asset.source} · 许可：{asset.license} · 已确认授权</small>
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              )}
+
+              <label className="pa-library-create__check">
                 <input
-                  ref={titleInputRef}
-                  type="text"
-                  value={form.title}
-                  maxLength={200}
-                  onChange={(event) => updateForm('title', event.target.value)}
-                  placeholder="例如：固定时段排练如何提升到场率"
-                  required
-                  disabled={creating}
+                  type="checkbox"
+                  checked={form.batchMode}
+                  onChange={(event) => updateForm('batchMode', event.target.checked)}
+                  disabled={creating || !form.templateId}
                 />
+                <span>批量创建草稿（需要先选择版本化模板，创建后不会自动运行或产生付费调用）</span>
               </label>
+              {!form.templateId && (
+                <p className="pa-vstudio__hint">批量创建需要先选择版本化模板。</p>
+              )}
+
+              {form.batchMode ? (
+                <label className="pa-vstudio__field">
+                  <span>项目标题列表（每行一个，1–50 个）<em aria-hidden="true">*</em></span>
+                  <textarea
+                    value={form.batchTitles}
+                    rows={5}
+                    onChange={(event) => updateForm('batchTitles', event.target.value)}
+                    placeholder={'例如：\n系列第 1 期：开场介绍\n系列第 2 期：核心观点'}
+                    disabled={creating}
+                    aria-label="批量项目标题列表"
+                  />
+                </label>
+              ) : (
+                <label className="pa-vstudio__field">
+                  <span>项目标题<em aria-hidden="true">*</em></span>
+                  <input
+                    ref={titleInputRef}
+                    type="text"
+                    value={form.title}
+                    maxLength={200}
+                    onChange={(event) => updateForm('title', event.target.value)}
+                    placeholder="例如：固定时段排练如何提升到场率"
+                    required
+                    disabled={creating}
+                  />
+                </label>
+              )}
 
               <label className="pa-vstudio__field">
-                <span>主题 / 内容方向</span>
+                <span>{form.batchMode ? '默认主题 / 内容方向（可选）' : '主题 / 内容方向'}</span>
                 <textarea
                   value={form.topic}
                   maxLength={4000}
@@ -657,9 +886,12 @@ export function VideoStudioPage({
                 <select
                   value={form.pipeline}
                   onChange={(event) => updateForm('pipeline', event.target.value)}
-                  disabled={creating || pipelinesLoading || validPipelines.length === 0}
+                  disabled={creating || pipelinesLoading || validPipelines.length === 0 || Boolean(selectedTemplate)}
                   required
                 >
+                  {form.pipeline && !validPipelines.some((item) => item.name === form.pipeline) && (
+                    <option value={form.pipeline}>{form.pipeline}（来自模板）</option>
+                  )}
                   {validPipelines.length === 0 && (
                     <option value="">{pipelinesLoading ? '正在读取真实流水线…' : '没有可用的流水线'}</option>
                   )}
@@ -670,6 +902,9 @@ export function VideoStudioPage({
                   ))}
                 </select>
               </label>
+              {selectedTemplate && (
+                <p className="pa-vstudio__hint">已选模板时流水线跟随模板版本，避免管线不一致。</p>
+              )}
 
               {!pipelinesLoading && (pipelinesError || pipelinesReason) && (
                 <div className="pa-vstudio__inline-note" role="status">
@@ -730,26 +965,46 @@ export function VideoStudioPage({
                 </label>
               </div>
 
-              <p className="pa-vstudio__form-note">项目创建后会生成真实的项目目录与修订记录，不调用付费 API；详细配置与审批将在项目内继续完成。</p>
+              <p className="pa-vstudio__form-note">
+                {form.batchMode
+                  ? '批量创建只会生成草稿项目与不可变库绑定快照，不会自动启动流水线阶段、创建运行任务或发起付费调用。'
+                  : '项目创建后会生成真实的项目目录与修订记录，不调用付费 API；详细配置与审批将在项目内继续完成。'}
+              </p>
 
               {createError && (
                 <div className="pa-vstudio__alert" role="alert" data-tone="danger">
                   <WarningCircle aria-hidden="true" size={18} />
-                  <div><strong>无法创建项目</strong><p>{createError}</p></div>
+                  <div><strong>{form.batchMode ? '无法批量创建草稿' : '无法创建项目'}</strong><p>{createError}</p></div>
                 </div>
               )}
 
               <div className="pa-vstudio__form-actions">
                 <button type="button" className="pa-vstudio__btn" onClick={closeCreate} disabled={creating}>取消</button>
-                <button type="submit" className="pa-vstudio__btn" data-primary="true" disabled={creating || pipelinesLoading || validPipelines.length === 0}>
+                <button
+                  type="submit"
+                  className="pa-vstudio__btn"
+                  data-primary="true"
+                  disabled={creating || (pipelinesLoading && !selectedTemplate) || (!selectedTemplate && validPipelines.length === 0)}
+                >
                   {creating ? <SpinnerGap aria-hidden="true" size={17} className="pa-vstudio__spin" /> : <Plus aria-hidden="true" size={17} />}
-                  {creating ? '正在创建…' : '创建项目'}
+                  {creating ? '正在创建…' : form.batchMode ? `批量创建 ${parseBatchTitles(form.batchTitles).length} 个草稿` : '创建项目'}
                 </button>
               </div>
             </form>
           </section>
         </div>
       )}
+
+      <LibraryManager
+        open={libraryOpen}
+        catalog={libraryCatalog}
+        loading={libraryLoading}
+        error={libraryError}
+        pipelines={validPipelines}
+        onRefresh={loadLibrary}
+        onClose={closeLibraryManager}
+        onToast={onToast}
+      />
     </section>
   )
 }
@@ -1062,6 +1317,8 @@ function ProjectDetailView({
             onSnapshotChange={onSnapshotChange}
             onRefresh={onRetry}
           />
+
+          <LibraryAssociationPanel snapshot={snapshot} />
 
           <ProposalReviewPanel
             snapshot={snapshot}

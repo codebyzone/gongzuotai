@@ -40,6 +40,18 @@ import type {
   OpenMontageLocalizationDubRenderState,
 } from '../../shared/openmontage/localizationDub'
 import { OPENMONTAGE_LOCALIZATION_DUB_PIPELINE } from '../../shared/openmontage/localizationDub'
+import type {
+  OpenMontageLibraryAsset,
+  OpenMontageLibraryAssetKind,
+  OpenMontageLibraryAssetVersion,
+  OpenMontageLibrarySeries,
+  OpenMontageLibraryTemplate,
+  OpenMontageLibraryTemplateCostPolicy,
+  OpenMontageLibraryTemplateSettings,
+  OpenMontageLibraryTemplateVersion,
+  OpenMontageProjectLibraryBindingSnapshot,
+  OpenMontageProjectLibraryBindingView,
+} from '../../shared/openmontage/library'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -599,6 +611,145 @@ export interface VideoProjectReferencePreviewRecord {
   state: OpenMontageReferencePreviewState
   output: OpenMontageReferencePreviewState['output']
   updatedAt: string
+}
+
+export interface CreateVideoLibrarySeriesInput {
+  id?: string
+  name: string
+  description?: string
+}
+
+export interface UpdateVideoLibrarySeriesInput {
+  name?: string
+  description?: string
+}
+
+export interface CreateVideoLibraryAssetInput {
+  id?: string
+  kind: OpenMontageLibraryAssetKind
+  name: string
+  description?: string
+  source: string
+  license: string
+  licenseUrl?: string | null
+  attribution?: string
+  payload: Record<string, unknown>
+  contentHash: string
+}
+
+export interface UpdateVideoLibraryAssetInput {
+  kind: OpenMontageLibraryAssetKind
+  name: string
+  description: string
+  source: string
+  license: string
+  licenseUrl: string | null
+  attribution: string
+  payload: Record<string, unknown>
+  contentHash: string
+}
+
+export interface CreateVideoLibraryTemplateInput {
+  id?: string
+  name: string
+  pipeline: string
+  description?: string
+  settings: OpenMontageLibraryTemplateSettings
+  costPolicy: OpenMontageLibraryTemplateCostPolicy
+  contentHash: string
+}
+
+export interface UpdateVideoLibraryTemplateInput {
+  name: string
+  pipeline: string
+  description: string
+  settings: OpenMontageLibraryTemplateSettings
+  costPolicy: OpenMontageLibraryTemplateCostPolicy
+  contentHash: string
+}
+
+export interface VideoProjectLibraryBindingRecord extends OpenMontageProjectLibraryBindingView {
+  projectId: string
+  seriesId: string | null
+  templateId: string | null
+  templateVersion: number | null
+}
+
+interface LibrarySeriesRow {
+  id: string
+  name: string
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+interface LibraryAssetRow {
+  id: string
+  current_version: number
+  kind: OpenMontageLibraryAssetKind
+  name: string
+  description: string
+  source: string
+  license: string
+  license_url: string | null
+  attribution: string
+  authorized: number
+  payload_json: string
+  content_hash: string
+  created_at: string
+  updated_at: string
+}
+
+interface LibraryAssetVersionRow {
+  asset_id: string
+  version: number
+  kind: OpenMontageLibraryAssetKind
+  name: string
+  description: string
+  source: string
+  license: string
+  license_url: string | null
+  attribution: string
+  authorized: number
+  payload_json: string
+  content_hash: string
+  created_at: string
+}
+
+interface LibraryTemplateRow {
+  id: string
+  current_version: number
+  name: string
+  pipeline: string
+  description: string
+  settings_json: string
+  cost_policy: OpenMontageLibraryTemplateCostPolicy
+  content_hash: string
+  created_at: string
+  updated_at: string
+}
+
+interface LibraryTemplateVersionRow {
+  template_id: string
+  version: number
+  name: string
+  pipeline: string
+  description: string
+  settings_json: string
+  cost_policy: OpenMontageLibraryTemplateCostPolicy
+  content_hash: string
+  created_at: string
+}
+
+interface LibraryBindingRow {
+  project_id: string
+  series_id: string | null
+  template_id: string | null
+  template_version: number | null
+  binding_json: string
+  binding_hash: string
+  created_at: string
+  updated_at: string
 }
 
 interface ImportSnapshotRow {
@@ -3197,6 +3348,340 @@ export class VideoProjectRepository {
     return record
   }
 
+  listLibrarySeries(): OpenMontageLibrarySeries[] {
+    const rows = this.db.prepare('SELECT * FROM video_library_series ORDER BY created_at ASC, id ASC').all() as LibrarySeriesRow[]
+    return rows.map(mapLibrarySeries)
+  }
+
+  getLibrarySeries(id: string): OpenMontageLibrarySeries | null {
+    const row = this.db.prepare('SELECT * FROM video_library_series WHERE id = ?').get(id) as LibrarySeriesRow | undefined
+    return row ? mapLibrarySeries(row) : null
+  }
+
+  createLibrarySeries(input: CreateVideoLibrarySeriesInput): OpenMontageLibrarySeries {
+    const name = assertNonEmptyString(input.name, 'name')
+    const description = (input.description ?? '').trim()
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    const now = new Date().toISOString()
+    const record: OpenMontageLibrarySeries = {
+      id: input.id ?? randomUUID(),
+      name,
+      description,
+      createdAt: now,
+      updatedAt: now,
+    }
+    this.db.prepare(`
+      INSERT INTO video_library_series (id, name, description, created_at, updated_at)
+      VALUES (@id, @name, @description, @createdAt, @updatedAt)
+    `).run(record)
+    return record
+  }
+
+  updateLibrarySeries(id: string, patch: UpdateVideoLibrarySeriesInput): OpenMontageLibrarySeries {
+    return this.transaction(() => {
+      const current = this.getLibrarySeries(id)
+      if (!current) throw new VideoProjectRepositoryError('LIBRARY_SERIES_NOT_FOUND', 'Library series not found')
+      const name = patch.name === undefined ? current.name : assertNonEmptyString(patch.name, 'name')
+      const description = patch.description === undefined ? current.description : patch.description.trim()
+      const updatedAt = new Date().toISOString()
+      const next: OpenMontageLibrarySeries = { ...current, name, description, updatedAt }
+      this.db.prepare(`
+        UPDATE video_library_series SET name = @name, description = @description, updated_at = @updatedAt WHERE id = @id
+      `).run(next)
+      return next
+    })
+  }
+
+  listLibraryAssets(): OpenMontageLibraryAsset[] {
+    const rows = this.db.prepare('SELECT * FROM video_library_assets ORDER BY created_at ASC, id ASC').all() as LibraryAssetRow[]
+    return rows.map((row) => this.hydrateLibraryAsset(row))
+  }
+
+  getLibraryAsset(id: string): OpenMontageLibraryAsset | null {
+    const row = this.db.prepare('SELECT * FROM video_library_assets WHERE id = ?').get(id) as LibraryAssetRow | undefined
+    return row ? this.hydrateLibraryAsset(row) : null
+  }
+
+  getLibraryAssetVersion(id: string, version: number): OpenMontageLibraryAssetVersion | null {
+    const asset = this.getLibraryAsset(id)
+    if (!asset) return null
+    return asset.versions.find((item) => item.version === version) ?? null
+  }
+
+  createLibraryAsset(input: CreateVideoLibraryAssetInput): OpenMontageLibraryAsset {
+    const kind = assertLibraryAssetKind(input.kind)
+    const name = assertNonEmptyString(input.name, 'name')
+    const source = assertNonEmptyString(input.source, 'source')
+    const license = assertNonEmptyString(input.license, 'license')
+    const contentHash = assertContentHash(input.contentHash)
+    assertJsonObject(input.payload, 'payload')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    const now = new Date().toISOString()
+    const id = input.id ?? randomUUID()
+    const record: OpenMontageLibraryAssetVersion = {
+      assetId: id,
+      version: 1,
+      kind,
+      name,
+      description: (input.description ?? '').trim(),
+      source,
+      license,
+      licenseUrl: normalizeOptionalText(input.licenseUrl),
+      attribution: (input.attribution ?? '').trim(),
+      authorized: true,
+      payload: input.payload,
+      contentHash,
+      createdAt: now,
+    }
+    this.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO video_library_assets (
+          id, current_version, kind, name, description, source, license, license_url, attribution,
+          authorized, payload_json, content_hash, created_at, updated_at
+        ) VALUES (
+          @assetId, @version, @kind, @name, @description, @source, @license, @licenseUrl, @attribution,
+          1, @payloadJson, @contentHash, @createdAt, @createdAt
+        )
+      `).run({ ...record, payloadJson: JSON.stringify(record.payload) })
+      this.insertLibraryAssetVersion(record)
+    })
+    return this.getLibraryAsset(id) as OpenMontageLibraryAsset
+  }
+
+  updateLibraryAsset(id: string, input: UpdateVideoLibraryAssetInput): OpenMontageLibraryAsset {
+    const kind = assertLibraryAssetKind(input.kind)
+    const name = assertNonEmptyString(input.name, 'name')
+    const source = assertNonEmptyString(input.source, 'source')
+    const license = assertNonEmptyString(input.license, 'license')
+    const contentHash = assertContentHash(input.contentHash)
+    assertJsonObject(input.payload, 'payload')
+    return this.transaction(() => {
+      const current = this.getLibraryAsset(id)
+      if (!current) throw new VideoProjectRepositoryError('LIBRARY_ASSET_NOT_FOUND', 'Library asset not found')
+      const now = new Date().toISOString()
+      const version: OpenMontageLibraryAssetVersion = {
+        assetId: id,
+        version: current.currentVersion + 1,
+        kind,
+        name,
+        description: input.description.trim(),
+        source,
+        license,
+        licenseUrl: normalizeOptionalText(input.licenseUrl),
+        attribution: input.attribution.trim(),
+        authorized: true,
+        payload: input.payload,
+        contentHash,
+        createdAt: now,
+      }
+      this.insertLibraryAssetVersion(version)
+      this.db.prepare(`
+        UPDATE video_library_assets SET
+          current_version = @version, kind = @kind, name = @name, description = @description,
+          source = @source, license = @license, license_url = @licenseUrl, attribution = @attribution,
+          payload_json = @payloadJson, content_hash = @contentHash, updated_at = @now
+        WHERE id = @id
+      `).run({ ...version, payloadJson: JSON.stringify(version.payload), now, id })
+      return this.getLibraryAsset(id) as OpenMontageLibraryAsset
+    })
+  }
+
+  listLibraryTemplates(): OpenMontageLibraryTemplate[] {
+    const rows = this.db.prepare('SELECT * FROM video_library_templates ORDER BY created_at ASC, id ASC').all() as LibraryTemplateRow[]
+    return rows.map((row) => this.hydrateLibraryTemplate(row))
+  }
+
+  getLibraryTemplate(id: string): OpenMontageLibraryTemplate | null {
+    const row = this.db.prepare('SELECT * FROM video_library_templates WHERE id = ?').get(id) as LibraryTemplateRow | undefined
+    return row ? this.hydrateLibraryTemplate(row) : null
+  }
+
+  getLibraryTemplateVersion(id: string, version: number): OpenMontageLibraryTemplateVersion | null {
+    const template = this.getLibraryTemplate(id)
+    if (!template) return null
+    return template.versions.find((item) => item.version === version) ?? null
+  }
+
+  createLibraryTemplate(input: CreateVideoLibraryTemplateInput): OpenMontageLibraryTemplate {
+    const name = assertNonEmptyString(input.name, 'name')
+    const pipeline = assertNonEmptyString(input.pipeline, 'pipeline')
+    const contentHash = assertContentHash(input.contentHash)
+    const costPolicy = assertLibraryTemplateCostPolicy(input.costPolicy)
+    assertJsonObject(input.settings as unknown as Record<string, unknown>, 'settings')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    const now = new Date().toISOString()
+    const id = input.id ?? randomUUID()
+    const version: OpenMontageLibraryTemplateVersion = {
+      templateId: id,
+      version: 1,
+      name,
+      pipeline,
+      description: (input.description ?? '').trim(),
+      settings: input.settings,
+      costPolicy,
+      contentHash,
+      createdAt: now,
+    }
+    this.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO video_library_templates (
+          id, current_version, name, pipeline, description, settings_json, cost_policy,
+          content_hash, created_at, updated_at
+        ) VALUES (
+          @templateId, @version, @name, @pipeline, @description, @settingsJson, @costPolicy,
+          @contentHash, @createdAt, @createdAt
+        )
+      `).run({ ...version, settingsJson: JSON.stringify(version.settings) })
+      this.insertLibraryTemplateVersion(version)
+    })
+    return this.getLibraryTemplate(id) as OpenMontageLibraryTemplate
+  }
+
+  updateLibraryTemplate(id: string, input: UpdateVideoLibraryTemplateInput): OpenMontageLibraryTemplate {
+    const name = assertNonEmptyString(input.name, 'name')
+    const pipeline = assertNonEmptyString(input.pipeline, 'pipeline')
+    const contentHash = assertContentHash(input.contentHash)
+    const costPolicy = assertLibraryTemplateCostPolicy(input.costPolicy)
+    assertJsonObject(input.settings as unknown as Record<string, unknown>, 'settings')
+    return this.transaction(() => {
+      const current = this.getLibraryTemplate(id)
+      if (!current) throw new VideoProjectRepositoryError('LIBRARY_TEMPLATE_NOT_FOUND', 'Library template not found')
+      const now = new Date().toISOString()
+      const version: OpenMontageLibraryTemplateVersion = {
+        templateId: id,
+        version: current.currentVersion + 1,
+        name,
+        pipeline,
+        description: input.description.trim(),
+        settings: input.settings,
+        costPolicy,
+        contentHash,
+        createdAt: now,
+      }
+      this.insertLibraryTemplateVersion(version)
+      this.db.prepare(`
+        UPDATE video_library_templates SET
+          current_version = @version, name = @name, pipeline = @pipeline, description = @description,
+          settings_json = @settingsJson, cost_policy = @costPolicy, content_hash = @contentHash,
+          updated_at = @now
+        WHERE id = @id
+      `).run({ ...version, settingsJson: JSON.stringify(version.settings), now, id })
+      return this.getLibraryTemplate(id) as OpenMontageLibraryTemplate
+    })
+  }
+
+  getProjectLibraryBinding(projectId: string): VideoProjectLibraryBindingRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_library_bindings WHERE project_id = ?').get(projectId) as LibraryBindingRow | undefined
+    return row ? mapLibraryBinding(row) : null
+  }
+
+  createProjectLibraryBinding(input: {
+    projectId: string
+    binding: OpenMontageProjectLibraryBindingSnapshot
+    hash: string
+  }): VideoProjectLibraryBindingRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    const hash = assertContentHash(input.hash)
+    assertJsonObject(input.binding as unknown as Record<string, unknown>, 'binding')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      if (this.getProjectLibraryBinding(projectId)) {
+        throw new VideoProjectRepositoryError('INVALID_STATE', 'Video project already has an immutable library binding')
+      }
+      const now = new Date().toISOString()
+      this.db.prepare(`
+        INSERT INTO video_project_library_bindings (
+          project_id, series_id, template_id, template_version, binding_json, binding_hash, created_at, updated_at
+        ) VALUES (
+          @projectId, @seriesId, @templateId, @templateVersion, @bindingJson, @hash, @now, @now
+        )
+      `).run({
+        projectId,
+        seriesId: input.binding.series?.id ?? null,
+        templateId: input.binding.template?.id ?? null,
+        templateVersion: input.binding.template?.version ?? null,
+        bindingJson: JSON.stringify(input.binding),
+        hash,
+        now,
+      })
+      return this.getProjectLibraryBinding(projectId) as VideoProjectLibraryBindingRecord
+    })
+  }
+
+  private hydrateLibraryAsset(row: LibraryAssetRow): OpenMontageLibraryAsset {
+    const versionRows = this.db.prepare(`
+      SELECT * FROM video_library_asset_versions WHERE asset_id = ? ORDER BY version ASC
+    `).all(row.id) as LibraryAssetVersionRow[]
+    const versions = versionRows.map(mapLibraryAssetVersion)
+    const current = versions.find((item) => item.version === row.current_version) ?? {
+      assetId: row.id,
+      version: row.current_version,
+      kind: row.kind,
+      name: row.name,
+      description: row.description,
+      source: row.source,
+      license: row.license,
+      licenseUrl: row.license_url,
+      attribution: row.attribution,
+      authorized: true as const,
+      payload: parseJsonObject(row.payload_json),
+      contentHash: row.content_hash,
+      createdAt: row.created_at,
+    }
+    return {
+      ...current,
+      currentVersion: row.current_version,
+      updatedAt: row.updated_at,
+      versions,
+    }
+  }
+
+  private insertLibraryAssetVersion(version: OpenMontageLibraryAssetVersion): void {
+    this.db.prepare(`
+      INSERT INTO video_library_asset_versions (
+        asset_id, version, kind, name, description, source, license, license_url, attribution,
+        authorized, payload_json, content_hash, created_at
+      ) VALUES (
+        @assetId, @version, @kind, @name, @description, @source, @license, @licenseUrl, @attribution,
+        1, @payloadJson, @contentHash, @createdAt
+      )
+    `).run({ ...version, payloadJson: JSON.stringify(version.payload) })
+  }
+
+  private hydrateLibraryTemplate(row: LibraryTemplateRow): OpenMontageLibraryTemplate {
+    const versionRows = this.db.prepare(`
+      SELECT * FROM video_library_template_versions WHERE template_id = ? ORDER BY version ASC
+    `).all(row.id) as LibraryTemplateVersionRow[]
+    const versions = versionRows.map(mapLibraryTemplateVersion)
+    const current = versions.find((item) => item.version === row.current_version) ?? {
+      templateId: row.id,
+      version: row.current_version,
+      name: row.name,
+      pipeline: row.pipeline,
+      description: row.description,
+      settings: parseJsonObject(row.settings_json) as OpenMontageLibraryTemplateSettings,
+      costPolicy: row.cost_policy,
+      contentHash: row.content_hash,
+      createdAt: row.created_at,
+    }
+    return {
+      ...current,
+      currentVersion: row.current_version,
+      updatedAt: row.updated_at,
+      versions,
+    }
+  }
+
+  private insertLibraryTemplateVersion(version: OpenMontageLibraryTemplateVersion): void {
+    this.db.prepare(`
+      INSERT INTO video_library_template_versions (
+        template_id, version, name, pipeline, description, settings_json, cost_policy, content_hash, created_at
+      ) VALUES (
+        @templateId, @version, @name, @pipeline, @description, @settingsJson, @costPolicy, @contentHash, @createdAt
+      )
+    `).run({ ...version, settingsJson: JSON.stringify(version.settings) })
+  }
+
   runInTransaction<T>(fn: () => T): T {
     return this.transaction(fn)
   }
@@ -3204,6 +3689,92 @@ export class VideoProjectRepository {
   private transaction<T>(fn: () => T): T {
     return this.db.transaction(fn).immediate()
   }
+}
+
+function mapLibrarySeries(row: LibrarySeriesRow): OpenMontageLibrarySeries {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapLibraryAssetVersion(row: LibraryAssetVersionRow): OpenMontageLibraryAssetVersion {
+  return {
+    assetId: row.asset_id,
+    version: row.version,
+    kind: row.kind,
+    name: row.name,
+    description: row.description,
+    source: row.source,
+    license: row.license,
+    licenseUrl: row.license_url,
+    attribution: row.attribution,
+    authorized: true,
+    payload: parseJsonObject(row.payload_json),
+    contentHash: row.content_hash,
+    createdAt: row.created_at,
+  }
+}
+
+function mapLibraryTemplateVersion(row: LibraryTemplateVersionRow): OpenMontageLibraryTemplateVersion {
+  return {
+    templateId: row.template_id,
+    version: row.version,
+    name: row.name,
+    pipeline: row.pipeline,
+    description: row.description,
+    settings: parseJsonObject(row.settings_json) as OpenMontageLibraryTemplateSettings,
+    costPolicy: row.cost_policy,
+    contentHash: row.content_hash,
+    createdAt: row.created_at,
+  }
+}
+
+function mapLibraryBinding(row: LibraryBindingRow): VideoProjectLibraryBindingRecord {
+  return {
+    projectId: row.project_id,
+    seriesId: row.series_id,
+    templateId: row.template_id,
+    templateVersion: row.template_version,
+    hash: row.binding_hash,
+    binding: JSON.parse(row.binding_json) as OpenMontageProjectLibraryBindingSnapshot,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    immutable: true,
+  }
+}
+
+function assertLibraryAssetKind(value: unknown): OpenMontageLibraryAssetKind {
+  if (value !== 'character' && value !== 'voice' && value !== 'style') {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid library asset kind')
+  }
+  return value
+}
+
+function assertLibraryTemplateCostPolicy(value: unknown): OpenMontageLibraryTemplateCostPolicy {
+  if (value !== 'no_paid_calls' && value !== 'paid_approval_required') {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid library template cost policy')
+  }
+  return value
+}
+
+function assertContentHash(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'contentHash must be a 64-character lowercase hex string')
+  }
+  return value
+}
+
+function normalizeOptionalText(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') {
+    throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Expected string or null')
+  }
+  const trimmed = value.trim()
+  return trimmed || null
 }
 
 function mapProject(row: ProjectRow): VideoProjectRecord {

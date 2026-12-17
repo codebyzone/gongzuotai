@@ -310,6 +310,53 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     return json(result.response, result.status)
   })
 
+  route('/api/paipiange.openmontage.projects.batch', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = await api.createProjectsBatch(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.library', ['GET'], () => {
+    const result = api.getLibraryCatalog()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.library.series', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = api.createLibrarySeries(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.library.series.update', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = api.updateLibrarySeries(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.library.asset', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = api.createLibraryAsset(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.library.asset.update', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = api.updateLibraryAsset(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.library.template', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = api.createLibraryTemplate(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.library.template.update', ['POST'], async (request) => {
+    const body = await readJsonBody(request)
+    const result = api.updateLibraryTemplate(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
   route('/api/paipiange.openmontage.project.import', ['GET', 'POST'], async (request, url) => {
     if (request.method === 'GET') {
       const projectId = requireProjectId(url)

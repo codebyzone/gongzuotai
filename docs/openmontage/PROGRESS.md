@@ -2229,3 +2229,45 @@
   - 下一可执行任务：T52（系列、角色资产与模板库）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T51；未 push）
+
+## T52 — 系列、角色资产与模板库（2026-12-17）
+
+- 状态：已完成，实机验收通过
+- 实施内容：
+  - 新增 `src/shared/openmontage/library.ts`：系列、可授权复用资产（角色/音色/风格）、版本化模板及费用策略类型、标签与校验辅助。
+  - 修改 `src/host/storage/migrations.ts`：schema v38，新增 `video_library_series`、`video_library_assets`、`video_library_asset_versions`、`video_library_templates`、`video_library_template_versions`、`video_project_library_bindings`；资产/模板版本行与项目绑定快照均带不可变触发器。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：系列 CRUD、资产/模板版本化读写、项目绑定快照按项目独立保存 JSON 与 SHA-256 哈希，更新只追加版本、不修改历史。
+  - 新增 `src/host/openmontage/LibraryService.ts`：库业务校验（来源/许可/授权确认、密钥字段拒绝、模板管线与项目管线一致性、费用策略、批量标题约束）、版本化更新、项目/批量创建绑定逻辑与库错误码。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增库目录/系列/资产/模板创建与更新路由及幂等重放、错误码映射；单项目创建支持 `seriesId`/`templateId`+`templateVersion`/`libraryAssets`，批量创建仅生成草稿项目与不可变绑定快照。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：库与批量创建客户端封装及类型导出。
+  - 修改 `src/client/app/videoStudio/videoStudioModel.ts`、`VideoStudioPage.tsx`：模板默认参数应用与覆盖、批量标题解析与表单校验、当前版本资产引用、关联摘要与搜索、创建弹窗库选择/授权资产勾选/批量草稿模式/模板管线锁定、项目卡片关联摘要、详情关联面板。
+  - 新增 `src/client/app/videoStudio/LibraryManager.tsx`、`LibraryAssociationPanel.tsx`、`library.css`：库管理弹窗（系列/资产/模板分栏、编辑生成新版本、中文提示、Esc 关闭）与项目详情不可变绑定来源展示；样式限定 `.pa-root`，主要点击区域 44px，含容器查询、窄屏与减少动画适配。
+- 修改/新增文件：
+  - `src/shared/openmontage/library.ts`
+  - `src/host/storage/migrations.ts`
+  - `src/host/storage/videoProjectRepository.ts`
+  - `src/host/storage/videoProjectLibraryRepository.test.ts`、`src/host/storage/videoProject{Animation,ClipPipeline,Github,LocalizationDub,MediaPipeline,Reference,ScreenDemo,Spokesperson}Repository.test.ts`（schema 38 断言同步）
+  - `src/host/openmontage/LibraryService.ts`、`src/host/openmontage/Library.e2e.test.ts`
+  - `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`
+  - `src/client/app/hostClient/openmontage.ts`
+  - `src/client/app/videoStudio/{videoStudioModel.ts,videoStudioModel.test.ts,VideoStudioPage.tsx,LibraryManager.tsx,LibraryAssociationPanel.tsx,library.css,libraryUi.test.tsx}`
+- 测试与构建结果：
+  - `pnpm typecheck` 退出码 0。
+  - `pnpm vitest run` 12 个相关测试文件 / 44 项测试全部通过（仓库 4、Host E2E 1、UI 4、模型 6、既有 8 个存储仓库测试 29）。
+  - `pnpm build` 退出码 0；`bash scripts/deploy.sh` 退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 42，dsh-paipiange 0.5.3）。
+- 实机验收：
+  - 在真实 Harness 界面创建虚构系列/角色资产（来源/许可/署名/授权确认）/模板 v1，创建同系列两个独立项目（项目一覆盖时长 24 秒、项目二默认 36 秒）与 2 个批量草稿项目；列表与详情显示系列/模板 v1/资产 v1 来源许可署名、不可变快照、绑定哈希与默认规格。
+  - 项目一/二绑定哈希相同（快照引用相同）但项目 ID、配置、恢复互相独立；批量 2 个草稿均为 `draft`/r1，`paidCalls: false`，无阶段/运行/费用行，仅创建事件。
+  - 将资产与模板通过界面更新为 v2（模板改为 48 秒 / 16:9 / 24 fps / 付费前需审批）后，4 个旧项目的绑定哈希、模板 v1、资产 v1、旧描述/复用参数/项目设置均保持不变；新建项目弹窗显示模板 v2 新默认值与费用策略。
+  - 响应式与可达性：1280×774 与 430×900 均无页面级/弹窗横向溢出；主要按钮与勾选行 44px；Tab 焦点可见；Esc 关闭管理层；`prefers-reduced-motion: reduce` 过渡/动画归零。
+  - 清理并恢复验收前 SQLite 备份，删除 4 个虚构项目目录；普通模式重启 Harness 后 `user_version=38`、`foreign_key_check` 为空、既有 5 项目 / 130 素材 / 64 事件保留、库表 0 行、9222 调试端口关闭。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T52/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起付费或远端任务、未发起外部网络请求；验收全部使用虚构本地数据。
+- 已知限制与后续事项：
+  - 绑定快照哈希仅覆盖库引用与版本内容，同一系列两个项目使用相同模板/资产时哈希相同（项目独立性由项目 ID、独立绑定行与不可变快照保证）；不提供静默重绑接口，变更引用需通过后续明确流程。
+  - 批量创建当前只生成草稿且不启动任何阶段/运行；预算分配、并发调度与多比例成片属于 T53。
+  - 实机验收夹具已清理并恢复备份；自动化 E2E 在临时目录验证。
+  - 下一可执行任务：T53（批量生产与高级渲染）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T52；未 push）

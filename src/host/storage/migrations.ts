@@ -1995,6 +1995,116 @@ const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 38,
+    name: 'openmontage-library-series-assets-templates',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_library_series (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL CHECK(length(name) > 0),
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS video_library_assets (
+        id TEXT PRIMARY KEY,
+        current_version INTEGER NOT NULL CHECK(current_version >= 1),
+        kind TEXT NOT NULL CHECK(kind IN ('character','voice','style')),
+        name TEXT NOT NULL CHECK(length(name) > 0),
+        description TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL CHECK(length(source) > 0),
+        license TEXT NOT NULL CHECK(length(license) > 0),
+        license_url TEXT,
+        attribution TEXT NOT NULL DEFAULT '',
+        authorized INTEGER NOT NULL CHECK(authorized = 1),
+        payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+        content_hash TEXT NOT NULL CHECK(length(content_hash) = 64),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS video_library_asset_versions (
+        asset_id TEXT NOT NULL REFERENCES video_library_assets(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK(version >= 1),
+        kind TEXT NOT NULL CHECK(kind IN ('character','voice','style')),
+        name TEXT NOT NULL CHECK(length(name) > 0),
+        description TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL CHECK(length(source) > 0),
+        license TEXT NOT NULL CHECK(length(license) > 0),
+        license_url TEXT,
+        attribution TEXT NOT NULL DEFAULT '',
+        authorized INTEGER NOT NULL CHECK(authorized = 1),
+        payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+        content_hash TEXT NOT NULL CHECK(length(content_hash) = 64),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (asset_id, version)
+      );
+
+      CREATE TRIGGER IF NOT EXISTS video_library_asset_versions_immutable
+      BEFORE UPDATE OF kind, name, description, source, license, license_url, attribution, authorized, payload_json, content_hash
+      ON video_library_asset_versions
+      BEGIN
+        SELECT RAISE(ABORT, 'video_library_asset_versions_immutable');
+      END;
+
+      CREATE TABLE IF NOT EXISTS video_library_templates (
+        id TEXT PRIMARY KEY,
+        current_version INTEGER NOT NULL CHECK(current_version >= 1),
+        name TEXT NOT NULL CHECK(length(name) > 0),
+        pipeline TEXT NOT NULL CHECK(length(pipeline) > 0),
+        description TEXT NOT NULL DEFAULT '',
+        settings_json TEXT NOT NULL CHECK(json_valid(settings_json)),
+        cost_policy TEXT NOT NULL CHECK(cost_policy IN ('no_paid_calls','paid_approval_required')),
+        content_hash TEXT NOT NULL CHECK(length(content_hash) = 64),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS video_library_template_versions (
+        template_id TEXT NOT NULL REFERENCES video_library_templates(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK(version >= 1),
+        name TEXT NOT NULL CHECK(length(name) > 0),
+        pipeline TEXT NOT NULL CHECK(length(pipeline) > 0),
+        description TEXT NOT NULL DEFAULT '',
+        settings_json TEXT NOT NULL CHECK(json_valid(settings_json)),
+        cost_policy TEXT NOT NULL CHECK(cost_policy IN ('no_paid_calls','paid_approval_required')),
+        content_hash TEXT NOT NULL CHECK(length(content_hash) = 64),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (template_id, version)
+      );
+
+      CREATE TRIGGER IF NOT EXISTS video_library_template_versions_immutable
+      BEFORE UPDATE OF name, pipeline, description, settings_json, cost_policy, content_hash
+      ON video_library_template_versions
+      BEGIN
+        SELECT RAISE(ABORT, 'video_library_template_versions_immutable');
+      END;
+
+      CREATE TABLE IF NOT EXISTS video_project_library_bindings (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects(id) ON DELETE CASCADE,
+        series_id TEXT,
+        template_id TEXT,
+        template_version INTEGER,
+        binding_json TEXT NOT NULL CHECK(json_valid(binding_json)),
+        binding_hash TEXT NOT NULL CHECK(length(binding_hash) = 64),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_video_project_library_bindings_series
+        ON video_project_library_bindings(series_id);
+      CREATE INDEX IF NOT EXISTS idx_video_project_library_bindings_template
+        ON video_project_library_bindings(template_id, template_version);
+
+      CREATE TRIGGER IF NOT EXISTS video_project_library_bindings_immutable
+      BEFORE UPDATE OF binding_json, binding_hash
+      ON video_project_library_bindings
+      BEGIN
+        SELECT RAISE(ABORT, 'video_project_library_bindings_immutable');
+      END;
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

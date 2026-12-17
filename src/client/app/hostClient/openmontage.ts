@@ -105,6 +105,46 @@ import type {
   RenderOpenMontageLocalizationDubInput,
   RenderOpenMontageLocalizationDubResult,
 } from '../../../shared/openmontage/localizationDub'
+import type {
+  CreateOpenMontageLibraryAssetInput,
+  CreateOpenMontageLibrarySeriesInput,
+  CreateOpenMontageLibraryTemplateInput,
+  CreateOpenMontageProjectsBatchInput,
+  OpenMontageLibraryAssetRefInput,
+  OpenMontageLibraryCatalog,
+  OpenMontageProjectAssetAttachment,
+  OpenMontageProjectLibraryBindingView,
+  OpenMontageProjectSeriesAttachment,
+  OpenMontageProjectTemplateAttachment,
+  UpdateOpenMontageLibraryAssetInput,
+  UpdateOpenMontageLibrarySeriesInput,
+  UpdateOpenMontageLibraryTemplateInput,
+} from '../../../shared/openmontage/library'
+
+export type {
+  CreateOpenMontageLibraryAssetInput,
+  CreateOpenMontageLibrarySeriesInput,
+  CreateOpenMontageLibraryTemplateInput,
+  CreateOpenMontageProjectsBatchInput,
+  OpenMontageLibraryAsset,
+  OpenMontageLibraryAssetKind,
+  OpenMontageLibraryAssetRefInput,
+  OpenMontageLibraryAssetVersion,
+  OpenMontageLibraryCatalog,
+  OpenMontageLibrarySeries,
+  OpenMontageLibraryTemplate,
+  OpenMontageLibraryTemplateCostPolicy,
+  OpenMontageLibraryTemplateSettings,
+  OpenMontageLibraryTemplateVersion,
+  OpenMontageProjectAssetAttachment,
+  OpenMontageProjectLibraryBindingSnapshot,
+  OpenMontageProjectLibraryBindingView,
+  OpenMontageProjectSeriesAttachment,
+  OpenMontageProjectTemplateAttachment,
+  UpdateOpenMontageLibraryAssetInput,
+  UpdateOpenMontageLibrarySeriesInput,
+  UpdateOpenMontageLibraryTemplateInput,
+} from '../../../shared/openmontage/library'
 
 export type {
   ImportOpenMontageMediaPipelineProjectInput,
@@ -435,6 +475,9 @@ export interface OpenMontageProjectSettings {
   sourceAssetIds?: string[]
   providerPreferences?: Record<string, unknown>
   researchSources?: unknown[]
+  series?: OpenMontageProjectSeriesAttachment
+  template?: OpenMontageProjectTemplateAttachment
+  libraryAssets?: OpenMontageProjectAssetAttachment[]
 }
 
 export interface OpenMontageProjectRecord {
@@ -671,6 +714,7 @@ export interface OpenMontageSnapshot {
   activeRun: OpenMontageRunRecord | null
   costSummary?: OpenMontageCostSummary
   import?: OpenMontageProjectImportSummary
+  library?: OpenMontageProjectLibraryBindingView
   lastEventSeq: number
   paidCalls?: false
 }
@@ -733,18 +777,56 @@ export interface OpenMontageProjectListResult {
 export interface CreateOpenMontageProjectInput {
   clientRequestId: string
   title: string
-  pipeline: string
+  pipeline?: string
   topic?: string
   language?: string
   durationSec?: number
   aspectRatio?: string
   fps?: number
   budget?: OpenMontageBudget
+  seriesId?: string
+  templateId?: string
+  templateVersion?: number
+  libraryAssets?: OpenMontageLibraryAssetRefInput[]
 }
 
 export interface CreateOpenMontageProjectResult {
   project: OpenMontageProjectRecord
   snapshot: OpenMontageSnapshot
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export interface CreateOpenMontageProjectsBatchResult {
+  batchId: string
+  count: number
+  projects: OpenMontageProjectRecord[]
+  runStarted: false
+  library: {
+    hash: string
+    seriesId: string | null
+    templateId: string
+    templateVersion: number
+    assetCount: number
+  }
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export interface OpenMontageLibrarySeriesResult {
+  series: import('../../../shared/openmontage/library').OpenMontageLibrarySeries
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export interface OpenMontageLibraryAssetResult {
+  asset: import('../../../shared/openmontage/library').OpenMontageLibraryAsset
+  duplicate?: boolean
+  paidCalls?: false
+}
+
+export interface OpenMontageLibraryTemplateResult {
+  template: import('../../../shared/openmontage/library').OpenMontageLibraryTemplate
   duplicate?: boolean
   paidCalls?: false
 }
@@ -773,12 +855,63 @@ export function listOpenMontageProjects(input?: {
 }
 
 export function createOpenMontageProject(input: CreateOpenMontageProjectInput): Promise<CreateOpenMontageProjectResult> {
-  const { clientRequestId, ...fields } = input
+  return postOpenMontageWithClientRequestId<CreateOpenMontageProjectResult>('.openmontage.projects', input)
+}
+
+export function createOpenMontageProjectsBatch(
+  input: CreateOpenMontageProjectsBatchInput,
+): Promise<CreateOpenMontageProjectsBatchResult> {
+  return postOpenMontageWithClientRequestId<CreateOpenMontageProjectsBatchResult>('.openmontage.projects.batch', input)
+}
+
+export function getOpenMontageLibrary(): Promise<OpenMontageLibraryCatalog & { paidCalls?: false }> {
+  return apiFetch<OpenMontageLibraryCatalog & { paidCalls?: false }>('.openmontage.library')
+}
+
+export function createOpenMontageLibrarySeries(
+  input: CreateOpenMontageLibrarySeriesInput,
+): Promise<OpenMontageLibrarySeriesResult> {
+  return postOpenMontageWithClientRequestId<OpenMontageLibrarySeriesResult>('.openmontage.library.series', input)
+}
+
+export function updateOpenMontageLibrarySeries(
+  input: UpdateOpenMontageLibrarySeriesInput,
+): Promise<OpenMontageLibrarySeriesResult> {
+  return postOpenMontageWithClientRequestId<OpenMontageLibrarySeriesResult>('.openmontage.library.series.update', input)
+}
+
+export function createOpenMontageLibraryAsset(
+  input: CreateOpenMontageLibraryAssetInput,
+): Promise<OpenMontageLibraryAssetResult> {
+  return postOpenMontageWithClientRequestId<OpenMontageLibraryAssetResult>('.openmontage.library.asset', input)
+}
+
+export function updateOpenMontageLibraryAsset(
+  input: UpdateOpenMontageLibraryAssetInput,
+): Promise<OpenMontageLibraryAssetResult> {
+  return postOpenMontageWithClientRequestId<OpenMontageLibraryAssetResult>('.openmontage.library.asset.update', input)
+}
+
+export function createOpenMontageLibraryTemplate(
+  input: CreateOpenMontageLibraryTemplateInput,
+): Promise<OpenMontageLibraryTemplateResult> {
+  return postOpenMontageWithClientRequestId<OpenMontageLibraryTemplateResult>('.openmontage.library.template', input)
+}
+
+export function updateOpenMontageLibraryTemplate(
+  input: UpdateOpenMontageLibraryTemplateInput,
+): Promise<OpenMontageLibraryTemplateResult> {
+  return postOpenMontageWithClientRequestId<OpenMontageLibraryTemplateResult>('.openmontage.library.template.update', input)
+}
+
+function postOpenMontageWithClientRequestId<T>(path: string, input: { clientRequestId: string }): Promise<T> {
+  const record = input as unknown as Record<string, unknown>
+  const { clientRequestId, ...fields } = record
   const body: Record<string, unknown> = { clientRequestId }
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) body[key] = value
   }
-  return apiFetch<CreateOpenMontageProjectResult>('.openmontage.projects', {
+  return apiFetch<T>(path, {
     method: 'POST',
     body: JSON.stringify(body),
   })

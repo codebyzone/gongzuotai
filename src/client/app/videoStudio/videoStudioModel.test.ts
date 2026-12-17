@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { OpenMontagePipelineSummary, OpenMontageProjectRecord } from '../hostClient/openmontage'
+import type { OpenMontageLibraryAsset, OpenMontageLibraryTemplate, OpenMontagePipelineSummary, OpenMontageProjectRecord } from '../hostClient/openmontage'
 import {
+  applyLibraryTemplateToForm,
   createClientRequestId,
   defaultCreateVideoProjectForm,
   filterProjectsByQuery,
   formatBudget,
+  parseBatchTitles,
+  projectLibrarySummary,
   projectSpecSummary,
   projectStatusLabel,
   projectStatusTone,
+  selectedLibraryAssetRefs,
   validateCreateVideoProjectForm,
 } from './videoStudioModel'
 
@@ -48,7 +52,20 @@ describe('video studio model', () => {
   })
 
   it('validates create form fields against the Host API constraints', () => {
-    const valid = { title: '虚构项目', topic: '', pipeline: 'animated-explainer', language: 'zh-CN', durationSec: '36', aspectRatio: '9:16', fps: '30' }
+    const valid = {
+      title: '虚构项目',
+      topic: '',
+      pipeline: 'animated-explainer',
+      language: 'zh-CN',
+      durationSec: '36',
+      aspectRatio: '9:16',
+      fps: '30',
+      seriesId: '',
+      templateId: '',
+      libraryAssetIds: [],
+      batchMode: false,
+      batchTitles: '',
+    }
     expect(validateCreateVideoProjectForm(valid)).toBeNull()
     expect(validateCreateVideoProjectForm({ ...valid, title: '   ' })).toContain('标题')
     expect(validateCreateVideoProjectForm({ ...valid, pipeline: '' })).toContain('流水线')
@@ -83,5 +100,58 @@ describe('video studio model', () => {
     expect(formatBudget(project())).toBe('未设置预算上限')
     expect(formatBudget(project({ settings: { budget: { currency: 'CNY', capMinor: 1000, requirePaidApproval: true } } }))).toBe('10.00 CNY · 付费前需审批')
     expect(createClientRequestId().length).toBeGreaterThan(8)
+  })
+
+  it('applies versioned library template defaults and parses batch titles', () => {
+    const base = defaultCreateVideoProjectForm([])
+    const template = {
+      templateId: 'tpl-1',
+      name: '虚构竖屏模板',
+      pipeline: 'animated-explainer',
+      currentVersion: 2,
+      settings: { language: 'en-US', durationSec: 48, aspectRatio: '16:9', fps: 24 },
+    } as unknown as OpenMontageLibraryTemplate
+    const applied = applyLibraryTemplateToForm(base, template)
+    expect(applied).toMatchObject({
+      templateId: 'tpl-1',
+      pipeline: 'animated-explainer',
+      language: 'en-US',
+      durationSec: '48',
+      aspectRatio: '16:9',
+      fps: '24',
+    })
+    expect(applyLibraryTemplateToForm(applied, undefined).templateId).toBe('')
+    expect(parseBatchTitles(' 标题一 \n\n标题二\r\n  ')).toEqual(['标题一', '标题二'])
+    const batch = { ...base, templateId: 'tpl-1', batchMode: true, batchTitles: '' }
+    expect(validateCreateVideoProjectForm(batch)).toContain('至少一个')
+    expect(validateCreateVideoProjectForm({ ...batch, templateId: '' })).toContain('模板')
+    expect(validateCreateVideoProjectForm({ ...batch, batchTitles: '标题一\n标题二' })).toBeNull()
+    expect(validateCreateVideoProjectForm({ ...batch, batchTitles: Array.from({ length: 51 }, (_, i) => `标题${i}`).join('\n') })).toContain('50')
+    expect(validateCreateVideoProjectForm({ ...batch, batchTitles: '长'.repeat(201) })).toContain('200')
+  })
+
+  it('selects current version refs and summarizes library bindings', () => {
+    const assets = [
+      { assetId: 'asset-1', kind: 'character', name: '虚构角色', currentVersion: 3 },
+      { assetId: 'asset-2', kind: 'voice', name: '虚构音色', currentVersion: 1 },
+    ] as unknown as OpenMontageLibraryAsset[]
+    const form = { ...defaultCreateVideoProjectForm([]), libraryAssetIds: ['asset-2', 'asset-1', 'missing'] }
+    expect(selectedLibraryAssetRefs(form, assets)).toEqual([
+      { id: 'asset-1', version: 3 },
+      { id: 'asset-2', version: 1 },
+    ])
+    const linked = project({
+      settings: {
+        topic: '虚构主题',
+        series: { id: 'series-1', name: '虚构系列' },
+        template: { id: 'tpl-1', name: '竖屏模板', version: 2, pipeline: 'animated-explainer', contentHash: 'hash-abc' },
+        libraryAssets: [{ id: 'asset-1', version: 1, kind: 'character', name: '虚构角色', source: '原创', license: 'CC0' }],
+      },
+    })
+    expect(projectLibrarySummary(linked)).toBe('系列：虚构系列 · 模板：竖屏模板 v2 · 资产：1 项')
+    expect(projectLibrarySummary(project())).toBe('')
+    expect(filterProjectsByQuery([linked], 'hash-abc').map((item) => item.id)).toEqual(['proj-001'])
+    expect(filterProjectsByQuery([linked], 'CC0').map((item) => item.id)).toEqual(['proj-001'])
+    expect(filterProjectsByQuery([linked], '虚构系列').map((item) => item.id)).toEqual(['proj-001'])
   })
 })

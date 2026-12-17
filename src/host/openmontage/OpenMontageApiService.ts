@@ -77,6 +77,21 @@ import {
 } from './LocalizationDubImport'
 import type { LocalizationDubRenderer } from './LocalizationDubRenderer'
 import {
+  LibraryError,
+  LibraryService,
+  buildLibrarySettingsAttachment,
+  projectLibraryView,
+  type LibraryBindingInput,
+  type ResolvedLibraryBinding,
+} from './LibraryService'
+import type {
+  OpenMontageLibraryAssetKind,
+  OpenMontageLibraryAssetRefInput,
+  OpenMontageLibraryTemplateCostPolicy,
+  OpenMontageLibraryTemplateSettings,
+  OpenMontageProjectLibraryBindingSnapshot,
+} from '../../shared/openmontage/library'
+import {
   OPENMONTAGE_DUB_LANGUAGE_LABELS,
   OPENMONTAGE_LOCALIZATION_DUB_LABEL,
   OPENMONTAGE_LOCALIZATION_DUB_PIPELINE,
@@ -209,6 +224,65 @@ const UPDATE_KEYS = new Set([
   'providerPreferences',
   'researchSources',
   'settings',
+])
+const CREATE_LIBRARY_KEYS = ['seriesId', 'templateId', 'templateVersion', 'libraryAssets'] as const
+const CREATE_WITH_LIBRARY_KEYS = new Set([
+  ...CREATE_KEYS,
+  ...CREATE_LIBRARY_KEYS,
+])
+const BATCH_KEYS = new Set([
+  'clientRequestId',
+  'templateId',
+  'templateVersion',
+  'seriesId',
+  'libraryAssets',
+  'topic',
+  'items',
+])
+const BATCH_ITEM_KEYS = new Set(['title', 'topic'])
+const LIBRARY_REF_KEYS = new Set(['id', 'version'])
+const LIBRARY_SERIES_CREATE_KEYS = new Set(['clientRequestId', 'name', 'description'])
+const LIBRARY_SERIES_UPDATE_KEYS = new Set(['clientRequestId', 'id', 'name', 'description'])
+const LIBRARY_ASSET_CREATE_KEYS = new Set([
+  'clientRequestId',
+  'kind',
+  'name',
+  'description',
+  'source',
+  'license',
+  'licenseUrl',
+  'attribution',
+  'authorized',
+  'payload',
+])
+const LIBRARY_ASSET_UPDATE_KEYS = new Set([
+  'clientRequestId',
+  'id',
+  'name',
+  'description',
+  'source',
+  'license',
+  'licenseUrl',
+  'attribution',
+  'authorized',
+  'payload',
+])
+const LIBRARY_TEMPLATE_CREATE_KEYS = new Set([
+  'clientRequestId',
+  'name',
+  'pipeline',
+  'description',
+  'settings',
+  'costPolicy',
+])
+const LIBRARY_TEMPLATE_UPDATE_KEYS = new Set([
+  'clientRequestId',
+  'id',
+  'name',
+  'pipeline',
+  'description',
+  'settings',
+  'costPolicy',
 ])
 const SETTINGS_KEYS = new Set([
   'topic',
@@ -745,6 +819,20 @@ export function httpStatusForOpenMontageCode(code: string): number {
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
   if (code === 'SCREEN_DEMO_RENDER_FAILED') return 500
+  if (
+    code === 'LIBRARY_INVALID'
+    || code === 'LIBRARY_AUTHORIZATION_REQUIRED'
+    || code === 'LIBRARY_LICENSE_REQUIRED'
+    || code === 'LIBRARY_TEMPLATE_PIPELINE_MISMATCH'
+    || code === 'LIBRARY_BATCH_INVALID'
+  ) return 422
+  if (
+    code === 'LIBRARY_SERIES_NOT_FOUND'
+    || code === 'LIBRARY_ASSET_NOT_FOUND'
+    || code === 'LIBRARY_ASSET_VERSION_NOT_FOUND'
+    || code === 'LIBRARY_TEMPLATE_NOT_FOUND'
+    || code === 'LIBRARY_TEMPLATE_VERSION_NOT_FOUND'
+  ) return 404
   return 500
 }
 
@@ -779,6 +867,7 @@ export class OpenMontageApiService {
   private readonly clipPipeline?: ClipPipelineRenderer
   private readonly spokesperson?: SpokespersonRenderer
   private readonly localizationDub?: LocalizationDubRenderer
+  private readonly library: LibraryService
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -812,6 +901,7 @@ export class OpenMontageApiService {
     this.clipPipeline = options.clipPipeline
     this.spokesperson = options.spokesperson
     this.localizationDub = options.localizationDub
+    this.library = new LibraryService(this.repo)
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -1028,40 +1118,175 @@ export class OpenMontageApiService {
     }
   }
 
+  getLibraryCatalog(): OpenMontageApiResult {
+    return {
+      status: 200,
+      response: sanitizeForOutput({ ...this.library.getCatalog(), paidCalls: false }) as JsonObject,
+    }
+  }
+
+  createLibrarySeries(body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, LIBRARY_SERIES_CREATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    return this.runIdempotent('library.series.create', key, stripClientRequestId(allowed), undefined, () => {
+      try {
+        const series = this.library.createSeries({
+          name: allowed.name,
+          description: allowed.description,
+        })
+        return { status: 201, response: { series: sanitizeForOutput(series), paidCalls: false } }
+      } catch (cause) {
+        throw mapLibraryError(cause)
+      }
+    })
+  }
+
+  updateLibrarySeries(body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, LIBRARY_SERIES_UPDATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const id = requireNonEmptyString(allowed.id, 'id', 200)
+    return this.runIdempotent('library.series.update', key, stripClientRequestId(allowed), undefined, () => {
+      try {
+        const series = this.library.updateSeries(id, {
+          ...(allowed.name !== undefined ? { name: allowed.name } : {}),
+          ...(allowed.description !== undefined ? { description: allowed.description } : {}),
+        })
+        return { status: 200, response: { series: sanitizeForOutput(series), paidCalls: false } }
+      } catch (cause) {
+        throw mapLibraryError(cause)
+      }
+    })
+  }
+
+  createLibraryAsset(body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, LIBRARY_ASSET_CREATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    return this.runIdempotent('library.asset.create', key, stripClientRequestId(allowed), undefined, () => {
+      try {
+        const asset = this.library.createAsset({
+          kind: allowed.kind as OpenMontageLibraryAssetKind,
+          name: allowed.name as string,
+          description: allowed.description as string | undefined,
+          source: allowed.source as string,
+          license: allowed.license as string,
+          licenseUrl: allowed.licenseUrl as string | null | undefined,
+          attribution: allowed.attribution as string | undefined,
+          authorized: allowed.authorized as boolean,
+          payload: allowed.payload as Record<string, unknown> | undefined,
+        })
+        return { status: 201, response: { asset: sanitizeForOutput(asset), paidCalls: false } }
+      } catch (cause) {
+        throw mapLibraryError(cause)
+      }
+    })
+  }
+
+  updateLibraryAsset(body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, LIBRARY_ASSET_UPDATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const id = requireNonEmptyString(allowed.id, 'id', 200)
+    return this.runIdempotent('library.asset.update', key, stripClientRequestId(allowed), undefined, () => {
+      try {
+        const asset = this.library.updateAsset(id, {
+          ...(allowed.name !== undefined ? { name: allowed.name as string } : {}),
+          ...(allowed.description !== undefined ? { description: allowed.description as string } : {}),
+          ...(allowed.source !== undefined ? { source: allowed.source as string } : {}),
+          ...(allowed.license !== undefined ? { license: allowed.license as string } : {}),
+          ...(allowed.licenseUrl !== undefined ? { licenseUrl: allowed.licenseUrl as string | null } : {}),
+          ...(allowed.attribution !== undefined ? { attribution: allowed.attribution as string } : {}),
+          ...(allowed.authorized !== undefined ? { authorized: allowed.authorized as boolean } : {}),
+          ...(allowed.payload !== undefined ? { payload: allowed.payload as Record<string, unknown> } : {}),
+        })
+        return { status: 200, response: { asset: sanitizeForOutput(asset), paidCalls: false } }
+      } catch (cause) {
+        throw mapLibraryError(cause)
+      }
+    })
+  }
+
+  createLibraryTemplate(body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, LIBRARY_TEMPLATE_CREATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    return this.runIdempotent('library.template.create', key, stripClientRequestId(allowed), undefined, () => {
+      try {
+        const template = this.library.createTemplate({
+          name: allowed.name as string,
+          pipeline: allowed.pipeline as string,
+          description: allowed.description as string | undefined,
+          settings: allowed.settings as OpenMontageLibraryTemplateSettings | undefined,
+          costPolicy: allowed.costPolicy as OpenMontageLibraryTemplateCostPolicy | undefined,
+        })
+        return { status: 201, response: { template: sanitizeForOutput(template), paidCalls: false } }
+      } catch (cause) {
+        throw mapLibraryError(cause)
+      }
+    })
+  }
+
+  updateLibraryTemplate(body: JsonObject, clientRequestId: string): OpenMontageApiResult {
+    const allowed = assertAllowedObject(body, LIBRARY_TEMPLATE_UPDATE_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const id = requireNonEmptyString(allowed.id, 'id', 200)
+    return this.runIdempotent('library.template.update', key, stripClientRequestId(allowed), undefined, () => {
+      try {
+        const template = this.library.updateTemplate(id, {
+          ...(allowed.name !== undefined ? { name: allowed.name as string } : {}),
+          ...(allowed.pipeline !== undefined ? { pipeline: allowed.pipeline as string } : {}),
+          ...(allowed.description !== undefined ? { description: allowed.description as string } : {}),
+          ...(allowed.settings !== undefined ? { settings: allowed.settings as OpenMontageLibraryTemplateSettings } : {}),
+          ...(allowed.costPolicy !== undefined ? { costPolicy: allowed.costPolicy as OpenMontageLibraryTemplateCostPolicy } : {}),
+        })
+        return { status: 200, response: { template: sanitizeForOutput(template), paidCalls: false } }
+      } catch (cause) {
+        throw mapLibraryError(cause)
+      }
+    })
+  }
+
   async createProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
-    const allowed = assertAllowedObject(body, CREATE_KEYS, 'body')
+    const allowed = assertAllowedObject(body, CREATE_WITH_LIBRARY_KEYS, 'body')
     assertNoSecretKeys(allowed, 'body')
     const key = requireClientRequestId(clientRequestId)
     const title = requireNonEmptyString(allowed.title, 'title', 200)
-    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+    const bodyPipeline = allowed.pipeline === undefined
+      ? undefined
+      : requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (bodyPipeline !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(bodyPipeline)) {
       throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
     }
-    let manifestHash = ''
-    let manifestVersion: string | null = null
-    if (this.pipeline) {
-      try {
-        const loaded = this.pipeline.loadManifest(pipeline)
-        manifestHash = loaded.manifestHash
-        manifestVersion = loaded.view.version
-      } catch (cause) {
-        if (cause instanceof PipelineServiceError) {
-          if (cause.code === 'PIPELINE_NOT_FOUND') {
-            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
-          }
-          throw this.mapPipelineError(cause)
-        }
-        throw cause
-      }
-    }
-    const settings = this.buildSettingsPatch(allowed, {})
-    this.validateSourceAssets(settings.sourceAssetIds)
+    const libraryInput = this.parseLibraryBindingInput(allowed)
+    const bodySettings = this.buildSettingsPatch(allowed, {})
+    this.validateSourceAssets(bodySettings.sourceAssetIds)
     const requestPayload = {
       title,
-      pipeline,
-      settings,
+      pipeline: bodyPipeline ?? null,
+      settings: bodySettings,
+      library: libraryInput ?? null,
     }
     return this.runIdempotentAsync('project.create', key, requestPayload, undefined, async () => {
+      const resolved = this.resolveLibraryBinding(libraryInput)
+      const template = resolved?.binding.template ?? null
+      const pipeline = bodyPipeline ?? template?.pipeline
+      if (!pipeline) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 不能为空（也可以先选择带运行管线的模板）')
+      }
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(pipeline)) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'pipeline 包含不支持的字符')
+      }
+      if (bodyPipeline && template && template.pipeline !== bodyPipeline) {
+        throw new OpenMontageApiError('LIBRARY_TEMPLATE_PIPELINE_MISMATCH', `所选模板绑定的 pipeline 为 ${template.pipeline}，与提交的 ${bodyPipeline} 不一致`)
+      }
+      const templateSettings = template
+        ? this.buildSettingsPatch(deepCloneJson(template.settings) as unknown as JsonObject, {})
+        : {}
+      const settings = this.mergeProjectSettings(templateSettings, bodySettings, resolved?.binding ?? null)
+      const { manifestHash, manifestVersion } = this.resolvePipelineMeta(pipeline)
       const projectId = randomUUID()
       let workspaceInitialized = false
       if (this.workspace) {
@@ -1094,6 +1319,13 @@ export class OpenMontageApiService {
             status: 'draft',
             settings,
           })
+          if (resolved) {
+            this.repo.createProjectLibraryBinding({
+              projectId: created.id,
+              binding: resolved.binding,
+              hash: resolved.hash,
+            })
+          }
           this.repo.appendEvent({
             projectId: created.id,
             eventType: 'project.created',
@@ -1103,6 +1335,15 @@ export class OpenMontageApiService {
               manifestHash: created.manifestHash,
               revision: created.revision,
               workspaceInitialized,
+              ...(resolved
+                ? {
+                    libraryBindingHash: resolved.hash,
+                    seriesId: resolved.binding.series?.id ?? null,
+                    templateId: resolved.binding.template?.id ?? null,
+                    templateVersion: resolved.binding.template?.version ?? null,
+                    libraryAssetCount: resolved.binding.assets.length,
+                  }
+                : {}),
             },
           })
           return created
@@ -1126,6 +1367,250 @@ export class OpenMontageApiService {
         },
       }
     })
+  }
+
+  async createProjectsBatch(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, BATCH_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const templateId = requireNonEmptyString(allowed.templateId, 'templateId', 200)
+    const templateVersion = allowed.templateVersion === undefined
+      ? undefined
+      : requirePositiveInteger(allowed.templateVersion, 'templateVersion')
+    const libraryInput = this.parseLibraryBindingInput({
+      seriesId: allowed.seriesId,
+      templateId,
+      ...(templateVersion !== undefined ? { templateVersion } : {}),
+      libraryAssets: allowed.libraryAssets,
+    })
+    const rawItems = allowed.items
+    if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'items 必须包含 1 到 50 个待创建项目')
+    }
+    const defaultTopic = allowed.topic === undefined
+      ? undefined
+      : requireNonEmptyString(allowed.topic, 'topic', 4000)
+    const items = rawItems.map((raw, index) => {
+      const item = assertAllowedObject(raw, BATCH_ITEM_KEYS, `items[${index}]`)
+      const title = requireNonEmptyString(item.title, `items[${index}].title`, 200)
+      const topic = item.topic === undefined
+        ? undefined
+        : requireNonEmptyString(item.topic, `items[${index}].topic`, 4000)
+      return {
+        title,
+        ...(topic !== undefined ? { topic } : {}),
+      }
+    })
+    const requestPayload = {
+      templateId,
+      templateVersion: templateVersion ?? null,
+      seriesId: libraryInput?.seriesId ?? null,
+      libraryAssets: libraryInput?.libraryAssets ?? [],
+      topic: defaultTopic ?? null,
+      items,
+    }
+    return this.runIdempotentAsync('project.batch', key, requestPayload, undefined, async () => {
+      const resolved = this.resolveLibraryBinding(libraryInput)
+      if (!resolved || !resolved.binding.template) {
+        throw new OpenMontageApiError('LIBRARY_TEMPLATE_NOT_FOUND', '批量创建需要选择有效的模板')
+      }
+      const template = resolved.binding.template
+      const { manifestHash, manifestVersion } = this.resolvePipelineMeta(template.pipeline)
+      const templateSettings = this.buildSettingsPatch(deepCloneJson(template.settings) as unknown as JsonObject, {})
+      const batchId = randomUUID()
+      const plans = items.map((item) => {
+        const topic = item.topic ?? defaultTopic
+        const bodySettings = this.buildSettingsPatch(
+          topic !== undefined ? { topic } : {},
+          {},
+        )
+        const settings = this.mergeProjectSettings(templateSettings, bodySettings, resolved.binding)
+        return { id: randomUUID(), title: item.title, settings }
+      })
+      const initialized: string[] = []
+      if (this.workspace) {
+        try {
+          for (const plan of plans) {
+            await this.workspace.syncProject({
+              id: plan.id,
+              title: plan.title,
+              pipeline: template.pipeline,
+              engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+              manifestHash,
+              manifestVersion,
+              revision: 1,
+              settings: plan.settings,
+            })
+            initialized.push(plan.id)
+          }
+        } catch (cause) {
+          for (const id of initialized) {
+            try {
+              this.workspace.discardNewProject(id)
+            } catch {
+              // Best-effort cleanup before surfacing the workspace error.
+            }
+          }
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let projects: VideoProjectRecord[]
+      try {
+        projects = this.repo.runInTransaction(() => {
+          const createdList: VideoProjectRecord[] = []
+          for (const plan of plans) {
+            const created = this.repo.createProject({
+              id: plan.id,
+              title: plan.title,
+              pipeline: template.pipeline,
+              engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+              manifestHash,
+              agentKind: 'harness-headless',
+              status: 'draft',
+              settings: plan.settings,
+            })
+            this.repo.createProjectLibraryBinding({
+              projectId: created.id,
+              binding: resolved.binding,
+              hash: resolved.hash,
+            })
+            this.repo.appendEvent({
+              projectId: created.id,
+              eventType: 'project.created',
+              payload: {
+                title: created.title,
+                pipeline: created.pipeline,
+                manifestHash: created.manifestHash,
+                revision: created.revision,
+                workspaceInitialized: Boolean(this.workspace),
+                batchId,
+                libraryBindingHash: resolved.hash,
+                seriesId: resolved.binding.series?.id ?? null,
+                templateId: template.id,
+                templateVersion: template.version,
+                libraryAssetCount: resolved.binding.assets.length,
+              },
+            })
+            createdList.push(created)
+          }
+          return createdList
+        })
+      } catch (cause) {
+        for (const id of initialized) {
+          try {
+            this.workspace?.discardNewProject(id)
+          } catch {
+            // Best-effort cleanup after DB failure.
+          }
+        }
+        throw cause
+      }
+      return {
+        status: 201,
+        response: {
+          batchId,
+          count: projects.length,
+          projects: sanitizeForOutput(projects),
+          runStarted: false,
+          library: sanitizeForOutput({
+            hash: resolved.hash,
+            seriesId: resolved.binding.series?.id ?? null,
+            templateId: template.id,
+            templateVersion: template.version,
+            assetCount: resolved.binding.assets.length,
+          }),
+          paidCalls: false,
+        },
+      }
+    })
+  }
+
+  private parseLibraryBindingInput(source: JsonObject): LibraryBindingInput | null {
+    const input: LibraryBindingInput = {}
+    if (source.seriesId !== undefined) {
+      input.seriesId = requireNonEmptyString(source.seriesId, 'seriesId', 200)
+    }
+    if (source.templateId !== undefined) {
+      input.templateId = requireNonEmptyString(source.templateId, 'templateId', 200)
+    }
+    if (source.templateVersion !== undefined) {
+      if (input.templateId === undefined) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'templateVersion 需要同时提供 templateId')
+      }
+      input.templateVersion = requirePositiveInteger(source.templateVersion, 'templateVersion')
+    }
+    if (source.libraryAssets !== undefined) {
+      if (!Array.isArray(source.libraryAssets)) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'libraryAssets 必须是数组')
+      }
+      if (source.libraryAssets.length > 50) {
+        throw new OpenMontageApiError('VALIDATION_ERROR', 'libraryAssets 数量不能超过 50')
+      }
+      const refs: OpenMontageLibraryAssetRefInput[] = source.libraryAssets.map((raw, index) => {
+        const ref = assertAllowedObject(raw, LIBRARY_REF_KEYS, `libraryAssets[${index}]`)
+        const id = requireNonEmptyString(ref.id, `libraryAssets[${index}].id`, 200)
+        if (ref.version === undefined) return { id }
+        return { id, version: requirePositiveInteger(ref.version, `libraryAssets[${index}].version`) }
+      })
+      input.libraryAssets = refs
+    }
+    if (
+      input.seriesId === undefined
+      && input.templateId === undefined
+      && (input.libraryAssets === undefined || input.libraryAssets.length === 0)
+    ) {
+      return null
+    }
+    return input
+  }
+
+  private resolveLibraryBinding(input: LibraryBindingInput | null): ResolvedLibraryBinding | null {
+    if (!input) return null
+    try {
+      return this.library.resolveBinding(input)
+    } catch (cause) {
+      throw mapLibraryError(cause)
+    }
+  }
+
+  private mergeProjectSettings(
+    templateSettings: JsonObject,
+    bodySettings: JsonObject,
+    binding: OpenMontageProjectLibraryBindingSnapshot | null,
+  ): JsonObject {
+    const merged: JsonObject = { ...templateSettings, ...bodySettings }
+    if (isPlainObject(templateSettings.providerPreferences) && isPlainObject(bodySettings.providerPreferences)) {
+      merged.providerPreferences = {
+        ...templateSettings.providerPreferences,
+        ...bodySettings.providerPreferences,
+      }
+    }
+    if (binding) {
+      Object.assign(merged, buildLibrarySettingsAttachment(binding))
+    }
+    assertNoSecretKeys(merged, 'settings')
+    return merged
+  }
+
+  private resolvePipelineMeta(pipeline: string): { manifestHash: string; manifestVersion: string | null } {
+    let manifestHash = ''
+    let manifestVersion: string | null = null
+    if (this.pipeline) {
+      try {
+        const loaded = this.pipeline.loadManifest(pipeline)
+        manifestHash = loaded.manifestHash
+        manifestVersion = loaded.view.version
+      } catch (cause) {
+        if (cause instanceof PipelineServiceError) {
+          if (cause.code === 'PIPELINE_NOT_FOUND') {
+            throw new OpenMontageApiError('VALIDATION_ERROR', cause.message, 422, { reason: cause.code })
+          }
+          throw this.mapPipelineError(cause)
+        }
+        throw cause
+      }
+    }
+    return { manifestHash, manifestVersion }
   }
 
   async importProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
@@ -9537,6 +10022,7 @@ export function buildOpenMontageSnapshot(repo: VideoProjectRepository, projectId
   const projectImport = importRecord
     ? buildProjectImportSummary(importRecord, (assetId) => repo.assetReferenceAvailability(assetId))
     : null
+  const library = projectLibraryView(repo.getProjectLibraryBinding(projectId))
   const snapshot = {
     project,
     revision: project.revision,
@@ -9548,9 +10034,32 @@ export function buildOpenMontageSnapshot(repo: VideoProjectRepository, projectId
     activeRun,
     costSummary,
     ...(projectImport ? { import: projectImport } : {}),
+    ...(library ? { library } : {}),
     lastEventSeq: bounds.latest,
   }
   return sanitizeForOutput(snapshot) as JsonObject
+}
+
+function stripClientRequestId(body: JsonObject): JsonObject {
+  const { clientRequestId: _ignored, ...rest } = body
+  void _ignored
+  return rest
+}
+
+function deepCloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function mapLibraryError(cause: unknown): unknown {
+  if (cause instanceof LibraryError) {
+    return new OpenMontageApiError(
+      cause.code,
+      cause.message,
+      httpStatusForOpenMontageCode(cause.code),
+      cause.details,
+    )
+  }
+  return cause
 }
 
 function parseProjectImportSource(value: unknown) {
