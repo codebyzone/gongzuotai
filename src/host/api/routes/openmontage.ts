@@ -36,6 +36,7 @@ import { OpenMontageBackupError } from '../../openmontage/OpenMontageBackupServi
 import { redactBridgeText } from '../../openmontage/BridgeClient'
 import { startSse } from '../../textgen/sse'
 import { VideoProjectRepositoryError, type VideoProjectRepository } from '../../storage/videoProjectRepository'
+import { OpenMontageObservabilityError, OpenMontageResourceError } from '../../openmontage/OpenMontageObservability'
 
 type JsonObject = Record<string, unknown>
 type FetchHandler = (request: Request) => Promise<Response> | Response
@@ -45,6 +46,18 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
     return {
       status: cause.status,
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof OpenMontageResourceError) {
+    return {
+      status: 507,
+      body: { error: cause.message, code: cause.code, details: cause.details },
+    }
+  }
+  if (cause instanceof OpenMontageObservabilityError) {
+    return {
+      status: httpStatusForOpenMontageCode(cause.code),
+      body: { error: cause.message, code: cause.code },
     }
   }
   if (cause instanceof GzhVideoImportError) {
@@ -236,6 +249,63 @@ function requireBatchId(url: URL): string {
   return id
 }
 
+const HEAVY_POST_OPERATIONS: Record<string, string> = {
+  '/api/paipiange.openmontage.project.render.preview': 'project.render.preview',
+  '/api/paipiange.openmontage.project.render.aspect': 'project.render.aspect',
+  '/api/paipiange.openmontage.project.compose': 'project.compose',
+  '/api/paipiange.openmontage.project.delivery.export': 'project.delivery.export',
+  '/api/paipiange.openmontage.project.delivery.import-assets': 'project.delivery.import-assets',
+  '/api/paipiange.openmontage.project.run': 'project.run',
+  '/api/paipiange.openmontage.project.retry': 'project.retry',
+  '/api/paipiange.openmontage.project.research': 'project.research',
+  '/api/paipiange.openmontage.project.proposal': 'project.proposal',
+  '/api/paipiange.openmontage.project.script': 'project.script',
+  '/api/paipiange.openmontage.project.scene-plan': 'project.scene-plan',
+  '/api/paipiange.openmontage.project.assets': 'project.assets',
+  '/api/paipiange.openmontage.project.assets.regenerate': 'project.assets.regenerate',
+  '/api/paipiange.openmontage.project.edit': 'project.edit',
+  '/api/paipiange.openmontage.project.backup': 'project.backup',
+  '/api/paipiange.openmontage.project.restore': 'project.restore',
+  '/api/paipiange.openmontage.batch.start': 'batch.start',
+  '/api/paipiange.openmontage.comic.motion': 'comic.motion',
+  '/api/paipiange.openmontage.storybook.motion': 'storybook.motion',
+  '/api/paipiange.openmontage.github.promo.render': 'github.promo.render',
+  '/api/paipiange.openmontage.reference.preview': 'reference.preview',
+  '/api/paipiange.openmontage.screen.demo.render': 'screen.demo.render',
+  '/api/paipiange.openmontage.animation.render': 'animation.render',
+  '/api/paipiange.openmontage.animation.shot.redo': 'animation.shot.redo',
+  '/api/paipiange.openmontage.media.render': 'media.render',
+  '/api/paipiange.openmontage.clip.render': 'clip.render',
+  '/api/paipiange.openmontage.spokesperson.render': 'spokesperson.render',
+  '/api/paipiange.openmontage.localization.render': 'localization.render',
+}
+
+function recordPerformanceEvent(
+  repo: VideoProjectRepository,
+  projectId: string,
+  eventType: 'performance.operation' | 'performance.resource_blocked',
+  payload: Record<string, unknown>,
+): void {
+  if (!projectId) return
+  try {
+    if (!repo.getProject(projectId)) return
+    repo.appendEvent({ projectId, eventType, payload })
+  } catch {
+    // Observability projection must never break the API response.
+  }
+}
+
+async function extractCachedFlag(operation: string, response: Response): Promise<boolean> {
+  if (operation !== 'project.render.preview' && operation !== 'project.render.aspect') return false
+  if (!response.ok) return false
+  try {
+    const body = await response.clone().json() as { reused?: unknown }
+    return body?.reused === true
+  } catch {
+    return false
+  }
+}
+
 function wrapHandler(handler: (request: Request, url: URL) => Promise<Response> | Response): FetchHandler {
   return async (request) => {
     try {
@@ -325,13 +395,54 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     handler: (request: Request, url: URL) => Promise<Response> | Response,
   ) => register(path, methods, wrapHandler(async (request, url) => {
     const projectId = (url.searchParams.get('projectId') ?? url.searchParams.get('id') ?? '').trim()
-    if (pipeline && projectId) {
-      const project = repo.getProject(projectId)
-      if (project && /^[0-9a-f]{40}$/i.test(project.engineCommit)) {
-        return await pipeline.withEngineCommit(project.engineCommit, async () => await handler(request, url))
+    const operation = request.method === 'POST' ? HEAVY_POST_OPERATIONS[path] : undefined
+    const runHandler = async (): Promise<Response> => {
+      if (pipeline && projectId) {
+        const project = repo.getProject(projectId)
+        if (project && /^[0-9a-f]{40}$/i.test(project.engineCommit)) {
+          return await pipeline.withEngineCommit(project.engineCommit, async () => await handler(request, url))
+        }
+      }
+      return await handler(request, url)
+    }
+    if (!operation) return await runHandler()
+    const startedAt = Date.now()
+    const resourceGuard = deps.openmontageResourceGuard
+    if (resourceGuard) {
+      try {
+        await resourceGuard.assertAvailable(operation)
+      } catch (cause) {
+        if (cause instanceof OpenMontageResourceError) {
+          recordPerformanceEvent(repo, projectId, 'performance.resource_blocked', {
+            operation,
+            issues: cause.issues.map((issue) => ({ ...issue })),
+          })
+        }
+        throw cause
       }
     }
-    return await handler(request, url)
+    try {
+      const response = await runHandler()
+      const cached = await extractCachedFlag(operation, response)
+      recordPerformanceEvent(repo, projectId, 'performance.operation', {
+        operation,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        ok: response.ok,
+        status: response.status,
+        cached,
+      })
+      return response
+    } catch (cause) {
+      const failure = failurePayload(cause)
+      recordPerformanceEvent(repo, projectId, 'performance.operation', {
+        operation,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        ok: false,
+        status: failure.status,
+        cached: false,
+      })
+      throw cause
+    }
   }))
 
   const lifecycle = deps.openmontageLifecycle
@@ -401,6 +512,17 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
   route('/api/paipiange.openmontage.capabilities', ['GET'], async () => {
     const result = await api.getCapabilities()
     return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.diagnostics', ['GET'], async (_request, url) => {
+    const diagnostics = deps.openmontageDiagnostics
+    if (!diagnostics) {
+      throw new OpenMontageApiError('OBSERVABILITY_UNAVAILABLE', 'OpenMontage 本地诊断服务不可用', 503)
+    }
+    const rawProjectId = (url.searchParams.get('projectId') ?? url.searchParams.get('id') ?? '').trim()
+    if (rawProjectId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', '项目 ID 过长')
+    const result = await diagnostics.diagnose(rawProjectId || undefined)
+    return json(sanitizeForOutput(result), 200)
   })
 
   route('/api/paipiange.openmontage.pipelines', ['GET'], async (_request, url) => {

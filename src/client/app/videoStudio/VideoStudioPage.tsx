@@ -38,6 +38,7 @@ import { formatLocalTime, type ToastState } from '../primitives'
 import { ProjectEditorPanel } from './ProjectEditorPanel'
 import { ProposalReviewPanel } from './ProposalReviewPanel'
 import { CostPanel } from './CostPanel'
+import { ObservabilityPanel } from './ObservabilityPanel'
 import { DeliveryPanel } from './DeliveryPanel'
 import { PostProductionPanel } from './PostProductionPanel'
 import { ComicImportReviewPanel } from './ComicImportReviewPanel'
@@ -103,6 +104,7 @@ import {
 } from './videoStudioModel'
 import projectReviewStyles from './projectReview.css?raw'
 import costPanelStyles from './costPanel.css?raw'
+import observabilityStyles from './observability.css?raw'
 import deliveryPanelStyles from './deliveryPanel.css?raw'
 import gzhImportReviewStyles from './gzhImportReview.css?raw'
 import hotspotImportReviewStyles from './hotspotImportReview.css?raw'
@@ -449,6 +451,7 @@ export function VideoStudioPage({
       <style>{videoStudioStyles}</style>
       <style>{projectReviewStyles}</style>
       <style>{costPanelStyles}</style>
+      <style>{observabilityStyles}</style>
       <style>{postProductionStyles}</style>
       <style>{deliveryPanelStyles}</style>
       <style>{gzhImportReviewStyles}</style>
@@ -1371,6 +1374,12 @@ function ProjectDetailView({
             snapshot={snapshot}
             onToast={onToast}
             onRefresh={onRetry}
+          />
+
+          <ObservabilityPanel
+            key={`observability-${snapshot.project.id}`}
+            projectId={snapshot.project.id}
+            onToast={onToast}
           />
 
           <StoryEditorPanel

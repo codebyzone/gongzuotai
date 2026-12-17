@@ -1,0 +1,286 @@
+{
+  "version": "1.0",
+  "generatedAt": "2026-12-17T05:09:54.622Z",
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "nodeVersion": "v24.16.0",
+    "cpuCount": 20,
+    "loadAverage1m": 0,
+    "totalMemoryMb": 32598,
+    "freeMemoryMb": 18125,
+    "uptimeSeconds": 52792,
+    "openmontageEnabled": true,
+    "ffmpeg": "ffmpeg version 7.1-full_build-www.gyan.dev Copyright (c) 2000-2024 the FFmpeg developers"
+  },
+  "task": {
+    "operation": "project.render.preview",
+    "runtime": "local-ffmpeg",
+    "parameters": {
+      "width": 1280,
+      "height": 720,
+      "fps": 24,
+      "durationSeconds": 2,
+      "videoEncoder": "libx264",
+      "preset": "ultrafast",
+      "pixelFormat": "yuv420p",
+      "audioCodec": "aac",
+      "audioBitrate": "64k",
+      "source": "lavfi testsrc2 + sine 440Hz"
+    },
+    "measured": {
+      "durationMs": 118,
+      "outputBytes": 1599529,
+      "outputSha256": "bac6c4343a1d5aa69ddb0a8c6d4c2e1ad3d2848ba9701052f7ce8fa2d273f031",
+      "sourceSha256": "3165550943185410d927462babbb8bb6c46cd48d3b893ff71a48c7c7bdcdcb2c",
+      "ffprobe": {
+        "width": 1280,
+        "height": 720,
+        "frameRate": "24/1",
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "durationSeconds": 2,
+        "sizeBytes": 1599529
+      }
+    },
+    "ffmpegOutputFlags": [
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "64k",
+      "-shortest",
+      "-movflags",
+      "+faststart"
+    ]
+  },
+  "diagnostics": {
+    "scope": {
+      "kind": "project"
+    },
+    "resources": {
+      "checkedAt": "2026-12-17T05:09:54.622Z",
+      "policy": {
+        "minFreeDiskMb": 256,
+        "minFreeMemoryMb": 64,
+        "maxDiskScanEntries": 20000,
+        "maxEventsScanned": 5000
+      },
+      "disk": {
+        "ok": true,
+        "freeMb": 7216,
+        "totalMb": 265198,
+        "requiredFreeMb": 256,
+        "volumeRootKey": "storage"
+      },
+      "memory": {
+        "ok": true,
+        "freeMb": 18125,
+        "totalMb": 32598,
+        "requiredFreeMb": 64,
+        "cpuCount": 20,
+        "loadAverage1m": 0
+      },
+      "issues": [],
+      "sufficient": true
+    },
+    "stagePerformance": {
+      "eventsScanned": 2,
+      "eventsTotal": 2,
+      "eventsTruncated": false,
+      "stageRuns": 0,
+      "finishedStageRuns": 0,
+      "activeStageRuns": 0,
+      "totalStageDurationMs": 0,
+      "avgStageDurationMs": null,
+      "maxStageDurationMs": null,
+      "totalQueueWaitMs": 0,
+      "avgQueueWaitMs": null,
+      "maxQueueWaitMs": null,
+      "lastCompletedAt": null,
+      "recentStages": []
+    },
+    "cache": {
+      "assetEvents": 0,
+      "assetCachedHits": 0,
+      "assetGeneratedCount": 0,
+      "assetHitRate": null,
+      "renderOutputCount": 1,
+      "renderOutputBytes": 1599529,
+      "renderCreatedEvents": 1,
+      "renderReusedEvents": 0,
+      "renderReuseRate": 0
+    },
+    "storage": {
+      "measuredAt": "2026-12-17T05:09:54.626Z",
+      "totalBytes": 1599529,
+      "fileCount": 1,
+      "entryCount": 1,
+      "truncated": false,
+      "maxScanEntries": 20000,
+      "roots": [
+        {
+          "key": "projects",
+          "exists": true,
+          "bytes": 0,
+          "files": 0,
+          "truncated": false
+        },
+        {
+          "key": "exports",
+          "exists": true,
+          "bytes": 1599529,
+          "files": 1,
+          "truncated": false
+        },
+        {
+          "key": "logs",
+          "exists": true,
+          "bytes": 0,
+          "files": 0,
+          "truncated": false
+        },
+        {
+          "key": "backups",
+          "exists": true,
+          "bytes": 0,
+          "files": 0,
+          "truncated": false
+        }
+      ],
+      "renderOutputs": {
+        "count": 1,
+        "totalBytes": 1599529,
+        "byKind": {
+          "preview": 1
+        }
+      }
+    },
+    "tokens": {
+      "agent": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "totalTokens": 0,
+        "stageRunCount": 0
+      },
+      "textAdapter": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "totalTokens": 0,
+        "requests": 0,
+        "attempts": 0,
+        "lastUsedAt": null,
+        "logAvailable": false,
+        "logTruncated": false
+      },
+      "note": "Agent token 来自阶段事件 usage/totalUsage 最终值；文字适配器 token 来自本机脱敏 llm-usage.jsonl 的逐次尝试记录，二者不重复相加。"
+    },
+    "costs": {
+      "primaryCurrency": "USD",
+      "entryCount": 0,
+      "statusCounts": {},
+      "currencies": []
+    },
+    "operations": [
+      {
+        "operation": "project.render.preview",
+        "count": 1,
+        "okCount": 1,
+        "failureCount": 0,
+        "blockedCount": 0,
+        "cachedCount": 0,
+        "totalDurationMs": 118,
+        "avgDurationMs": 118,
+        "maxDurationMs": 118,
+        "lastAt": "2026-12-17T05:09:54.621Z"
+      }
+    ],
+    "resourceGuard": {
+      "blockedCount": 0,
+      "recentBlocks": []
+    },
+    "telemetry": {
+      "externalTransmission": false,
+      "paidCalls": false,
+      "remoteCalls": 0,
+      "networkUsed": false,
+      "note": "诊断完全在本机读取与聚合；默认不发送遥测、不上传项目、任务参数或日志，不发起付费或远程调用。"
+    },
+    "commercialization": {
+      "batch": {
+        "key": "batch",
+        "label": "本地可选批量生产",
+        "state": "available_local",
+        "enabled": true,
+        "networkUsed": false,
+        "description": "批量生产默认在本机逐项排队执行，不强制云化；远程供应商仍受费用保护与显式审批约束。"
+      },
+      "quota": {
+        "key": "quota",
+        "label": "配额与计费预留",
+        "state": "reserved",
+        "enforced": false,
+        "networkUsed": false,
+        "description": "仅预留接口与数据结构，当前不接入外部计费或配额上报；本地费用保护继续生效。"
+      },
+      "remoteWorker": {
+        "key": "remoteWorker",
+        "label": "远程 Worker 预留",
+        "state": "reserved",
+        "enabled": false,
+        "forcedCloud": false,
+        "networkUsed": false,
+        "description": "预留远程 Worker 扩展位，当前仅使用本机渲染与队列，不强制云化、不外发任务。"
+      }
+    },
+    "privacy": {
+      "redacted": true,
+      "containsAbsolutePaths": false,
+      "sensitiveValuesRedacted": true,
+      "note": "仅返回计数、耗时、布尔值、资源阈值与脱敏后的操作/阶段标识；不包含本机绝对路径、用户名、密钥、项目正文或模型提示词。"
+    },
+    "limits": {
+      "maxEventsScanned": 5000,
+      "maxDiskScanEntries": 20000,
+      "maxOperationRows": 50,
+      "maxRecentStages": 20
+    }
+  },
+  "resourceAbort": {
+    "operation": "project.render.preview",
+    "policy": {
+      "minFreeDiskMb": 1000000000,
+      "minFreeMemoryMb": 0,
+      "maxDiskScanEntries": 20000,
+      "maxEventsScanned": 5000
+    },
+    "realDiskFreeMb": 7216,
+    "realDiskTotalMb": 265198,
+    "sufficient": false,
+    "blocked": true,
+    "errorCode": "INSUFFICIENT_RESOURCES",
+    "issueCodes": [
+      "DISK_LOW"
+    ],
+    "blockingIssueCodes": [
+      "DISK_LOW"
+    ],
+    "paidCalls": false,
+    "remoteCalls": 0
+  },
+  "checks": {
+    "realFfmpegOutputValid": true,
+    "defaultDiagnosticsTelemetryDisabled": true,
+    "diagnosticsSanitizedNoAbsolutePaths": true,
+    "resourceAbortBlockedWithoutPaidOrRemoteCalls": true
+  }
+}

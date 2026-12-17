@@ -23,6 +23,7 @@ import type { OpenMontageInstaller } from '../../openmontage/OpenMontageInstalle
 import type { OpenMontageLifecycleService } from '../../openmontage/OpenMontageLifecycleService'
 import type { OpenMontageBackupService } from '../../openmontage/OpenMontageBackupService'
 import type { OpenMontageLlmAdapter } from '../../openmontage/OpenMontageLlmAdapter'
+import type { OpenMontageDiagnosticsService, OpenMontageResourceGuard } from '../../openmontage/OpenMontageObservability'
 import type { OpenMontageStageQueue } from '../../openmontage/OpenMontageStageQueue'
 import type { PipelineService } from '../../openmontage/PipelineService'
 import type { ProjectWorkspaceService } from '../../openmontage/ProjectWorkspace'
@@ -124,6 +125,10 @@ export type ApiDeps = {
   openmontageReferenceAnalysis?: ReferenceAnalysisService
   /** OpenMontage text-step LLM adapter (text-only capability probe and decision log). */
   openmontageLlm?: OpenMontageLlmAdapter
+  /** Local resource guard used by heavy OpenMontage routes and stage runs. */
+  openmontageResourceGuard?: OpenMontageResourceGuard
+  /** Local-only OpenMontage diagnostics service (performance, cache, storage, tokens, costs). */
+  openmontageDiagnostics?: OpenMontageDiagnosticsService
 }
 
 type FetchHandler = (request: Request) => Promise<Response> | Response

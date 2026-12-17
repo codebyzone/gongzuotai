@@ -7,9 +7,9 @@
 
 - 当前阶段：M7 测试、安装与产品化（M0–M6 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01–T58
+- 已完成任务：T01–T59
 - 进行中任务：无
-- 下一可执行任务：T59（性能、可观测性与商业化预留）
+- 下一可执行任务：T60（最终总验收与交接）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -20,7 +20,7 @@
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
 | M5 跨工坊联动 | 已完成 | T39–T44 全部通过 |
 | M6 高级视频 AI 功能 | 已完成 | T45–T53 全部通过 |
-| M7 测试、安装与产品化 | 进行中 | T54–T58 已通过，T59–T60 待执行 |
+| M7 测试、安装与产品化 | 进行中 | T54–T59 已通过，T60 待执行 |
 
 ---
 
@@ -2499,3 +2499,40 @@
   - 下一可执行任务：T59（性能、可观测性与商业化预留）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T58；未 push）
+
+## T59 — 性能、可观测性与商业化预留（2026-12-17）
+
+- 状态：已完成，真实基准/诊断/资源中止/UI 布局与全量回归通过
+- 实施内容：
+  - 新增 `src/shared/openmontage/observability.ts`：资源策略默认值（可用磁盘 ≥ 256 MB、可用内存 ≥ 64 MB、磁盘扫描 20,000 项、事件扫描 5,000 条，支持环境变量覆盖）、诊断响应结构、商用预留结构与错误码类型。
+  - 新增 `src/host/openmontage/OpenMontageObservability.ts`：真实 `statfs`/系统空闲内存资源守卫（`DISK_LOW`/`MEMORY_LOW` 阻断、`PROBE_FAILED` 降级非阻断，`INSUFFICIENT_RESOURCES` 错误脱敏且不含绝对路径）；本地诊断聚合真实环境、资源读数、阶段耗时/排队、缓存命中、磁盘与渲染输出、token、费用/预算、重操作耗时与资源中止、遥测声明、商业化预留与隐私说明；事件与磁盘扫描有上界、超出标记截断、不跟随符号链接。
+  - 修改 `src/host/openmontage/OpenMontageStageQueue.ts`、`OpenMontageLlmAdapter.ts`、`OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：阶段启动前资源检查不足即中止并记录 `INSUFFICIENT_RESOURCES`/`performance.resource_blocked`；记录真实 `queueWaitMs`、`durationMs`、Agent token；重操作 POST 经过资源保护并返回 507，健康检查不经过重操作保护；新增 `GET /api/paipiange.openmontage.diagnostics`（输出脱敏）。
+  - 修改 `src/client/app/hostClient/openmontage.ts`、`src/client/app/videoStudio/projectReviewModel.ts`、`VideoStudioPage.tsx`；新增 `ObservabilityPanel.tsx`、`observabilityPanelModel.ts`、`observability.css`：费用面板下展示本地诊断、刷新与复制脱敏摘要、资源/阶段/缓存/费用/Token/磁盘/商业化预留/隐私区块与中文错误解释；样式限定 `.pa-root`，暖棕金、44px 主按钮、可见焦点、容器查询表格转卡片、减少动画禁用过渡。
+  - 新增 `src/host/openmontage/OpenMontageObservability.test.ts`（5 tests）、`src/client/app/videoStudio/observabilityPanelUi.test.tsx`（3 tests）；更新 `OpenMontageStageQueue.test.ts`（新增 2 tests，共 23）、`HostApi.e2e.test.ts`（新增 1 e2e test）。
+  - 新增 `docs/openmontage/evidence/T59/COMMANDS.md`、`verify_observability_t59.real.ts`、`vitest.real.config.ts`、`benchmark-report.json`、`ui-report.json`；更新 `docs/openmontage/USER_GUIDE.md`、`CHANGELOG.md`；仅将 `IMPLEMENTATION.md` T59 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm exec vitest run src/host/openmontage/OpenMontageObservability.test.ts src/host/openmontage/OpenMontageStageQueue.test.ts src/client/app/videoStudio/observabilityPanelUi.test.tsx --reporter=dot`
+  - `pnpm exec vitest run src/host/openmontage/HostApi.e2e.test.ts -t "exposes sanitized local diagnostics" --reporter=dot`
+  - `pnpm exec vitest run --config docs/openmontage/evidence/T59/vitest.real.config.ts --retry 0 --reporter=dot`
+  - `pnpm typecheck`；`pnpm build`；`pnpm sbom:check`；Windows Edge 无头布局检查（1280×774 / 390×844 / 减少动画）
+  - `PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot`；`bash scripts/deploy.sh`；重启本机 Harness
+- 测试结果（退出码及关键输出）：
+  - 聚焦测试：3 files / 31 tests passed（资源策略与诊断 5、阶段队列 23、UI 3）；HostApi e2e 诊断测试 1 passed | 19 skipped。
+  - 真实基准脚本 PASS：真实 FFmpeg 本地渲染 1280×720 / 24fps / 2s / libx264 ultrafast / AAC 64k，耗时 117 ms，输出 1,599,529 bytes，ffprobe 校验 h264/aac/1280×720/24/1/2s；真实环境 win32 x64、Node v24.16.0、20 CPU、内存 32,598 MB（空闲 18,148 MB）、磁盘 265,198 MB（空闲 7,217 MB）、FFmpeg 7.1；诊断遥测全禁用（`externalTransmission: false`、`paidCalls: false`、`remoteCalls: 0`）、隐私 `redacted: true`/`containsAbsolutePaths: false`/`sensitiveValuesRedacted: true`；阈值 1,000,000,000 MB 触发真实 `DISK_LOW` 与 `INSUFFICIENT_RESOURCES` 中止，不含本机路径；商业化预留远程 Worker `reserved`/禁用/`forcedCloud: false`。
+  - e2e 资源中止与 Host 响应性：资源探测挂起期间 `/api/paipiange.health` 仍 200；低磁盘后重操作 POST 返回 507 `INSUFFICIENT_RESOURCES`；随后 `openmontage.diagnostics` 返回 200 项目范围脱敏诊断、中止记录与操作阻塞计数 1；全局诊断、404 与 401 符合预期。
+  - UI 布局检查报告 `ui-report.json` 全部检查为 true：1280×774 无横向溢出、状态卡 4 列、按钮 44px；390×844 无溢出、1 列、按钮 295×44、表格转卡片；减少动画下过渡 0s；遥测横幅可见。
+  - `pnpm typecheck` 退出码 0；`pnpm build` 退出码 0（仅既有 chunk 体积警告）；`lib/client.js` 12,593.88 kB、`lib/index.js` 4,063.12 kB、`lib/index.d.ts` 202.91 kB；`pnpm sbom:check` PASS（255 npm + 12 审计组件 = 267）。
+  - 离线全量：`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot` 退出码 0；Test Files `213 passed | 1 skipped (214)`，Tests `1611 passed | 2 skipped (1613)`，耗时 389.22s；无失败，跳过项与基线一致。
+  - 实机部署：`bash scripts/deploy.sh` 退出码 0（Electron 44.11.5 / ABI 149，`[verify] better-sqlite3 OK, result = 42`、`[verify] dsh-paipiange OK, version = 0.5.3`，本地 Node ABI 已恢复）；重启脚本因快捷方式编码未在 40s 内确认，改用 `Start-Process 'D:\software\dsh\DeepSeek Harness.exe'` 重启成功（5 个 Harness 进程）。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T59/COMMANDS.md`
+  - `docs/openmontage/evidence/T59/benchmark-report.json`
+  - `docs/openmontage/evidence/T59/ui-report.json`
+  - `docs/openmontage/evidence/T59/verify_observability_t59.real.ts`
+- 费用与远端任务记录：全程未调用付费 API、未发起远端任务、未使用真实密钥、未发布 npm、未 push；基准为本地 FFmpeg/FFprobe、临时 SQLite 与真实系统资源探测，报告已脱敏不含本机路径/项目标题/文件名。
+- 已知限制与后续事项：
+  - 遥测仅保留本地诊断视图，无任何默认外发；可选的远程 Worker、配额与批量仅做数据结构预留，未实现云端执行，诊断明确显示禁用/未启用，不强制云化。
+  - 磁盘/内存阈值为本机进程级只读探测，不替代操作系统配额或容器 cgroup 配额；失败探测降级为非阻断并记录问题，不自动重试。
+  - 下一可执行任务：T60（最终总验收与交接）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T59；未 push）

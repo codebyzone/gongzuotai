@@ -1,0 +1,115 @@
+{
+  "checkedAt": "2026-12-17T05:12:05.211Z",
+  "htmlFixtureSha256": "52dedd4b13a9e7e11f3bdc056c625ba600f0460ae34dbf40ff43ecce9f6d9ba1",
+  "checks": {
+    "noHorizontalOverflowDesktop": true,
+    "noHorizontalOverflowNarrow": true,
+    "desktopStatGridHasFourColumns": true,
+    "narrowStatGridCollapses": true,
+    "primaryButtonsAtLeast44px": true,
+    "reducedMotionDisablesTransitions": true,
+    "telemetryBannerVisible": true,
+    "noTableHorizontalOverflow": true
+  },
+  "views": {
+    "desktop": {
+      "label": "1280x774",
+      "reducedMotion": false,
+      "viewport": {
+        "width": 1280,
+        "height": 774
+      },
+      "docScrollWidth": 1265,
+      "bodyScrollWidth": 1265,
+      "horizontalOverflow": false,
+      "panelWidth": 1217,
+      "statusGridColumns": 4,
+      "buttons": [
+        {
+          "text": "复制脱敏诊断摘要",
+          "height": 44,
+          "width": 126,
+          "transitionDuration": "0.14s, 0.14s, 0.14s"
+        },
+        {
+          "text": "刷新本地诊断",
+          "height": 44,
+          "width": 101,
+          "transitionDuration": "0.14s, 0.14s, 0.14s"
+        }
+      ],
+      "buttonMinHeight": 44,
+      "panelTransitionDuration": "0s",
+      "tableWrapWidth": 1185,
+      "tableWrapOverflow": false,
+      "title": "性能、资源与本地诊断",
+      "hasTelemetryBanner": true
+    },
+    "narrow": {
+      "label": "390x844",
+      "reducedMotion": false,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "horizontalOverflow": false,
+      "panelWidth": 327,
+      "statusGridColumns": 1,
+      "buttons": [
+        {
+          "text": "复制脱敏诊断摘要",
+          "height": 44,
+          "width": 295,
+          "transitionDuration": "0.14s, 0.14s, 0.14s"
+        },
+        {
+          "text": "刷新本地诊断",
+          "height": 44,
+          "width": 295,
+          "transitionDuration": "0.14s, 0.14s, 0.14s"
+        }
+      ],
+      "buttonMinHeight": 44,
+      "panelTransitionDuration": "0s",
+      "tableWrapWidth": 295,
+      "tableWrapOverflow": false,
+      "title": "性能、资源与本地诊断",
+      "hasTelemetryBanner": true
+    },
+    "reduced": {
+      "label": "1280x774 reduced-motion",
+      "reducedMotion": true,
+      "viewport": {
+        "width": 1280,
+        "height": 774
+      },
+      "docScrollWidth": 1265,
+      "bodyScrollWidth": 1265,
+      "horizontalOverflow": false,
+      "panelWidth": 1217,
+      "statusGridColumns": 4,
+      "buttons": [
+        {
+          "text": "复制脱敏诊断摘要",
+          "height": 44,
+          "width": 126,
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "刷新本地诊断",
+          "height": 44,
+          "width": 101,
+          "transitionDuration": "0s"
+        }
+      ],
+      "buttonMinHeight": 44,
+      "panelTransitionDuration": "0s",
+      "tableWrapWidth": 1185,
+      "tableWrapOverflow": false,
+      "title": "性能、资源与本地诊断",
+      "hasTelemetryBanner": true
+    }
+  }
+}

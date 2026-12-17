@@ -15,6 +15,8 @@ import {
   type VideoStageStatus,
 } from '../storage/videoProjectRepository'
 import type { TaskKind, TaskRecord, TaskRepository } from '../storage/taskRepository'
+import type { OpenMontageTokenTotals } from '../../shared/openmontage/observability'
+import { OpenMontageResourceError, type OpenMontageResourceGuard } from './OpenMontageObservability'
 
 export const OPENMONTAGE_STAGE_TASK_KIND = 'openmontage-stage' as const satisfies TaskKind
 
@@ -62,6 +64,7 @@ export interface OpenMontageStageQueueOptions {
   now?: () => Date
   workerPrefix?: string
   contextProvider?: StageContextProvider
+  resourceGuard?: OpenMontageResourceGuard
 }
 
 interface ProgressState {
@@ -79,6 +82,7 @@ export class OpenMontageStageQueue {
   private readonly now: () => Date
   private readonly workerPrefix: string
   private readonly contextProvider: StageContextProvider | null
+  private readonly resourceGuard: OpenMontageResourceGuard | null
   private attachedQueue: GenerationQueue | null = null
 
   constructor(options: OpenMontageStageQueueOptions) {
@@ -90,6 +94,7 @@ export class OpenMontageStageQueue {
     this.renewIntervalMs = options.renewIntervalMs ?? 10_000
     this.workerPrefix = options.workerPrefix ?? 'openmontage-worker'
     this.contextProvider = options.contextProvider ?? null
+    this.resourceGuard = options.resourceGuard ?? null
     if (!Number.isFinite(this.leaseDurationMs) || this.leaseDurationMs <= 0) {
       throw new OpenMontageStageError('VALIDATION_ERROR', 'leaseDurationMs 必须为正数')
     }
@@ -306,6 +311,62 @@ export class OpenMontageStageQueue {
 
     const startedAt = this.now()
     const startedAtMs = startedAt.getTime()
+    const queueWaitMs = computeQueueWaitMs(task.createdAt, startedAtMs)
+    if (this.resourceGuard) {
+      try {
+        await this.resourceGuard.assertAvailable('stage.run')
+      } catch (cause) {
+        if (!(cause instanceof OpenMontageResourceError)) throw cause
+        const message = redactBridgeText(cause.message).slice(0, 500)
+        const zeroUsage = createZeroTokenTotals()
+        const issues = cause.issues.map((issue) => ({ ...issue }))
+        try {
+          this.repo.runInTransaction(() => {
+            this.repo.transitionStage({
+              projectId: payload.projectId,
+              stageKey: payload.stageKey,
+              stageRevision: payload.stageRevision,
+              status: 'failed',
+              fromStatus: STARTABLE_STAGE_STATUSES,
+              taskId: task.id,
+              errorCode: 'INSUFFICIENT_RESOURCES',
+              event: {
+                eventType: 'stage.failed',
+                payload: {
+                  stageKey: payload.stageKey,
+                  stageRevision: payload.stageRevision,
+                  taskId: task.id,
+                  errorCode: 'INSUFFICIENT_RESOURCES',
+                  message,
+                  durationMs: 0,
+                  queueWaitMs,
+                  usage: zeroUsage,
+                },
+              },
+            })
+            this.repo.appendEvent({
+              projectId: payload.projectId,
+              eventType: 'performance.resource_blocked',
+              payload: { operation: 'stage.run', issues },
+            })
+            this.moveProjectStatus(payload.projectId, STARTABLE_PROJECT_STATUSES, 'failed', { currentStage: payload.stageKey })
+          })
+        } catch {
+          // Best-effort stage projection; the resource failure is still reported to the queue.
+        }
+        throw new QueueTaskError(message, 'INSUFFICIENT_RESOURCES', false, {
+          outcome: 'failed',
+          projectId: payload.projectId,
+          stageKey: payload.stageKey,
+          stageRevision: payload.stageRevision,
+          elapsedMs: 0,
+          durationMs: 0,
+          queueWaitMs,
+          usage: zeroUsage,
+          issues,
+        })
+      }
+    }
     const workerId = `${this.workerPrefix}:${task.id}:${task.attempt}:${randomUUID()}`
     let run: VideoRunRecord
     try {
@@ -359,6 +420,7 @@ export class OpenMontageStageQueue {
               stageRevision: payload.stageRevision,
               taskId: task.id,
               attempt: task.attempt,
+              queueWaitMs,
             },
           },
         })
@@ -381,6 +443,7 @@ export class OpenMontageStageQueue {
     }
 
     const controller = new AbortController()
+    const agentUsage = createZeroTokenTotals()
     let finished = false
     let leaseLost = false
     let timer: ReturnType<typeof setInterval> | null = null
@@ -478,6 +541,7 @@ export class OpenMontageStageQueue {
         progress.lastEventType = typeof event?.type === 'string'
           ? redactBridgeText(event.type).slice(0, 80)
           : null
+        absorbAgentUsage(event, agentUsage)
         reportProgress()
       })
     } catch (cause) {
@@ -560,12 +624,16 @@ export class OpenMontageStageQueue {
     if (!normalized.ok) runnerErrorMessage = 'OpenMontage Agent 返回了无效的阶段结果'
 
     const elapsedMs = Math.max(0, this.now().getTime() - startedAtMs)
+    const usage = { ...agentUsage }
     const baseResult = {
       projectId: payload.projectId,
       stageKey: payload.stageKey,
       stageRevision: payload.stageRevision,
       runId: run.runId,
       elapsedMs,
+      durationMs: elapsedMs,
+      queueWaitMs,
+      usage,
     }
 
     if (outcome.type === 'completed') {
@@ -588,6 +656,9 @@ export class OpenMontageStageQueue {
               stageRevision: payload.stageRevision,
               taskId: task.id,
               checkpointRef,
+              durationMs: elapsedMs,
+              queueWaitMs,
+              usage,
             },
           },
         })
@@ -617,6 +688,9 @@ export class OpenMontageStageQueue {
               stageRevision: payload.stageRevision,
               taskId: task.id,
               checkpointRef,
+              durationMs: elapsedMs,
+              queueWaitMs,
+              usage,
             },
           },
         })
@@ -645,6 +719,9 @@ export class OpenMontageStageQueue {
               stageRevision: payload.stageRevision,
               taskId: task.id,
               reason,
+              durationMs: elapsedMs,
+              queueWaitMs,
+              usage,
             },
           },
         })
@@ -679,6 +756,9 @@ export class OpenMontageStageQueue {
             taskId: task.id,
             errorCode: code,
             message,
+            durationMs: elapsedMs,
+            queueWaitMs,
+            usage,
           },
         },
       })
@@ -841,4 +921,56 @@ function normalizeStageOutcome(value: unknown):
 function normalizeErrorCode(code: string): string {
   const cleaned = code.trim().replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 80)
   return cleaned || 'openmontage_failed'
+}
+
+function createZeroTokenTotals(): OpenMontageTokenTotals {
+  return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }
+}
+
+function queueNonNegativeInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+}
+
+function tokenTotalsFrom(value: unknown): OpenMontageTokenTotals | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const inputTokens = queueNonNegativeInt(record.inputTokens)
+  const outputTokens = queueNonNegativeInt(record.outputTokens)
+  const cacheReadTokens = queueNonNegativeInt(record.cacheReadTokens)
+  const cacheWriteTokens = queueNonNegativeInt(record.cacheWriteTokens)
+  if (!inputTokens && !outputTokens && !cacheReadTokens && !cacheWriteTokens) return null
+  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens: inputTokens + outputTokens }
+}
+
+function absorbAgentUsage(event: unknown, target: OpenMontageTokenTotals): void {
+  if (!event || typeof event !== 'object') return
+  const typed = event as { type?: unknown; payload?: unknown }
+  const eventType = typeof typed.type === 'string' ? typed.type : ''
+  if (eventType !== 'agent.usage' && eventType !== 'agent.completed' && eventType !== 'agent.final') return
+  if (!typed.payload || typeof typed.payload !== 'object' || Array.isArray(typed.payload)) return
+  const payload = typed.payload as Record<string, unknown>
+  if (eventType === 'agent.usage') {
+    const total = tokenTotalsFrom(payload.totalUsage)
+    if (total) {
+      Object.assign(target, total)
+      return
+    }
+    const step = tokenTotalsFrom(payload.usage)
+    if (step) {
+      target.inputTokens += step.inputTokens
+      target.outputTokens += step.outputTokens
+      target.cacheReadTokens += step.cacheReadTokens
+      target.cacheWriteTokens += step.cacheWriteTokens
+      target.totalTokens = target.inputTokens + target.outputTokens
+    }
+    return
+  }
+  const usage = tokenTotalsFrom(payload.usage)
+  if (usage) Object.assign(target, usage)
+}
+
+function computeQueueWaitMs(taskCreatedAt: string, startedAtMs: number): number {
+  const createdMs = Date.parse(taskCreatedAt)
+  if (!Number.isFinite(createdMs)) return 0
+  return Math.max(0, startedAtMs - createdMs)
 }

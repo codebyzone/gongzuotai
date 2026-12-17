@@ -189,6 +189,10 @@ export class OpenMontageLlmAdapter {
     return [...this.decisions]
   }
 
+  getUsageLogPath(): string | null {
+    return this.usageLogPath
+  }
+
   /**
    * Probe the configured provider route/model. When the persisted config has
    * changed since the previous probe, the cache is invalidated, a fresh probe

@@ -17,8 +17,23 @@ import type {
   OpenMontageRenderSourceSummary,
 } from '../../../shared/openmontage/batch'
 import type { OpenMontagePlatformSupport } from '../../../shared/openmontage/platformSupport'
+import type { OpenMontageDiagnosticsResponse } from '../../../shared/openmontage/observability'
 
 export type { OpenMontagePlatformSupport, OpenMontagePlatformSupportStatus } from '../../../shared/openmontage/platformSupport'
+export type {
+  OpenMontageCacheStats,
+  OpenMontageCommercialReservation,
+  OpenMontageCostSummary as OpenMontageDiagnosticsCostSummary,
+  OpenMontageDiagnosticsResponse,
+  OpenMontageOperationMetric,
+  OpenMontageResourceGuardStats,
+  OpenMontageResourceIssue,
+  OpenMontageResourcePolicy,
+  OpenMontageResourceSnapshot,
+  OpenMontageStagePerformance,
+  OpenMontageStorageStats,
+  OpenMontageTokenUsageSummary,
+} from '../../../shared/openmontage/observability'
 
 export type {
   OpenMontageBatchStatus,
@@ -3125,4 +3140,9 @@ export function openMontageRenderOutputMediaUrl(
   const params = new URLSearchParams({ projectId, outputId })
   if (options?.download) params.set('download', '1')
   return `${BASE}.openmontage.project.render.media?${params.toString()}`
+}
+
+export function getOpenMontageDiagnostics(projectId?: string): Promise<OpenMontageDiagnosticsResponse> {
+  const params = projectId ? new URLSearchParams({ projectId }) : null
+  return apiFetch<OpenMontageDiagnosticsResponse>(`.openmontage.diagnostics${params ? `?${params.toString()}` : ''}`)
 }

@@ -599,6 +599,7 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
+  if (code === 'INSUFFICIENT_RESOURCES') return 507
   if (code === 'BATCH_INVALID' || code === 'BATCH_BUDGET_INVALID' || code === 'RENDER_INVALID_INPUT' || code === 'RENDER_INVALID_ASPECT' || code === 'RENDER_RUNTIME_UNVERIFIED' || code === 'RENDER_RUNTIME_UNKNOWN') return 422
   if (code === 'BATCH_NOT_FOUND' || code === 'RENDER_OUTPUT_NOT_FOUND' || code === 'RENDER_OUTPUT_FILE_MISSING') return 404
   if (code === 'BATCH_PROJECT_CONFLICT' || code === 'BATCH_BUDGET_CONFLICT' || code === 'BATCH_PROJECT_UNAVAILABLE' || code === 'RENDER_OUTPUT_NOT_READY') return 409

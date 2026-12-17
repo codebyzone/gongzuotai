@@ -687,6 +687,20 @@ export function describeOpenMontageError(cause: unknown, fallback = '请求失�
     case 'DELIVERY_WORKSPACE_UNAVAILABLE':
     case 'DELIVERY_SERVICE_UNAVAILABLE':
       return { ...base, title: '成片交付服务不可用', hint: '请确认 OpenMontage 工作区与本地交付服务已就绪后重试。' }
+    case 'INSUFFICIENT_RESOURCES':
+      return {
+        ...base,
+        title: '本机资源不足，已中止重操作',
+        hint: '请释放磁盘空间或内存后重试；可在诊断面板查看真实资源读数与阈值。',
+      }
+    case 'OBSERVABILITY_UNAVAILABLE':
+      return {
+        ...base,
+        title: '本地诊断服务不可用',
+        hint: '请确认 OpenMontage 本地仓库与诊断服务已初始化后重试。',
+      }
+    case 'PROJECT_NOT_FOUND':
+      return { ...base, title: '视频项目不存在', hint: '请刷新项目列表确认项目未被删除。', requiresRefresh: true }
     default:
       return base
   }

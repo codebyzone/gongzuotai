@@ -48,6 +48,7 @@ import { AgentRunnerError, type AgentRunner } from './openmontage/AgentRunner'
 import { HarnessHeadlessAgentRunner } from './openmontage/HarnessHeadlessAgentRunner'
 import { OpenMontageLlmAdapter } from './openmontage/OpenMontageLlmAdapter'
 import { OpenMontageStageQueue } from './openmontage/OpenMontageStageQueue'
+import { OpenMontageDiagnosticsService, OpenMontageResourceGuard } from './openmontage/OpenMontageObservability'
 import { PipelineService, UpstreamCapabilityProbe, type CapabilityProbe } from './openmontage/PipelineService'
 import { ProjectWorkspaceService } from './openmontage/ProjectWorkspace'
 import { ResearchBriefService } from './openmontage/ResearchBrief'
@@ -190,6 +191,8 @@ export interface Config {
   openmontageAgentDshHome?: string
   /** Optional OpenMontage LLM adapter override for embedding/testing. */
   openmontageLlm?: OpenMontageLlmAdapter
+  /** Optional OpenMontage local resource guard override for embedding/testing. */
+  openmontageResourceGuard?: OpenMontageResourceGuard
 }
 
 function resolveDefaultHarnessAgentEntry(): string | undefined {
@@ -369,6 +372,28 @@ export async function apply(ctx: Context, config: Config = {}) {
         settings,
         decisionLogPath: join(storage.paths.root, 'openmontage', 'llm-decisions.jsonl'),
         usageLogPath: join(storage.paths.root, 'openmontage', 'llm-usage.jsonl'),
+      })
+  const openmontageResourceGuard = config.openmontageEnabled === false || !openmontageRepo
+    ? undefined
+    : config.openmontageResourceGuard ?? new OpenMontageResourceGuard({
+        storageRoot: storage.paths.root,
+        targetDir: openmontageEngine?.getDirectories().projects ?? join(storage.paths.root, 'openmontage', 'projects'),
+      })
+  const openmontageDiagnostics = config.openmontageEnabled === false || !openmontageRepo || !openmontageResourceGuard
+    ? undefined
+    : new OpenMontageDiagnosticsService({
+        repo: openmontageRepo,
+        storageRoot: storage.paths.root,
+        resourceGuard: openmontageResourceGuard,
+        backupsDir: join(storage.paths.root, 'openmontage', 'backups'),
+        usageLogPath: openmontageLlm?.getUsageLogPath?.() ?? null,
+        ...(openmontageEngine
+          ? {
+              projectsDir: openmontageEngine.getDirectories().projects,
+              exportsDir: openmontageEngine.getDirectories().exports,
+              logsDir: openmontageEngine.getDirectories().logs,
+            }
+          : {}),
       })
   let openmontageStageQueue: OpenMontageStageQueue | undefined
   const openmontagePipeline = config.openmontageEnabled === false || !openmontageEngine
@@ -700,6 +725,7 @@ export async function apply(ctx: Context, config: Config = {}) {
           ...(config.openmontageAgentDshHome ? { dshHomeDir: config.openmontageAgentDshHome } : {}),
         }),
         ...(openmontageStageContext ? { contextProvider: openmontageStageContext } : {}),
+        ...(openmontageResourceGuard ? { resourceGuard: openmontageResourceGuard } : {}),
       })
   registerGenerationHandlers(generationQueue, { assets, settings, buildImageGen, llm: host.llm, storybooks, comics, gzh, muse: museTasks })
   const detachOpenMontageStageQueue = openmontageStageQueue?.attach(generationQueue)
@@ -1445,7 +1471,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageLifecycle, openmontageBackups, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLocalizationDub, openmontageLlm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageLifecycle, openmontageBackups, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLocalizationDub, openmontageLlm, openmontageResourceGuard, openmontageDiagnostics },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({

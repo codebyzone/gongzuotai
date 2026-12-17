@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { BridgeEvent } from '../../shared/openmontage/protocol'
 import { AgentRunnerError, UnavailableAgentRunner, type AgentRunner, type StageOutcome, type StageRunInput } from './AgentRunner'
+import { OpenMontageResourceGuard } from './OpenMontageObservability'
 import { OpenMontageStageError, OpenMontageStageQueue } from './OpenMontageStageQueue'
 import { StageContextError, type StageAgentContext, type StageContextProvider } from './StageContext'
 import { GenerationQueue } from '../queue/GenerationQueue'
@@ -58,6 +59,8 @@ interface HarnessOptions {
   renewIntervalMs?: number
   retryBaseDelayMs?: number
   contextProvider?: StageContextProvider
+  resourceGuard?: OpenMontageResourceGuard
+  now?: () => Date
 }
 
 async function createHarness(options: HarnessOptions = {}) {
@@ -78,6 +81,8 @@ async function createHarness(options: HarnessOptions = {}) {
     ...(options.leaseDurationMs ? { leaseDurationMs: options.leaseDurationMs } : {}),
     ...(options.renewIntervalMs ? { renewIntervalMs: options.renewIntervalMs } : {}),
     ...(options.contextProvider ? { contextProvider: options.contextProvider } : {}),
+    ...(options.resourceGuard ? { resourceGuard: options.resourceGuard } : {}),
+    ...(options.now ? { now: options.now } : {}),
   })
   const detach = service.attach(queue)
   let disposed = false
@@ -960,6 +965,143 @@ describe('OpenMontageStageQueue', () => {
     expect(harness.repo.getStage(project.id, 'research', 1)).toMatchObject({
       status: 'failed',
       errorCode: 'STAGE_SKILL_MISSING',
+    })
+  })
+
+  it('records queue wait, execution duration and agent token usage on stage events and task results', async () => {
+    const mb = 1024 * 1024
+    const guard = new OpenMontageResourceGuard({
+      storageRoot: tmpdir(),
+      targetDir: tmpdir(),
+      statfs: async () => ({ bsize: mb, bavail: 4096, blocks: 8192 }),
+      freeMemoryBytes: () => 1024 * mb,
+      totalMemoryBytes: () => 4096 * mb,
+      cpuCount: () => 4,
+      loadAverage: () => 0.2,
+    })
+    let nowMs = Date.now() + 500
+    const runner = createRunner(async ({ input, onEvent }) => {
+      onEvent({
+        projectId: input.projectId,
+        runId: input.runId,
+        seq: 1,
+        type: 'agent.usage',
+        ts: new Date().toISOString(),
+        payload: { usage: { inputTokens: 10, outputTokens: 5 } },
+      })
+      onEvent({
+        projectId: input.projectId,
+        runId: input.runId,
+        seq: 2,
+        type: 'agent.usage',
+        ts: new Date().toISOString(),
+        payload: { usage: { inputTokens: 12, outputTokens: 8 } },
+      })
+      onEvent({
+        projectId: input.projectId,
+        runId: input.runId,
+        seq: 3,
+        type: 'agent.final',
+        ts: new Date().toISOString(),
+        payload: { usage: { inputTokens: 100, outputTokens: 40, cacheReadTokens: 10, cacheWriteTokens: 5 } },
+      })
+      nowMs += 40
+      return { type: 'completed', checkpointRef: 'checkpoints/research-metrics.json' }
+    })
+    const harness = await createHarness({
+      runner: runner.runner,
+      concurrency: 1,
+      resourceGuard: guard,
+      now: () => new Date(nowMs),
+    })
+    const { project } = createProject(harness)
+    const { task } = harness.service.enqueueStage({ projectId: project.id, stageKey: 'research', stageRevision: 1 })
+    harness.queue.start()
+    await waitFor(() => harness.tasks.getById(task.id)?.status === 'success')
+
+    const usage = { inputTokens: 100, outputTokens: 40, cacheReadTokens: 10, cacheWriteTokens: 5, totalTokens: 140 }
+    expect(harness.tasks.getById(task.id)?.result).toMatchObject({
+      outcome: 'completed',
+      durationMs: 40,
+      elapsedMs: 40,
+      usage,
+      checkpointRef: 'checkpoints/research-metrics.json',
+    })
+    const result = harness.tasks.getById(task.id)!.result
+    expect(Number(result.queueWaitMs)).toBeGreaterThanOrEqual(400)
+    const events = harness.repo.listEvents(project.id)
+    const started = events.find((event) => event.eventType === 'stage.started')
+    expect(started?.payload.queueWaitMs).toBe(result.queueWaitMs)
+    const completed = events.find((event) => event.eventType === 'stage.completed')
+    expect(completed?.payload).toMatchObject({
+      durationMs: 40,
+      queueWaitMs: result.queueWaitMs,
+      usage,
+    })
+  })
+
+  it('aborts a stage before acquiring a run when resources are insufficient and records the block', async () => {
+    const root = join(tmpdir(), `paipiange-om-stage-resource-${randomUUID()}`)
+    temporaryRoots.push(root)
+    const mb = 1024 * 1024
+    const guard = new OpenMontageResourceGuard({
+      storageRoot: root,
+      targetDir: root,
+      statfs: async () => ({ bsize: mb, bavail: 8, blocks: 64 }),
+      freeMemoryBytes: () => 16 * mb,
+      totalMemoryBytes: () => 1024 * mb,
+      cpuCount: () => 4,
+      loadAverage: () => 0.2,
+    })
+    const runner = createRunner(async () => ({ type: 'completed', checkpointRef: 'checkpoints/never.json' }))
+    const harness = await createHarness({ runner: runner.runner, concurrency: 1, resourceGuard: guard })
+    const { project } = createProject(harness)
+    const { task } = harness.service.enqueueStage({ projectId: project.id, stageKey: 'research', stageRevision: 1, maxAttempts: 3 })
+    harness.queue.start()
+    await waitFor(() => harness.tasks.getById(task.id)?.status === 'failed')
+
+    expect(runner.calls).toHaveLength(0)
+    expect(harness.tasks.getById(task.id)).toMatchObject({
+      status: 'failed',
+      errorCode: 'INSUFFICIENT_RESOURCES',
+      attempt: 1,
+    })
+    const result = harness.tasks.getById(task.id)!.result
+    expect(result).toMatchObject({
+      outcome: 'failed',
+      projectId: project.id,
+      stageKey: 'research',
+      stageRevision: 1,
+      durationMs: 0,
+      elapsedMs: 0,
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+    })
+    expect(Number(result.queueWaitMs)).toBeGreaterThanOrEqual(0)
+    expect(Array.isArray(result.issues)).toBe(true)
+    expect((result.issues as Array<{ code: string; blocking: boolean }>).map((issue) => [issue.code, issue.blocking])).toEqual([
+      ['DISK_LOW', true],
+      ['MEMORY_LOW', true],
+    ])
+    expect(harness.repo.getStage(project.id, 'research', 1)).toMatchObject({
+      status: 'failed',
+      errorCode: 'INSUFFICIENT_RESOURCES',
+      attempt: 0,
+    })
+    expect(harness.repo.getProject(project.id)?.status).toBe('failed')
+    expect(harness.repo.listRuns(project.id)).toEqual([])
+    const events = harness.repo.listEvents(project.id)
+    expect(events.find((event) => event.eventType === 'stage.failed')?.payload).toMatchObject({
+      errorCode: 'INSUFFICIENT_RESOURCES',
+      durationMs: 0,
+      usage: { totalTokens: 0 },
+    })
+    const blocked = events.find((event) => event.eventType === 'performance.resource_blocked')
+    expect(blocked?.payload).toMatchObject({
+      operation: 'stage.run',
+      issues: [
+        expect.objectContaining({ code: 'DISK_LOW', blocking: true }),
+        expect.objectContaining({ code: 'MEMORY_LOW', blocking: true }),
+      ],
     })
   })
 

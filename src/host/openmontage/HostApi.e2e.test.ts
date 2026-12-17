@@ -17,6 +17,8 @@ import { AssetRepository } from '../storage/assetRepository'
 import { GzhRepository } from '../storage/gzhRepository'
 import type { ArticleBlock, GzhFact, GzhProjectConfig, GzhQualityReport } from '../../shared/gzh/types'
 import { AGENT_SECURITY_BOUNDARY } from './OpenMontageSecurity'
+import { OpenMontageResourceGuard } from './OpenMontageObservability'
+import type { OpenMontageDiagnosticsResponse } from '../../shared/openmontage/observability'
 import {
   RESEARCH_BRIEF_SYNTHETIC_SCHEMA,
   RESEARCH_DEMO_MANIFEST,
@@ -7239,4 +7241,115 @@ describe('OpenMontage Host API and SSE', () => {
     })
     expect(backgroundJob?.response?.snapshot.stages.find((stage) => stage.stageKey === 'compose')).toMatchObject({ status: 'succeeded' })
   }, 240_000)
+
+  it('exposes sanitized local diagnostics, returns 507 for blocked heavy work and keeps health responsive', async () => {
+    const dataRoot = join(tmpdir(), `paipiange-om-api-observability-${randomUUID()}`)
+    roots.push(dataRoot)
+    let projectId = ''
+    await seedData(dataRoot, (repo) => {
+      const project = repo.createProject({
+        title: '匿名可观测性 API 项目',
+        pipeline: 'animated-explainer',
+        engineCommit: ENGINE_COMMIT,
+        status: 'draft',
+      })
+      projectId = project.id
+      repo.ensureStage(project.id, 'research', 1)
+    })
+    const mb = 1024 * 1024
+    let signalProbeStarted!: () => void
+    const probeStarted = new Promise<void>((resolve) => { signalProbeStarted = resolve })
+    let resolveProbe!: (value: { bsize: number; bavail: number; blocks: number }) => void
+    const probe = new Promise<{ bsize: number; bavail: number; blocks: number }>((resolve) => { resolveProbe = resolve })
+    const guard = new OpenMontageResourceGuard({
+      storageRoot: dataRoot,
+      targetDir: dataRoot,
+      policy: { minFreeDiskMb: 512, minFreeMemoryMb: 64, maxDiskScanEntries: 100 },
+      now: () => new Date('2026-12-17T08:00:00.000Z'),
+      statfs: () => {
+        signalProbeStarted()
+        return probe
+      },
+      freeMemoryBytes: () => 512 * mb,
+      totalMemoryBytes: () => 2048 * mb,
+      cpuCount: () => 8,
+      loadAverage: () => 0.1,
+    })
+    const harness = createHarness()
+    cleanups.push(harness.cleanup)
+    await apply(harness.context, { dataRoot, openmontageResourceGuard: guard })
+    const base = await startHarnessServer(harness.routes)
+
+    const postPromise = api<{
+      code: string
+      error: string
+      details?: { operation?: string; paidCalls?: boolean; remoteCalls?: number; issues?: Array<{ code: string }> }
+    }>(base, `.openmontage.project.run?id=${projectId}`, {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId: 'observability-run-1' }),
+    })
+    await probeStarted
+
+    const health = await api<{ ok: boolean; schema: string }>(base, '.health')
+    expect(health.status).toBe(200)
+    expect(health.data).toMatchObject({ ok: true, schema: 'v1' })
+
+    resolveProbe({ bsize: mb, bavail: 16, blocks: 2048 })
+    const blocked = await postPromise
+    expect(blocked.status).toBe(507)
+    expect(blocked.data.code).toBe('INSUFFICIENT_RESOURCES')
+    expect(blocked.data.details).toMatchObject({
+      operation: 'project.run',
+      paidCalls: false,
+      remoteCalls: 0,
+    })
+    expect(blocked.data.details?.issues?.some((issue) => issue.code === 'DISK_LOW')).toBe(true)
+    expect(JSON.stringify(blocked.data)).not.toContain(dataRoot)
+    expect(JSON.stringify(blocked.data)).not.toMatch(/Users|AppData/)
+
+    const diagnostics = await api<OpenMontageDiagnosticsResponse>(base, `.openmontage.diagnostics?id=${projectId}`)
+    expect(diagnostics.status).toBe(200)
+    expect(diagnostics.data).toMatchObject({
+      version: '1.0',
+      scope: { kind: 'project', projectId },
+      telemetry: { externalTransmission: false, paidCalls: false, remoteCalls: 0, networkUsed: false },
+      privacy: { redacted: true, containsAbsolutePaths: false, sensitiveValuesRedacted: true },
+    })
+    expect(diagnostics.data.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(diagnostics.data.resources.sufficient).toBe(false)
+    expect(diagnostics.data.resources.issues).toEqual([
+      expect.objectContaining({ code: 'DISK_LOW', blocking: true, actualMb: 16, requiredMb: 512 }),
+    ])
+    expect(diagnostics.data.resourceGuard.blockedCount).toBe(1)
+    expect(diagnostics.data.resourceGuard.recentBlocks[0]).toMatchObject({
+      operation: 'project.run',
+      issueCodes: ['DISK_LOW'],
+      blockingIssueCodes: ['DISK_LOW'],
+    })
+    expect(diagnostics.data.operations.find((item) => item.operation === 'project.run')).toMatchObject({
+      count: 0,
+      blockedCount: 1,
+    })
+    expect(diagnostics.data.commercialization.remoteWorker).toMatchObject({
+      state: 'reserved',
+      enabled: false,
+      forcedCloud: false,
+      networkUsed: false,
+    })
+    expect(diagnostics.data.limits.maxEventsScanned).toBe(5_000)
+    expect(JSON.stringify(diagnostics.data)).not.toContain(dataRoot)
+    expect(JSON.stringify(diagnostics.data)).not.toContain('匿名可观测性 API 项目')
+
+    const global = await api<OpenMontageDiagnosticsResponse>(base, '.openmontage.diagnostics')
+    expect(global.status).toBe(200)
+    expect(global.data.scope).toEqual({ kind: 'global' })
+    expect(global.data.resourceGuard.blockedCount).toBe(0)
+
+    const missing = await api<{ code: string }>(base, '.openmontage.diagnostics?id=missing-project')
+    expect(missing.status).toBe(404)
+    expect(missing.data.code).toBe('PROJECT_NOT_FOUND')
+
+    const unauthorized = await fetch(`${base}/api/paipiange.openmontage.diagnostics?id=${projectId}`)
+    expect(unauthorized.status).toBe(401)
+  })
 })
