@@ -594,7 +594,7 @@ stateDiagram-v2
 - [x] **T54｜自动化测试与 CI 门禁**（P0；T24/T32/T38）
   - 实施：主仓库 `pnpm typecheck`、`pnpm test`、`pnpm build`；bridge Python tests/schema fixtures；CI 默认离线/mock、不含生产 key；独立 opt-in 实机测试脚本。
   - 验收：CI 全绿或明确区分原有已知失败；对恢复、审核、预算、权限、产物、旧功能有覆盖；真实 MP4 证据独立保存。
-- [ ] **T55｜Windows/macOS/Linux 安装验证**（P0 Windows；P1 其他；T08/T32）
+- [x] **T55｜Windows/macOS/Linux 安装验证**（P0 Windows；P1 其他；T08/T32）
   - 实施：Windows 实机 Harness Electron 安装/更新/渲染/取消/恢复，检查中文长路径及进程树；macOS/Linux 分别测试并记录支持程度；沿用项目部署脚本与 ABI 要求。
   - 验收：Windows 全链路通过后开放首版；其他平台未测标实验性/不支持；无引擎时现有 npm 插件仍能运行。
 - [ ] **T56｜安全、隐私、开源和商用发布审查**（P0；T06/T14/T38/T54）

@@ -25,6 +25,15 @@ function engine(overrides: Partial<OpenMontageEngineDiagnostics> = {}): OpenMont
   return {
     generatedAt: '2026-12-16T00:00:00.000Z',
     platform: 'win32',
+    platformSupport: {
+      platform: 'win32',
+      arch: 'x64',
+      key: 'win32-x64',
+      displayName: 'Windows',
+      status: 'supported',
+      label: 'Windows x64 · 首版支持',
+      note: '已在 Windows 实机 Harness Electron 验证插件安装/更新、引擎安装/取消/恢复与真实渲染。',
+    },
     commit: 'f8caaff1a75e4ebd231748890d311dd7bed89e41',
     featureFlag: { name: 'openmontage', enabled: true },
     policy: { installMode: 'opt-in', autoInstall: false, modifiesGlobalPath: false },

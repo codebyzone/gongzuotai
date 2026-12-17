@@ -16,6 +16,9 @@ import type {
   OpenMontageRenderRuntimeId,
   OpenMontageRenderSourceSummary,
 } from '../../../shared/openmontage/batch'
+import type { OpenMontagePlatformSupport } from '../../../shared/openmontage/platformSupport'
+
+export type { OpenMontagePlatformSupport, OpenMontagePlatformSupportStatus } from '../../../shared/openmontage/platformSupport'
 
 export type {
   OpenMontageBatchStatus,
@@ -2286,6 +2289,7 @@ export interface OpenMontageToolProbe {
 export interface OpenMontageEngineDiagnostics {
   generatedAt: string
   platform: string
+  platformSupport?: OpenMontagePlatformSupport
   commit: string
   featureFlag?: { name: string; enabled: boolean }
   policy?: { installMode: string; autoInstall: boolean; modifiesGlobalPath: boolean }

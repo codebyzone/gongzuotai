@@ -58,6 +58,16 @@ dsh plugin add dsh-paipiange@0.3.16
 >
 > 详见 [docs/install.md](./docs/install.md)。
 
+### OpenMontage 引擎平台支持
+
+OpenMontage 引擎（隔离 Node/Python/Remotion 与本地渲染）按平台开放：
+
+- **Windows x64**：首版支持，已实机 Harness Electron 验证插件安装/更新、引擎安装/取消/恢复、中文长路径、进程树取消与真实 MP4 渲染。
+- **macOS arm64 / Linux x64**：实验性（尚未在对应系统实机验证），仅提供固定校验值的隔离 Node 分发配置，欢迎反馈问题，暂不作为正式支持承诺。
+- **其他平台**：不支持安装 OpenMontage 隔离引擎；拍片哥工作台插件本身及既有功能仍可正常使用。
+
+未安装引擎时，插件全部既有功能（AI 文章、公众号、手绘漫画、专属童话书、Muse 创作、爆款文章、提示词库、素材库与发布管理等）照常可用；设置面板的「OpenMontage 引擎与供应商」会显示当前平台支持级别与真实诊断。macOS/Linux 需分别在实机验证后再开放首版。
+
 ### 从源码构建
 
 ```bash

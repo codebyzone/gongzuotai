@@ -93,6 +93,8 @@ export function OpenMontageSettingsView({
   const installBusy = install?.status === 'running'
   const groups = groupOpenMontageModelConfigs(backends)
   const commit = engine?.commit ?? install?.commit ?? '—'
+  const platformSupport = engine?.platformSupport ?? null
+  const installUnsupported = platformSupport?.status === 'unsupported'
   const policy = engine?.policy
   const policyLabel = policy
     ? `${policy.installMode === 'opt-in' ? '仅手动确认安装' : policy.installMode} · ${policy.autoInstall ? '允许自动安装' : '不自动安装'} · ${policy.modifiesGlobalPath ? '会修改全局 PATH' : '不修改全局 PATH'}`
@@ -131,7 +133,8 @@ export function OpenMontageSettingsView({
               className="pa-om-settings__btn"
               data-primary="true"
               onClick={() => onRequestInstall?.(summary.engineReady)}
-              disabled={loading || actionBusy !== null}
+              disabled={loading || actionBusy !== null || installUnsupported}
+              title={installUnsupported ? platformSupport?.note : undefined}
             >
               <DownloadSimple aria-hidden="true" size={16} />{summary.engineReady ? '重新安装引擎' : '确认安装引擎'}
             </button>
@@ -143,6 +146,13 @@ export function OpenMontageSettingsView({
         <div className="pa-om-settings__notice" role="alert" data-tone="danger">
           <strong>OpenMontage 状态读取失败</strong>
           <span>{error}</span>
+        </div>
+      )}
+
+      {platformSupport && platformSupport.status !== 'supported' && (
+        <div className="pa-om-settings__notice" role="status" data-tone={platformSupport.status === 'unsupported' ? 'danger' : 'warning'}>
+          <strong>平台支持：{platformSupport.label}</strong>
+          <span>{platformSupport.note}</span>
         </div>
       )}
 
@@ -168,6 +178,7 @@ export function OpenMontageSettingsView({
           <div><dt>引擎状态</dt><dd>{summary.engineReady ? '已安装并就绪' : summary.installed ? '已安装但未就绪' : '未安装'}</dd></div>
           <div><dt>渲染依赖</dt><dd>{summary.renderReady ? 'FFmpeg / ffprobe 就绪' : '未全部就绪'}</dd></div>
           <div><dt>Agent 运行器</dt><dd>{summary.agentReady ? '可用' : '不可用'}</dd></div>
+          <div><dt>平台支持</dt><dd>{platformSupport ? platformSupport.label : '读取诊断后显示'}</dd></div>
           <div><dt>固定 commit</dt><dd className="pa-om-settings__mono">{commit}</dd></div>
           <div><dt>隔离策略</dt><dd>{policyLabel}</dd></div>
           {engine?.featureFlag && (
@@ -439,6 +450,12 @@ export function OpenMontageSettingsView({
             <p>此操作只会在本机隔离目录中安装或更新引擎，不会调用任何付费生成 API。请确认以下影响后再继续：</p>
             <ul>
               <li>从固定上游 commit <span className="pa-om-settings__mono">{commit}</span> 获取引擎仓库，并在插件数据目录的隔离目录内准备 Node、Python 虚拟环境与合成器依赖。</li>
+              {platformSupport && platformSupport.status === 'experimental' && (
+                <li>当前平台 {platformSupport.label} 尚未实机验证，安装与运行仅供实验使用。</li>
+              )}
+              {platformSupport && platformSupport.status === 'unsupported' && (
+                <li>当前平台 {platformSupport.label}，暂无固定校验值的隔离 Node 分发，无法继续安装。</li>
+              )}
               <li>安装过程需要联网下载依赖并写入本机磁盘，耗时取决于网络与环境；不会修改系统全局 PATH，也不会安装系统级 Python/Node。</li>
               <li>{reinstall ? '重新安装会保留旧版本备份并在校验通过后切换；' : '安装失败时会保留现有版本或保持未安装状态；'}项目 SQLite 记录、项目目录与成片不会被删除。</li>
               <li>安装期间请保持 Harness 运行；可在设置面板中取消正在运行的安装任务。</li>

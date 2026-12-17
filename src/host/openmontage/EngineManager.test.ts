@@ -78,6 +78,38 @@ describe('EngineManager', () => {
     expect(diag.policy).toEqual({ installMode: 'opt-in', autoInstall: false, modifiesGlobalPath: false })
     expect(diag.directories.root).toBe(resolve(storageRoot, 'openmontage'))
     expect(diag.notes.join('\n')).toContain('不修改系统全局 PATH')
+    expect(diag.platformSupport.key).toBe(`${process.platform}-${process.arch}`)
+    expect(diag.platformSupport.status).toBe(process.platform === 'win32' && process.arch === 'x64' ? 'supported' : diag.platformSupport.status)
+  })
+
+  it('reports experimental or unsupported platform diagnostics for untested hosts', async () => {
+    const cases = [
+      { platform: 'darwin' as const, arch: 'arm64' as const, status: 'experimental' },
+      { platform: 'linux' as const, arch: 'x64' as const, status: 'experimental' },
+      { platform: 'darwin' as const, arch: 'x64' as const, status: 'unsupported' },
+      { platform: 'linux' as const, arch: 'arm64' as const, status: 'unsupported' },
+    ]
+    for (const item of cases) {
+      const manager = new EngineManager({
+        storageRoot: tempDir(`paipiange-om-platform-${item.platform}-${item.arch}-`),
+        platform: item.platform,
+        arch: item.arch,
+        env: emptyEnv(),
+        resourcesPath: '',
+        pythonPath: '/missing/python',
+        nodePath: '/missing/node',
+        ffmpegPath: '/missing/ffmpeg',
+        ffprobePath: '/missing/ffprobe',
+        agentExecutable: '/missing/agent',
+        probeTimeoutMs: 500,
+      })
+      const diag = await manager.diagnose()
+      expect(diag.platform).toBe(item.platform)
+      expect(diag.platformSupport).toMatchObject({
+        key: `${item.platform}-${item.arch}`,
+        status: item.status,
+      })
+    }
   })
 
   it('detects matching, mismatched and packed-ref repo commits', async () => {

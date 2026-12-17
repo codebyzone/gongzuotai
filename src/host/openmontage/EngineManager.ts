@@ -12,6 +12,7 @@ import {
   type OpenMontageToolProbe,
   type OpenMontageToolStatus,
 } from '../../shared/openmontage/types'
+import { describeOpenMontagePlatformSupport } from '../../shared/openmontage/platformSupport'
 
 const OUTPUT_LIMIT = 16 * 1024
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000
@@ -22,6 +23,7 @@ export interface EngineManagerOptions {
   storageRoot: string
   commit?: string
   platform?: NodeJS.Platform
+  arch?: NodeJS.Architecture
   env?: NodeJS.ProcessEnv
   expectedPythonVersion?: string
   expectedNodeMajor?: number
@@ -292,6 +294,7 @@ function probeToolFromOutcome(
 export class EngineManager {
   private readonly options: EngineManagerOptions
   private readonly platform: NodeJS.Platform
+  private readonly arch: NodeJS.Architecture
   private readonly env: NodeJS.ProcessEnv
   private readonly commit: string
   private readonly directories: OpenMontageDirectories
@@ -299,6 +302,7 @@ export class EngineManager {
   constructor(options: EngineManagerOptions) {
     this.options = options
     this.platform = options.platform ?? process.platform
+    this.arch = options.arch ?? process.arch
     this.env = options.env ?? process.env
     this.commit = options.commit ?? OPENMONTAGE_ENGINE_COMMIT
     this.directories = resolveOpenMontageDirectories(options.storageRoot, this.commit)
@@ -323,9 +327,11 @@ export class EngineManager {
     const ready = engineReady && renderReady && agentReady
     const ordered = [repo, python, node, ffmpeg, ffprobe, agent]
     const issues = ordered.filter((probe) => probe.status !== 'ok').map((probe) => probe.message)
+    const platformSupport = describeOpenMontagePlatformSupport(this.platform, this.arch)
     return {
       generatedAt: new Date().toISOString(),
       platform: this.platform,
+      platformSupport,
       commit: this.commit,
       featureFlag: { name: 'openmontage', enabled: true },
       policy: { installMode: 'opt-in', autoInstall: false, modifiesGlobalPath: false },

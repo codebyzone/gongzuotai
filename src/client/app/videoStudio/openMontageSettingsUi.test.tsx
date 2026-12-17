@@ -11,6 +11,15 @@ function engine(overrides: Partial<OpenMontageEngineDiagnostics> = {}): OpenMont
   const base: OpenMontageEngineDiagnostics = {
     generatedAt: '2026-12-16T00:00:00.000Z',
     platform: 'win32',
+    platformSupport: {
+      platform: 'win32',
+      arch: 'x64',
+      key: 'win32-x64',
+      displayName: 'Windows',
+      status: 'supported',
+      label: 'Windows x64 · 首版支持',
+      note: '已在 Windows 实机 Harness Electron 验证插件安装/更新、引擎安装/取消/恢复与真实渲染。',
+    },
     commit: 'f8caaff1a75e4ebd231748890d311dd7bed89e41',
     featureFlag: { name: 'openmontage', enabled: true },
     policy: { installMode: 'opt-in', autoInstall: false, modifiesGlobalPath: false },
@@ -116,6 +125,8 @@ describe('OpenMontage settings panel UI', () => {
     expect(html).toContain('确认安装引擎')
     expect(html).toContain('卸载影响说明')
     expect(html).toContain('pa-om-settings')
+    expect(html).toContain('平台支持')
+    expect(html).toContain('Windows x64 · 首版支持')
     expect(html).not.toContain('type="password"')
     expect(html).not.toMatch(/<input\b/)
   })
@@ -221,6 +232,48 @@ describe('OpenMontage settings panel UI', () => {
     expect(html).toContain('Agent 运行器')
     expect(html).toContain('不可用')
     expect(html).not.toContain('所有能力已就绪')
+  })
+
+  it('marks experimental macOS/Linux platforms and disables install on unsupported platforms', () => {
+    const experimental = render({
+      engine: engine({
+        platform: 'linux',
+        platformSupport: {
+          platform: 'linux',
+          arch: 'x64',
+          key: 'linux-x64',
+          displayName: 'Linux',
+          status: 'experimental',
+          label: 'Linux x64 · 实验性（未实机验证）',
+          note: '已配置固定校验值的隔离 Node 分发，但尚未在该平台实机验证，仅供实验使用。',
+        },
+      }),
+      confirmOpen: true,
+    })
+    expect(experimental).toContain('Linux x64 · 实验性（未实机验证）')
+    expect(experimental).toContain('尚未实机验证')
+    expect(experimental).toContain('仅供实验使用')
+    expect(experimental).toContain('确认安装 OpenMontage 引擎')
+
+    const unsupported = render({
+      engine: engine({
+        platform: 'darwin',
+        platformSupport: {
+          platform: 'darwin',
+          arch: 'x64',
+          key: 'darwin-x64',
+          displayName: 'macOS',
+          status: 'unsupported',
+          label: 'macOS x64 · 不支持',
+          note: '当前平台暂无固定校验值的隔离 Node 分发，无法安装 OpenMontage 引擎；插件其余功能仍可使用。',
+        },
+      }),
+      capabilities: null,
+      loading: false,
+    })
+    expect(unsupported).toContain('macOS x64 · 不支持')
+    expect(unsupported).toContain('无法安装 OpenMontage 引擎；插件其余功能仍可使用')
+    expect(unsupported).toContain('data-primary="true" disabled="" title="当前平台暂无固定校验值的隔离 Node 分发，无法安装 OpenMontage 引擎；插件其余功能仍可使用。"')
   })
 
   it('renders install confirmation and running progress with cancel action', () => {

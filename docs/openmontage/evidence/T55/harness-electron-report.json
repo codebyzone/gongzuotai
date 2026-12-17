@@ -1,0 +1,28 @@
+{
+  "result": "PASS",
+  "generatedAt": "2026-12-17T02:48:44.457Z",
+  "platform": "win32",
+  "architecture": "x64",
+  "harnessElectronVersion": "44.11.5",
+  "harnessElectronAbi": 149,
+  "deployedPluginVersion": "0.5.3",
+  "pageUrl": "dsh-app://app/",
+  "pluginEntryVisible": true,
+  "workbenchHomeRendered": true,
+  "openMontageSettingsRendered": true,
+  "engineReady": true,
+  "engineStatus": "ready",
+  "platformSupport": {
+    "platform": "win32",
+    "arch": "x64",
+    "key": "win32-x64",
+    "displayName": "Windows",
+    "status": "supported",
+    "label": "Windows x64 · 首版支持",
+    "note": "已在 Windows 实机 Harness Electron 验证插件安装/更新、引擎安装/取消/恢复与真实渲染。"
+  },
+  "platformSupportRowVisible": true,
+  "platformSupportLabelVisible": true,
+  "alerts": [],
+  "runtimeExceptions": 0
+}

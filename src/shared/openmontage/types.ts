@@ -1,3 +1,5 @@
+import type { OpenMontagePlatformSupport } from './platformSupport'
+
 /** 固定上游 commit 与探测所需版本基线（与本仓库 docs/openmontage/BASELINE.md 一致）。 */
 export const OPENMONTAGE_ENGINE_COMMIT = 'f8caaff1a75e4ebd231748890d311dd7bed89e41'
 export const OPENMONTAGE_REPO_URL = 'https://github.com/OpenMontageInc/OpenMontage.git'
@@ -109,6 +111,7 @@ export interface OpenMontageDirectories {
 export interface OpenMontageEngineDiagnostics {
   generatedAt: string
   platform: NodeJS.Platform
+  platformSupport: OpenMontagePlatformSupport
   commit: string
   featureFlag: {
     name: 'openmontage'

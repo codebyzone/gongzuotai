@@ -5,11 +5,11 @@
 
 ## 总览
 
-- 当前阶段：M6 高级视频 AI 功能（M0–M5 已完成）
+- 当前阶段：M7 测试、安装与产品化（M0–M6 已完成）
 - 最近更新：2026-12-17
-- 已完成任务：T01、T02、T03、T04、T05、T06、T07、T08、T09、T10、T11、T12、T13、T14、T15、T16、T17、T18、T19、T20、T21、T22、T23、T24、T25、T26、T27、T28、T29、T30、T31、T32、T33、T34、T35、T36、T37、T38、T39、T40、T41、T42、T43、T44、T45、T46
+- 已完成任务：T01–T55
 - 进行中任务：无
-- 下一可执行任务：T47（animation / character-animation 动画）
+- 下一可执行任务：T56（安全、隐私、开源和商用发布审查）
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
@@ -19,8 +19,8 @@
 | M3 原生 UI 与交付 | 已完成 | T25–T32 全部通过 |
 | M4 复用现有后端 | 已完成 | T33–T38 全部通过 |
 | M5 跨工坊联动 | 已完成 | T39–T44 全部通过 |
-| M6 高级视频 AI 功能 | 进行中 | T45、T46 已通过，T47 待执行 |
-| M7 测试、安装与产品化 | 未开始 | |
+| M6 高级视频 AI 功能 | 已完成 | T45–T53 全部通过 |
+| M7 测试、安装与产品化 | 进行中 | T54、T55 已通过，T56–T60 待执行 |
 
 ---
 
@@ -1999,7 +1999,7 @@
 - 已知限制与后续事项：
   - 自动旁白按步骤时段混音并记录 `narrationOverflowStepIds`；当某步旁白时长超过步骤时段时会在面板与 sources 如实显示超时步骤，不伪造对齐。
   - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
-  - 下一可执行任务：T47（animation / character-animation 动画）
+  - 下一可执行任务：T56（安全、隐私、开源和商用发布审查）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T46；未 push）
 
@@ -2348,3 +2348,46 @@
   - 下一可执行任务：T55（Windows/macOS/Linux 安装验证）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T54；未 push）
+
+## T55 — Windows/macOS/Linux 安装验证（2026-12-17）
+
+- 状态：已完成，Windows 实机验收通过；macOS/Linux 未实机验证按平台标实验性/不支持
+- 实施内容：
+  - 新增 `src/shared/openmontage/platformSupport.ts`：统一平台支持矩阵与诊断/UI 文案；`win32-x64` 为首版支持，`darwin-arm64`/`linux-x64` 为实验性（未实机验证），其他平台/架构为不支持（说明插件其余功能仍可用）。
+  - 新增 `src/shared/openmontage/platformSupport.test.ts`：覆盖 Windows 支持、macOS arm64 / Linux x64 实验性与其他平台不支持。
+  - 修改 `src/shared/openmontage/types.ts`、`src/host/openmontage/EngineManager.ts`、`src/host/openmontage/EngineManager.test.ts`：引擎诊断返回 `platformSupport`；EngineManager 支持注入 `platform`/`arch` 并测试模拟平台组合。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：客户端诊断类型同步并导出平台支持类型。
+  - 修改 `src/client/app/videoStudio/OpenMontageSettingsPanel.tsx`：摘要显示「平台支持」，非支持平台显示提示条，unsupported 禁用安装/重装按钮并给出 title 说明，experimental/unsupported 在确认弹窗给出对应警告。
+  - 修改 `src/client/app/videoStudio/openmontageSettingsModel.test.ts`、`openMontageSettingsUi.test.tsx`：补充平台支持夹具与 Windows/Linux/macOS 三类 UI 断言。
+  - 修改 `README.md`、`docs/install.md`：新增 OpenMontage 引擎平台支持说明与表格。
+  - 新增 `docs/openmontage/evidence/T55/verify_platform_t55.real.ts`、`vitest.real.config.ts`、`COMMANDS.md`、`platform-report.json`、`harness-electron-report.json`、`real-mp4/long-path-preview-320x180.mp4`、`real-mp4/long-path-aspect-9x16-720x1280.mp4`。
+- 实际测试命令：
+  - `pnpm exec vitest run src/shared/openmontage/platformSupport.test.ts src/host/openmontage/EngineManager.test.ts src/client/app/videoStudio/openMontageSettingsModel.test.ts src/client/app/videoStudio/openMontageSettingsUi.test.tsx --reporter=dot`
+  - `pnpm exec vitest run src/host/openmontage/OpenMontageInstaller.test.ts --retry 0 --reporter=dot`
+  - `PAIPIANGE_OFFLINE=1 pnpm exec vitest run src/host/openmontage/OpenMontageSecurity.test.ts src/host/openmontage/HostApi.e2e.test.ts src/host/openmontage/RenderOutput.e2e.test.ts src/host/openmontage/OpenMontageStageQueue.test.ts src/host/openmontage/EngineManager.test.ts src/shared/openmontage/platformSupport.test.ts src/client/app/videoStudio/openMontageSettingsModel.test.ts src/client/app/videoStudio/openMontageSettingsUi.test.tsx --reporter=dot`
+  - `PAIPIANGE_OFFLINE=1 pnpm exec vitest run src/host/openmontage/Workflow.e2e.test.ts --retry 0 --reporter=dot -t "completes a real Chinese knowledge video"`
+  - `pnpm exec vitest run --config docs/openmontage/evidence/T55/vitest.real.config.ts --retry 0 --reporter=dot`
+  - `pnpm typecheck`；`pnpm build`；`bash scripts/deploy.sh`；真实 Harness CDP 界面验收；`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot`
+- 测试结果（退出码及关键输出）：
+  - 平台支持/诊断/设置 UI 聚焦：4 files / 22 tests passed。
+  - 真实 Windows 安装器：1 file / 7 tests passed（72.80s，安装/更新冲突/取消/恢复/中文路径）。
+  - 安全/Host API/渲染/队列/设置回归：8 files / 82 tests passed（83.24s）。
+  - 真实已安装引擎工作流：1 passed | 1 skipped（172.37s，真实引擎/bridge/FFmpeg/Remotion 渲染与崩溃恢复）。
+  - `pnpm typecheck` 退出码 0；`pnpm build` 退出码 0（仅既有 chunk 体积警告）。
+  - `bash scripts/deploy.sh` 退出码 0：Electron 44.11.5 / ABI 149，打包 `dsh-paipiange-0.5.3.tgz`，electron-rebuild 与原生二进制同步完成，Electron 验证 `[verify] better-sqlite3 OK, result = 42`、`[verify] dsh-paipiange OK, version = 0.5.3`，本地 better-sqlite3 已恢复 Node ABI；部署包 `lib/client.js`/`lib/index.js` 与本地构建 SHA-256 一致。
+  - T55 实机验证脚本 PASS：中文长路径根长 135、最大源文件路径 264（超过 260 传统限制）下真实渲染预览 320×180 与 9:16 720×1280 MP4（H.264/AAC，1.509s，证据文件与 SHA-256 记录于 `platform-report.json`），预览重复复用，`paidCalls:false`/`remoteCalls:0`/`networkUsed:false`；中文长路径中父/孙进程树由 `taskkill` 完整终止；无引擎模式下 `engineReady:false`/`renderReady:false`/`status:unavailable`、引擎目录未创建且既有插件 SQLite 存储仍可读写。
+  - 真实 Harness Electron 界面验收 PASS（`harness-electron-report.json`）：插件入口可见、工作台首页渲染、OpenMontage 设置页显示「平台支持 / Windows x64 · 首版支持」、引擎 `ready`、`alerts:[]`、`runtimeExceptions:0`；验证后普通模式重启 Harness，临时调试端口关闭。
+  - 全量离线测试：`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot` 退出码 0；Test Files `209 passed | 1 skipped (210)`，Tests `1587 passed | 2 skipped (1589)`，耗时 387.76s；无失败；跳过项与改动前基线一致。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T55/COMMANDS.md`
+  - `docs/openmontage/evidence/T55/platform-report.json`
+  - `docs/openmontage/evidence/T55/harness-electron-report.json`
+  - `docs/openmontage/evidence/T55/real-mp4/long-path-preview-320x180.mp4`
+  - `docs/openmontage/evidence/T55/real-mp4/long-path-aspect-9x16-720x1280.mp4`
+- 费用与远端任务记录：全程未调用付费 API、未发起付费或远端任务、未发起外部网络请求；证据为虚构合成测试源与本机 FFmpeg/Harness SQLite 实测，不含用户数据或本机绝对路径。
+- 已知限制与后续事项：
+  - 当前仅 Windows x64 实机验证；macOS arm64 / Linux x64 无实机环境，仅保留固定校验值分发配置并标为实验性（未实机验证）；其他平台标为不支持，均已在诊断与 UI 中明确提示。
+  - 临时 CDP 调试脚本已清理；Harness 调试端口已关闭。
+  - 下一可执行任务：T56（安全、隐私、开源和商用发布审查）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T55；未 push）

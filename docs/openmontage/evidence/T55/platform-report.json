@@ -1,0 +1,77 @@
+{
+  "result": "PASS",
+  "generatedAt": "2026-12-17T02:45:51.293Z",
+  "platform": "win32",
+  "architecture": "x64",
+  "platformSupport": {
+    "platform": "win32",
+    "arch": "x64",
+    "key": "win32-x64",
+    "displayName": "Windows",
+    "status": "supported",
+    "label": "Windows x64 · 首版支持",
+    "note": "已在 Windows 实机 Harness Electron 验证插件安装/更新、引擎安装/取消/恢复与真实渲染。"
+  },
+  "chineseLongPath": {
+    "containsChinese": true,
+    "rootDepthSegments": 6,
+    "rootPathLength": 135,
+    "maxSourcePathLength": 264,
+    "note": "绝对路径仅保留长度统计，不写入报告"
+  },
+  "render": {
+    "runtime": "local-ffmpeg",
+    "synthetic": true,
+    "previewReusedOnRepeat": true,
+    "outputs": [
+      {
+        "kind": "preview",
+        "aspect": "source",
+        "evidenceFile": "long-path-preview-320x180.mp4",
+        "width": 320,
+        "height": 180,
+        "durationSeconds": 1.509,
+        "sizeBytes": 46897,
+        "sha256": "55f937cd76645d9b43c4d43a6681c0ffd66329e197bd62acd377dbbfd990b2b2",
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "sourcePathLength": 255
+      },
+      {
+        "kind": "aspect",
+        "aspect": "9:16",
+        "evidenceFile": "long-path-aspect-9x16-720x1280.mp4",
+        "width": 720,
+        "height": 1280,
+        "durationSeconds": 1.509,
+        "sizeBytes": 119677,
+        "sha256": "400cbf1bfe00d054677804df6ffe30c156785aa2d9656fe3b15c41b85885ef79",
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "sourcePathLength": 259
+      }
+    ],
+    "paidCalls": false,
+    "remoteCalls": 0,
+    "networkUsed": false
+  },
+  "processTreeCancel": {
+    "method": "taskkill",
+    "terminated": true,
+    "parentGone": true,
+    "grandchildGone": true,
+    "scriptLocatedInChineseLongPath": true
+  },
+  "noEngineMode": {
+    "engineReady": false,
+    "renderReady": false,
+    "status": "unavailable",
+    "engineDirectoryCreated": false,
+    "existingPluginStorageOperational": true
+  },
+  "evidenceFiles": {
+    "report": "platform-report.json",
+    "preview": "real-mp4/long-path-preview-320x180.mp4",
+    "aspect": "real-mp4/long-path-aspect-9x16-720x1280.mp4"
+  }
+}
