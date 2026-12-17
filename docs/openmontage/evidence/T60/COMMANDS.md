@@ -32,7 +32,7 @@
 - `pnpm typecheck`：退出码 0。
 - `pnpm build`：退出码 0（仅既有 chunk 体积警告）；`lib/client.js` 12,593.88 kB、`lib/index.js` 4,063.12 kB、`lib/index.d.ts` 202.91 kB。
 - 候选包 `npm pack --pack-destination .artifacts --ignore-scripts`：退出码 0；`dsh-paipiange-0.5.3.tgz`，205 个文件，21,202,180 bytes，SHA-256 `8084252f0e0323c0a880d8f2251ef7f4891139da9ec1550350e237ef9fc5a787`；顶层仅 `CHANGELOG.md / LICENSE / README.md / SBOM.json / THIRD_PARTY_NOTICES.md / cordis.patch.yml / engines / lib / locale / package.json`；`lib/index.js`、`lib/client.js`、`lib/index.d.ts` 哈希与本地构建一致；不含 `.env`、SQLite、日志、`__pycache__`、venv、`node_modules`、`.woff2` 或 OpenMontage 引擎源码；敏感模式仅命中既有 `lib/videoEngine/scripts/self-test.mjs` 模拟夹具。
-- `node docs/openmontage/evidence/T60/verify_t60.mjs`：退出码 0，`result: PASS`；全部检查项为 true（版本/许可一致、T01–T60 勾选、文档与 58 份 COMMANDS 证据及 T06 ADR 存在、验收矩阵覆盖全部流水线、6 张真实截图签名与大小、T54/T55 4 个真实 MP4 ffprobe（h264/aac/尺寸/大小）与 SHA 匹配报告、T54/T55/T59 报告检查通过、SBOM 通过、候选包校验通过、交接文档完整）。
+- `node docs/openmontage/evidence/T60/verify_t60.mjs`：退出码 0，`result: PASS`；全部检查项为 true（版本/许可一致、T01–T60 与 M0–M7 勾选、文档与 58 份 COMMANDS 证据及 T06 ADR 存在、验收矩阵覆盖全部流水线、6 张真实截图签名与大小、T54/T55 4 个真实 MP4 ffprobe（h264/aac/尺寸/大小）与 SHA 匹配报告、T54/T55/T59 报告检查通过、SBOM 通过、候选包校验通过、交接文档完整）。
 - 全量离线回归：`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot` 退出码 0；Test Files `213 passed | 1 skipped (214)`，Tests `1611 passed | 2 skipped (1613)`，耗时 389.22s；跳过项与既有基线一致。
 - 最终部署（T59 后）：`bash scripts/deploy.sh` 退出码 0；Electron 44.11.5 / ABI 149，`[verify] better-sqlite3 OK, result = 42`、`[verify] dsh-paipiange OK, version = 0.5.3`，本地 Node ABI 已恢复；Harness 已重启（5 个进程）。
 

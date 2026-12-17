@@ -103,6 +103,10 @@ const uncheckedTasks = [...implementation.matchAll(/^- \[ \] \*\*(T\d{2})｜/gm)
 checks.allTasksChecked = checkedTasks.length === 60 && uncheckedTasks.length === 0
 details.checkedTasks = checkedTasks.length
 details.uncheckedTasks = uncheckedTasks
+const checkedMilestones = [...implementation.matchAll(/^- \[x\] (M\d) /gm)].map((m) => m[1])
+const uncheckedMilestones = [...implementation.matchAll(/^- \[ \] (M\d) /gm)].map((m) => m[1])
+checks.allMilestonesChecked = checkedMilestones.length === 8 && uncheckedMilestones.length === 0
+details.milestones = { checked: checkedMilestones, unchecked: uncheckedMilestones }
 
 const requiredDocs = [
   'README.md',

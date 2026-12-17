@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "purpose": "T60 final acceptance and handoff verification",
-  "generatedAt": "2026-12-17T05:25:41.094Z",
+  "generatedAt": "2026-12-17T05:26:30.842Z",
   "environment": {
     "platform": "win32",
     "arch": "x64",
@@ -15,6 +15,7 @@
   "checks": {
     "versionAndLicenseConsistent": true,
     "allTasksChecked": true,
+    "allMilestonesChecked": true,
     "docsAndEvidencePresent": true,
     "acceptanceMentionsAllPipelines": true,
     "realScreenshotsPresent": true,
@@ -39,6 +40,19 @@
     "sbomComponents": 267,
     "checkedTasks": 60,
     "uncheckedTasks": [],
+    "milestones": {
+      "checked": [
+        "M0",
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6",
+        "M7"
+      ],
+      "unchecked": []
+    },
     "missingDocs": [],
     "commandEvidenceTasks": 58,
     "t06AdrEvidence": "docs/openmontage/adr/0001-integration-boundary.md",

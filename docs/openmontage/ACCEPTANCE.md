@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | 源码 | 当前仓库 `main` 分支（T60 本地提交） | 提交前已执行敏感模式扫描；工作区中与 OpenMontage 无关的既有未提交文件保持原样未纳入 |
 | 文档 | [README.md](../../README.md)、[USER_GUIDE.md](USER_GUIDE.md)、[PROGRESS.md](PROGRESS.md)、[acceptance 报告](ACCEPTANCE.md) | 使用教程、费用/许可与故障排查、逐任务验收记录与最终交接矩阵 |
-| 任务清单 | [IMPLEMENTATION.md](../../IMPLEMENTATION.md) | T01–T60 复选框均为 `[x]`，无未勾选承诺项 |
+| 任务清单 | [IMPLEMENTATION.md](../../IMPLEMENTATION.md) | T01–T60 复选框与 M0–M7 里程碑均为 `[x]`，无未勾选承诺项 |
 | 候选发行包 | `.artifacts/dsh-paipiange-0.5.3.tgz`（未入库，构建产物） | 205 个文件，约 21 MB（解包约 40.8 MB），SHA-256 `8084252f0e0323c0a880d8f2251ef7f4891139da9ec1550350e237ef9fc5a787`；与当前构建产物一致，未发布 |
 | 许可与 SBOM | [LICENSE](../../LICENSE)、[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)、[SBOM.json](../../SBOM.json) | MIT 插件；CycloneDX 1.5，255 npm 生产包 + 12 审计组件 = 267；OpenMontage AGPL 引擎/Bridge 不入包 |
 | 真实媒体证据 | [T54 real-mp4](evidence/T54/real-mp4/)、[T55 real-mp4](evidence/T55/real-mp4/)、[T59 benchmark](evidence/T59/benchmark-report.json)、[真实截图](../../docs/screenshots/openmontage/) | 保留的本地渲染 MP4、脱敏报告与界面截图；其余流水线真实验收记录见各任务 `COMMANDS.md`（含规格/SHA，验收后已清理临时项目） |

@@ -2554,7 +2554,7 @@
 - 测试结果（退出码及关键输出）：
   - `pnpm sbom:check` 退出码 0（255 npm + 12 审计组件 = 267）；`pnpm typecheck` 退出码 0；`pnpm build` 退出码 0（仅既有 chunk 体积警告）；`lib/client.js` 12,593.88 kB、`lib/index.js` 4,063.12 kB、`lib/index.d.ts` 202.91 kB。
   - 候选包 `dsh-paipiange-0.5.3.tgz`：205 文件、21,202,180 B、SHA-256 `8084252f0e0323c0a880d8f2251ef7f4891139da9ec1550350e237ef9fc5a787`；入口文件哈希与本地构建一致；无禁止文件，敏感模式仅已知既有模拟夹具。
-  - `node docs/openmontage/evidence/T60/verify_t60.mjs`：退出码 0，全部检查为 true（版本/许可、60 项任务勾选、文档与 58 份 COMMANDS 证据及 T06 ADR、验收矩阵覆盖、6 张真实截图、4 个真实 MP4 ffprobe/SHA、T54/T55/T59 报告、SBOM、候选包、交接文档）。
+  - `node docs/openmontage/evidence/T60/verify_t60.mjs`：退出码 0，全部检查为 true（版本/许可、60 项任务与 M0–M7 里程碑勾选、文档与 58 份 COMMANDS 证据及 T06 ADR、验收矩阵覆盖、6 张真实截图、4 个真实 MP4 ffprobe/SHA、T54/T55/T59 报告、SBOM、候选包、交接文档）。
   - 全量离线回归：退出码 0；Test Files `213 passed | 1 skipped (214)`，Tests `1611 passed | 2 skipped (1613)`，耗时 389.22s；无失败。
   - 本机部署：`bash scripts/deploy.sh` 退出码 0（Electron 44.11.5 / ABI 149，`[verify] better-sqlite3 OK, result = 42`、`[verify] dsh-paipiange OK, version = 0.5.3`）；Harness 已重启（5 个进程）。
 - 真实产物/报告相对路径：
