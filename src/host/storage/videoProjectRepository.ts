@@ -35,6 +35,11 @@ import type {
   OpenMontageSpokespersonPipeline,
   OpenMontageSpokespersonRenderState,
 } from '../../shared/openmontage/spokespersonPipeline'
+import type {
+  OpenMontageLocalizationDubExtraction,
+  OpenMontageLocalizationDubRenderState,
+} from '../../shared/openmontage/localizationDub'
+import { OPENMONTAGE_LOCALIZATION_DUB_PIPELINE } from '../../shared/openmontage/localizationDub'
 
 export type VideoProjectStatus =
   | 'draft'
@@ -550,6 +555,30 @@ export interface VideoProjectSpokespersonRenderRecord {
   updatedAt: string
 }
 
+export interface VideoProjectLocalizationDubImportRecord {
+  projectId: string
+  pipeline: typeof OPENMONTAGE_LOCALIZATION_DUB_PIPELINE
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageLocalizationDubExtraction
+  createdAt: string
+}
+
+export interface SaveVideoProjectLocalizationDubImportInput {
+  projectId: string
+  pipeline: typeof OPENMONTAGE_LOCALIZATION_DUB_PIPELINE
+  sourceKey: string
+  sourceHash: string
+  extraction: OpenMontageLocalizationDubExtraction
+}
+
+export interface VideoProjectLocalizationDubRenderRecord {
+  projectId: string
+  state: OpenMontageLocalizationDubRenderState
+  output: OpenMontageLocalizationDubRenderState['output']
+  updatedAt: string
+}
+
 export interface VideoProjectReferenceAnalysisRecord {
   projectId: string
   sourceKey: string
@@ -707,6 +736,15 @@ interface ClipPipelineImportRow {
 }
 
 interface SpokespersonImportRow {
+  project_id: string
+  pipeline: string
+  source_key: string
+  source_hash: string
+  extraction_json: string
+  created_at: string
+}
+
+interface LocalizationDubImportRow {
   project_id: string
   pipeline: string
   source_key: string
@@ -2453,6 +2491,97 @@ export class VideoProjectRepository {
     const state = parseJsonValue(row.state_json, null) as OpenMontageSpokespersonRenderState | null
     if (!state) return null
     const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageSpokespersonRenderState['output'] : null
+    return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
+  }
+
+  saveProjectLocalizationDubImport(input: SaveVideoProjectLocalizationDubImportInput): VideoProjectLocalizationDubImportRecord {
+    const projectId = assertNonEmptyString(input.projectId, 'projectId')
+    if (input.pipeline !== OPENMONTAGE_LOCALIZATION_DUB_PIPELINE) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid localization-dub pipeline')
+    }
+    const sourceKey = assertNonEmptyString(input.sourceKey, 'sourceKey')
+    const sourceHash = assertNonEmptyString(input.sourceHash, 'sourceHash')
+    if (!/^[a-f0-9]{64}$/i.test(sourceHash)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid localization-dub pipeline source hash')
+    }
+    if (!input.extraction || typeof input.extraction !== 'object' || Array.isArray(input.extraction)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid localization-dub pipeline extraction')
+    }
+    assertJsonObject(input.extraction as unknown as Record<string, unknown>, 'extraction')
+    return this.transaction(() => {
+      if (!this.getProject(projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+      const now = new Date().toISOString()
+      try {
+        this.db.prepare(`
+          INSERT INTO video_project_localization_dubs (
+            project_id, pipeline, source_key, source_hash, extraction_json, created_at
+          ) VALUES (
+            @projectId, @pipeline, @sourceKey, @sourceHash, @extractionJson, @createdAt
+          )
+        `).run({
+          projectId,
+          pipeline: input.pipeline,
+          sourceKey,
+          sourceHash: sourceHash.toLowerCase(),
+          extractionJson: JSON.stringify(input.extraction),
+          createdAt: now,
+        })
+      } catch (cause) {
+        if (cause instanceof Error && /UNIQUE constraint failed/i.test(cause.message)) {
+          throw new VideoProjectRepositoryError('OPERATION_CONFLICT', 'Localization-dub pipeline import extraction already exists for project')
+        }
+        throw cause
+      }
+      return this.getProjectLocalizationDubImport(projectId) as VideoProjectLocalizationDubImportRecord
+    })
+  }
+
+  getProjectLocalizationDubImport(projectId: string): VideoProjectLocalizationDubImportRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_localization_dubs WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as LocalizationDubImportRow | undefined
+    if (!row) return null
+    if (row.pipeline !== OPENMONTAGE_LOCALIZATION_DUB_PIPELINE) return null
+    return {
+      projectId: row.project_id,
+      pipeline: OPENMONTAGE_LOCALIZATION_DUB_PIPELINE,
+      sourceKey: row.source_key,
+      sourceHash: row.source_hash,
+      extraction: parseJsonValue(row.extraction_json, {}) as OpenMontageLocalizationDubExtraction,
+      createdAt: row.created_at,
+    }
+  }
+
+  saveProjectLocalizationDubRender(projectId: string, state: OpenMontageLocalizationDubRenderState): VideoProjectLocalizationDubRenderRecord {
+    const id = assertNonEmptyString(projectId, 'projectId')
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new VideoProjectRepositoryError('VALIDATION_ERROR', 'Invalid localization-dub pipeline render state')
+    }
+    assertJsonObject(state as unknown as Record<string, unknown>, 'state')
+    if (!this.getProject(id)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    const now = new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_localization_dub_renders (project_id, state_json, output_json, updated_at)
+      VALUES (@projectId, @stateJson, @outputJson, @updatedAt)
+      ON CONFLICT(project_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        output_json = excluded.output_json,
+        updated_at = excluded.updated_at
+    `).run({
+      projectId: id,
+      stateJson: JSON.stringify(state),
+      outputJson: state.output ? JSON.stringify(state.output) : null,
+      updatedAt: now,
+    })
+    return this.getProjectLocalizationDubRender(id) as VideoProjectLocalizationDubRenderRecord
+  }
+
+  getProjectLocalizationDubRender(projectId: string): VideoProjectLocalizationDubRenderRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_project_localization_dub_renders WHERE project_id = ?')
+      .get(assertNonEmptyString(projectId, 'projectId')) as GithubPromoRenderRow | undefined
+    if (!row) return null
+    const state = parseJsonValue(row.state_json, null) as OpenMontageLocalizationDubRenderState | null
+    if (!state) return null
+    const output = row.output_json ? parseJsonValue(row.output_json, null) as OpenMontageLocalizationDubRenderState['output'] : null
     return { projectId: row.project_id, state: { ...state, output }, output, updatedAt: row.updated_at }
   }
 

@@ -20,6 +20,7 @@ import { ReferenceAnalysisError } from '../../openmontage/ReferenceAnalysisServi
 import { ScreenDemoError } from '../../openmontage/ScreenDemoImport'
 import { AnimationError } from '../../openmontage/AnimationImport'
 import { SpokespersonError } from '../../openmontage/SpokespersonPipelineImport'
+import { LocalizationDubError } from '../../openmontage/LocalizationDubImport'
 import { ResearchError } from '../../openmontage/ResearchBrief'
 import { ProposalError } from '../../openmontage/Proposal'
 import { ScriptError } from '../../openmontage/Script'
@@ -54,7 +55,7 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
-  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError || cause instanceof ScreenDemoError || cause instanceof AnimationError || cause instanceof SpokespersonError) {
+  if (cause instanceof ComicVideoImportError || cause instanceof ComicMotionError || cause instanceof StorybookVideoImportError || cause instanceof StorybookMotionError || cause instanceof GithubPromoImportError || cause instanceof GithubPromoError || cause instanceof ReferenceAnalysisError || cause instanceof ScreenDemoError || cause instanceof AnimationError || cause instanceof SpokespersonError || cause instanceof LocalizationDubError) {
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -260,6 +261,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     mediaPipeline: deps.openmontageMediaPipeline,
     clipPipeline: deps.openmontageClipPipeline,
     spokesperson: deps.openmontageSpokesperson,
+    localizationDub: deps.openmontageLocalizationDub,
   })
 
   const route = (
@@ -655,6 +657,41 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     const projectId = requireProjectId(url)
     const head = request.method === 'HEAD'
     const media = api.getSpokespersonMedia(projectId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
+  })
+
+  route('/api/paipiange.openmontage.localization.templates', ['GET'], async () => {
+    const result = await api.getLocalizationDubTemplates()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.localization.import', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const projectId = requireProjectId(url)
+      const result = await api.getLocalizationDubImport(projectId)
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.importLocalizationDubProject(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.localization.render', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.renderLocalizationDub(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.localization.render.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const head = request.method === 'HEAD'
+    const media = api.getLocalizationDubMedia(projectId, {
+      track: url.searchParams.get('track'),
       rangeHeader: request.headers.get('range'),
       download: url.searchParams.get('download') === '1',
       head,

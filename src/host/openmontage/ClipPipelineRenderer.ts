@@ -194,16 +194,40 @@ export interface ClipCandidateAssResult {
 }
 
 export function wrapSubtitleText(text: string, maxCharsPerLine: number): string[] {
-  const chars = [...text.replace(/\s+/g, ' ').trim()]
+  const normalized = text.replace(/\s+/g, ' ').trim()
   const max = Math.max(1, Math.floor(maxCharsPerLine))
+  if (!normalized) return ['']
+  if (!normalized.includes(' ')) {
+    const chars = [...normalized]
+    const lines: string[] = []
+    for (let index = 0; index < chars.length; index += max) {
+      lines.push(chars.slice(index, index + max).join(''))
+    }
+    return lines
+  }
   const lines: string[] = []
   let current = ''
-  for (const char of chars) {
-    if (current.length >= max) {
-      lines.push(current)
-      current = ''
+  for (const word of normalized.split(' ')) {
+    const wordChars = [...word]
+    if (wordChars.length > max) {
+      if (current) {
+        lines.push(current)
+        current = ''
+      }
+      for (let index = 0; index < wordChars.length; index += max) {
+        const piece = wordChars.slice(index, index + max).join('')
+        if (index + max < wordChars.length) lines.push(piece)
+        else current = piece
+      }
+      continue
     }
-    current += char
+    const candidate = current ? `${current} ${word}` : word
+    if ([...candidate].length <= max) {
+      current = candidate
+    } else {
+      lines.push(current)
+      current = word
+    }
   }
   if (current) lines.push(current)
   return lines.length > 0 ? lines : ['']

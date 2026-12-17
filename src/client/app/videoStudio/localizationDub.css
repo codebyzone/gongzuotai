@@ -1,0 +1,43 @@
+/* 视频翻译与配音面板样式：作用域收敛在 .pa-root 下，窄容器自动堆叠避免横向溢出。 */
+
+.pa-root .pa-dub {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pa-root .pa-dub__videos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.pa-root .pa-dub__videos .pa-media__card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pa-root .pa-dub__videos .pa-media__video {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+@container (max-width: 680px) {
+  .pa-root .pa-dub__videos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .pa-root .pa-dub__videos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pa-root .pa-dub * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

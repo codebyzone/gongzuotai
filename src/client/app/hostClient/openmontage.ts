@@ -98,6 +98,13 @@ import type {
   RenderOpenMontageSpokespersonInput,
   RenderOpenMontageSpokespersonResult,
 } from '../../../shared/openmontage/spokespersonPipeline'
+import type {
+  ImportOpenMontageLocalizationDubProjectInput,
+  OpenMontageLocalizationDubImportDetail,
+  OpenMontageLocalizationDubImportResult,
+  RenderOpenMontageLocalizationDubInput,
+  RenderOpenMontageLocalizationDubResult,
+} from '../../../shared/openmontage/localizationDub'
 
 export type {
   ImportOpenMontageMediaPipelineProjectInput,
@@ -181,6 +188,38 @@ export type {
   RenderOpenMontageSpokespersonInput,
   RenderOpenMontageSpokespersonResult,
 } from '../../../shared/openmontage/spokespersonPipeline'
+
+export type {
+  ImportOpenMontageLocalizationDubProjectInput,
+  ImportOpenMontageLocalizationDubResult,
+  OpenMontageDubAlignmentPlan,
+  OpenMontageDubAlignmentSegment,
+  OpenMontageDubAspectRatio,
+  OpenMontageDubCapabilities,
+  OpenMontageDubConsent,
+  OpenMontageDubConsentInput,
+  OpenMontageDubLanguage,
+  OpenMontageDubLipSyncCapability,
+  OpenMontageDubProviderStatus,
+  OpenMontageDubRenderOutput,
+  OpenMontageDubReview,
+  OpenMontageDubSegmentRenderResult,
+  OpenMontageDubSourceVideoInput,
+  OpenMontageDubTemplateAvailability,
+  OpenMontageDubTranscriptInput,
+  OpenMontageDubTranslation,
+  OpenMontageDubTranslationBackendInfo,
+  OpenMontageDubTranslationSegment,
+  OpenMontageDubTtsProviderOption,
+  OpenMontageDubTtsVoice,
+  OpenMontageLocalizationDubExtraction,
+  OpenMontageLocalizationDubImportDetail,
+  OpenMontageLocalizationDubImportResult,
+  OpenMontageLocalizationDubRenderOptions,
+  OpenMontageLocalizationDubRenderState,
+  RenderOpenMontageLocalizationDubInput,
+  RenderOpenMontageLocalizationDubResult,
+} from '../../../shared/openmontage/localizationDub'
 
 export type {
   ImportOpenMontageAnimationProjectInput,
@@ -1207,6 +1246,63 @@ export function renderOpenMontageSpokesperson(
 export function openMontageSpokespersonMediaUrl(projectId: string, download = false, version?: string): string {
   const suffix = version ? `&v=${encodeURIComponent(version.slice(0, 12))}` : ''
   return `${BASE}.openmontage.spokesperson.render.media?id=${encodeURIComponent(projectId)}${download ? '&download=1' : ''}${suffix}`
+}
+
+export function getOpenMontageLocalizationDubTemplates(): Promise<{
+  templates: Array<import('../../../shared/openmontage/localizationDub').OpenMontageDubTemplateAvailability & { label?: string }>
+  paidCalls: false
+  remoteCalls: 0
+  networkUsed: false
+  transcriptMode: 'embedded_or_provided_only'
+  localOnly: true
+}> {
+  return apiFetch('.openmontage.localization.templates')
+}
+
+export function importOpenMontageLocalizationDubProject(
+  input: ImportOpenMontageLocalizationDubProjectInput,
+): Promise<OpenMontageLocalizationDubImportResult> {
+  const { clientRequestId, ...fields } = input
+  const body: Record<string, unknown> = { clientRequestId }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[key] = value
+  }
+  return apiFetch<OpenMontageLocalizationDubImportResult>('.openmontage.localization.import', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getOpenMontageLocalizationDubImport(projectId: string): Promise<OpenMontageLocalizationDubImportDetail> {
+  return apiFetch<OpenMontageLocalizationDubImportDetail>(`.openmontage.localization.import?id=${encodeURIComponent(projectId)}`)
+}
+
+export function renderOpenMontageLocalizationDub(
+  projectId: string,
+  input: RenderOpenMontageLocalizationDubInput,
+): Promise<RenderOpenMontageLocalizationDubResult> {
+  return apiFetch<RenderOpenMontageLocalizationDubResult>(`.openmontage.localization.render?id=${encodeURIComponent(projectId)}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      clientRequestId: input.clientRequestId,
+      approvePlan: input.approvePlan,
+      translationReviewConfirmed: input.translationReviewConfirmed,
+      timingReviewConfirmed: input.timingReviewConfirmed,
+      pronunciationReviewConfirmed: input.pronunciationReviewConfirmed,
+    }),
+  })
+}
+
+export function openMontageLocalizationDubMediaUrl(
+  projectId: string,
+  track: 'dub' | 'original' = 'dub',
+  download = false,
+  version?: string,
+): string {
+  const params = new URLSearchParams({ id: projectId, track })
+  if (download) params.set('download', '1')
+  if (version) params.set('v', version.slice(0, 12))
+  return `${BASE}.openmontage.localization.render.media?${params.toString()}`
 }
 
 export function importOpenMontageScreenDemoProject(

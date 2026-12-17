@@ -2185,3 +2185,47 @@
   - 下一可执行任务：T51（localization-dub 视频翻译）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T50；未 push）
+
+---
+
+## T51 — localization-dub 视频翻译（2026-12-17）
+
+- 状态：已通过
+- 目标：实际完成带时间码原语转录的翻译、逐段对齐、本机 TTS、替换音轨与字幕，保留语义与原视频时序；交付原语/目标语 SRT、独立原语版本与目标语配音版本，并在渲染前完成译文/时序/发音人工复核。
+- 修改文件：
+  - 新增 `src/shared/openmontage/localizationDub.ts`：视频翻译 pipeline、真实 manifest、语言对、带时间码转录、翻译结果与后端、音频对齐计划、字幕策略、`consent` 授权与成本确认、人工复核、预算、provider/capabilities、模板可用性、导入详情与渲染输出共享类型。
+  - 修改 `src/shared/openmontage/import.ts`：导入来源类型新增 `localization_dub`。
+  - 新增 `src/host/openmontage/LocalizationDubImport.ts`：真实 manifest 解析与禁用理由、源视频/许可/转录时间码/语言/授权/成本/预算/provider/TTS 校验、敏感文本脱敏与来源键；`preflightLocalizationDubImport` 在任何真实回环翻译调用前完成校验。
+  - 新增 `src/host/openmontage/LocalizationDubRenderer.ts`：仅调用本机回环文本后端（Muse2API/llm-text）做结构化逐段翻译，复用 T35 Windows SAPI TTS，按源时间码 `atempo`/补静音对齐并替换音轨，本机 FFmpeg 烧录目标语 ASS、输出独立原语 MP4 与原语/目标语 SRT，交付 plan/ASS/SRT/licenses/consent/budget/sources 清单矩阵与零付费/仅回环/不克隆/无 provider 唇同步声明；媒体 Range/HEAD/416/下载；`lip_sync` 因 Mimi 接口未核验保持禁用。
+  - 修改 `src/host/openmontage/ClipPipelineRenderer.ts`：`wrapSubtitleText` 对含空格文本按词换行（超长单词硬切），无空格文本保持按字符换行，避免英文单词被拆开；修改 `ClipPipelineImport.test.ts` 补充回归断言。
+  - 修改 `src/host/storage/migrations.ts`：迁移 v37 重建导入快照/链接表 CHECK 允许 `localization_dub` 并保留既有数据；新增不可变 `video_project_localization_dubs` 与可变 `video_project_localization_dub_renders`。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：视频翻译导入不可变保存/读取、重复校验、渲染 upsert/失败清空与级联删除。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增 `.openmontage.localization.templates`、`.localization.import`、`.localization.render`、`.localization.render.media` 路由；导入前 preflight、幂等/冲突、渲染门禁、错误码映射、事件 `project.created` / `localization.dub.rendered` 与默认渲染器接入。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增视频翻译模板/导入/详情/渲染/媒体 URL 客户端封装与类型导出。
+  - 新增 `src/client/app/videoStudio/LocalizationDubLauncher.tsx`、`LocalizationDubReviewPanel.tsx`、`localizationDub.css`；修改 `VideoStudioPage.tsx`：AI 视频工坊「视频翻译与配音」入口、零付费/本机回环徽标、语言对/后端/模式/manifest/playbook/provider/唇同步禁用说明、源视频许可与探测、转录/译文/对齐/字幕安全区/预算/许可/脱敏提示、人工复核 4 项确认、双 `<video>` 与下载/交付清单；`.pa-root` 作用域、容器查询窄屏、44px 主要控件与减少动画降级。
+  - 新增 `src/host/storage/videoProjectLocalizationDubRepository.test.ts`、`src/client/app/videoStudio/localizationDubReviewUi.test.tsx`、`src/host/openmontage/LocalizationDub.e2e.test.ts`；修改 7 个存储仓库测试 schema version 断言至 37。
+  - 新增 `docs/openmontage/evidence/T51/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T51 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`
+  - `pnpm vitest run src/host/openmontage/LocalizationDub.e2e.test.ts`
+  - `pnpm vitest run src/host/openmontage/ClipPipelineImport.test.ts src/host/openmontage/ClipPipeline.e2e.test.ts src/host/openmontage/LocalizationDub.e2e.test.ts src/host/openmontage/Spokesperson.e2e.test.ts src/host/storage/videoProjectLocalizationDubRepository.test.ts src/host/storage/videoProjectClipPipelineRepository.test.ts src/client/app/videoStudio/localizationDubReviewUi.test.tsx`
+  - `pnpm build`；`bash scripts/deploy.sh`（修复换行前后各一次）；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck`：退出码 0。
+  - T51 存储 3 tests（v37 表/索引/触发器与 `localization_dub`、不可变/重复/级联、渲染 upsert/失败清空、v36→v37 迁移保留数据）、审核/入口 UI 6 tests（入口按钮、模板摘要、译文对照、人工确认门禁、双播放器/下载、CSS 作用域/容器查询/减少动画）、真实 E2E 2 tests（真实 SQLite/Host 路由/FFmpeg/FFprobe/Windows SAPI/回环翻译服务；校验前 0 次翻译调用；导入/重复 409/详情/门禁/真实渲染/ASS 与 SRT/交付 JSON/媒体 Range/HEAD/416/下载/DB 记录与事件/外部 fetch 为空；无回环后端时模板不可用并拒绝导入）。
+  - 修复换行后相关回归 7 files / 27 tests passed（含 T49 剪辑、T50 口播、T51 全部；`ClipPipelineImport.test.ts` 新增英文按词换行与超长单词硬切断言）。
+  - `bash scripts/deploy.sh`：退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 与插件 0.5.3 自校验通过）。
+  - 实机界面验收：真实 Harness 中通过「拍片哥工作台 → AI 视频工坊 → 视频翻译与配音」以本机合成 8s 640×360 30fps 虚构视频与 2 段中文 SRT，使用本机回环 Muse2API `muse-spark` 真实翻译 1 次，创建草稿 `b927e2c8…`（zh-CN → en-US，localization-dub v2.0，预算 CNY 10.00，预计 0.00）：审核面板展示 `muse2api · muse-spark`（backendId backend-10、仅 loopback）、调用 1 次、2 段译文（`Hello everyone, this is a fictional authorized product video.` / `Please follow the camera to learn how to use it.`）、源时间码 0–4s/4–8s 对齐、字幕 640×360 16:9 Microsoft YaHei 18px、唇同步 `lipsync_disabled_unverified`；门禁逐级生效（未确认禁用 → 仅计划确认仍禁用 → 译文/时序/发音均确认后启用）。真实渲染成功（Microsoft Zira Desktop + FFmpeg）：双 `<video>` readyState=4、640×360、8s；`b927e2c8-dub.mp4` 682618 B 与 `b927e2c8-original.mp4` 637358 B 均为 H.264+AAC 8.000000s；`target.ass` PlayResX 640/PlayResY 360、2 条 Dialogue；修复后 `target.srt`/ASS 英文按词换行（`product` / `video.`），`original.srt` 原语 2 段；`localization-dub.sources.json` 声明 translationBackendKind muse2api、loopback true、translationActual/ttsActual true、voiceCloned/providerLipSyncUsed false、originalAudioReplaced true/originalAudioRetained false、paidCalls false、remoteCalls 0、networkUsed false；`consent.json`/`budget.json`/`plan.json` 完整。媒体路由实测 GET dub 200、Range 206 `bytes 0-99/682618`、HEAD 200 空体、非法 Range 416、GET original 200、未知 track 404、download 附件；响应式 1280×774 与 430×900 无页面级横向溢出（430 窄屏弹窗 413/413），减少动画命中，渲染按钮 44px。
+  - 清理与恢复：删除验收项目目录与合成上传素材，恢复验收前 SQLite 备份，普通模式重启 Harness 自动迁移至 v37；`user_version=37`、`foreign_key_check` 为空、既有 5 项目 / 130 素材 / 64 事件保留、视频翻译表 0 行、测试项目/素材不存在、9222 调试端口关闭。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T51/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起付费远端任务；仅使用用户已授权的本机回环 Muse2API 完成 1 次真实翻译（muse-spark），并调用本机 Windows SAPI TTS 与本机 FFmpeg/FFprobe；导入/渲染显式 `paidCalls: false`、`remoteCalls: 0`、`networkUsed: false`；自动化 E2E 外部 fetch 为空。
+- 已知限制与后续事项：
+  - 翻译仅允许本机回环文本后端（Muse2API/llm-text），不调用远端付费翻译服务；本机 TTS 使用 Windows SAPI，不做声音克隆与 provider 唇同步。
+  - Mimi 接口未找到可核验的公开仓库/安装/契约，按未核验禁用处理（`lip_sync` 保持禁用并展示理由）。
+  - 本机 Muse2API 验收时曾出现无头浏览器会话失联（502），通过其管理端账号测试接口重新拉起后恢复；验收期间仅 1 次真实翻译调用。
+  - 修复了共享字幕换行按字符硬切导致英文单词断开的问题，并补充回归测试。
+  - 实机验收夹具已清理并恢复备份，真实渲染回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T52（系列、角色资产与模板库）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T51；未 push）

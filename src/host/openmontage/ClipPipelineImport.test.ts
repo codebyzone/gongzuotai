@@ -399,6 +399,9 @@ describe('ClipPipelineImport transcript parsing and candidates', () => {
       expect(event.endSec).toBeGreaterThan(event.startSec)
     }
     expect(wrapSubtitleText('abcdefghij', 4)).toEqual(['abcd', 'efgh', 'ij'])
+    expect(wrapSubtitleText('Hello everyone, this is a fictional authorized product video.', 50))
+      .toEqual(['Hello everyone, this is a fictional authorized', 'product video.'])
+    expect(wrapSubtitleText('supercalifragilistic word', 6)).toEqual(['superc', 'alifra', 'gilist', 'ic', 'word'])
     // Every character of the original transcript text (apart from whitespace) survives wrapping.
     const original = candidate.subtitleLines.map((line) => line.text).join('').replace(/\s+/g, '')
     const rendered = ass.events.flatMap((event) => event.lines.map((line) => line.replace(/^[^：:]{1,24}[：:]/, ''))).join('').replace(/\s+/g, '')

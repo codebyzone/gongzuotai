@@ -286,8 +286,8 @@ describe('video project clip pipeline persistence (migration v35)', () => {
   it('creates clip pipeline tables/indexes/triggers and allows clip_pipeline import source type', () => {
     const { db } = openMigrated()
     try {
-      expect(latestSchemaVersion).toBe(36)
-      expect(getSchemaVersion(db)).toBe(36)
+      expect(latestSchemaVersion).toBe(37)
+      expect(getSchemaVersion(db)).toBe(37)
       const names = new Set((db.prepare(
         "SELECT name FROM sqlite_master WHERE name LIKE '%clip_pipeline%' OR name LIKE '%import%' ORDER BY name",
       ).all() as Array<{ name: string }>).map((row) => row.name))
@@ -457,7 +457,7 @@ describe('video project clip pipeline persistence (migration v35)', () => {
     try {
       reopened.pragma('foreign_keys = ON')
       migrateDatabase(reopened)
-      expect(getSchemaVersion(reopened)).toBe(36)
+      expect(getSchemaVersion(reopened)).toBe(37)
       expect(reopened.pragma('foreign_key_check')).toEqual([])
       expect(reopened.prepare('SELECT id, source_type, title FROM video_project_import_snapshots WHERE id = ?').get(snapshotId))
         .toEqual({ id: snapshotId, source_type: 'media_pipeline', title: '既有素材短片导入' })

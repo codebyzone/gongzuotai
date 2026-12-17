@@ -48,6 +48,7 @@ import { AnimationLauncher } from './AnimationLauncher'
 import { MediaPipelineLauncher } from './MediaPipelineLauncher'
 import { ClipPipelineLauncher } from './ClipPipelineLauncher'
 import { SpokespersonLauncher } from './SpokespersonLauncher'
+import { LocalizationDubLauncher } from './LocalizationDubLauncher'
 import { GithubPromoReviewPanel } from './GithubPromoReviewPanel'
 import { ReferenceAnalysisReviewPanel } from './ReferenceAnalysisReviewPanel'
 import { ScreenDemoReviewPanel } from './ScreenDemoReviewPanel'
@@ -55,6 +56,8 @@ import { AnimationReviewPanel } from './AnimationReviewPanel'
 import { MediaPipelineReviewPanel } from './MediaPipelineReviewPanel'
 import { ClipPipelineReviewPanel } from './ClipPipelineReviewPanel'
 import { SpokespersonReviewPanel } from './SpokespersonReviewPanel'
+import { LocalizationDubReviewPanel } from './LocalizationDubReviewPanel'
+import localizationDubStyles from './localizationDub.css?raw'
 import comicImportReviewStyles from './comicImportReview.css?raw'
 import storybookImportReviewStyles from './storybookImportReview.css?raw'
 import githubPromoStyles from './githubPromo.css?raw'
@@ -345,6 +348,7 @@ export function VideoStudioPage({
       <style>{screenDemoStyles}</style>
       <style>{animationStyles}</style>
       <style>{mediaPipelineStyles}</style>
+      <style>{localizationDubStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -467,6 +471,18 @@ export function VideoStudioPage({
                 onToast={onToast}
               />
               <SpokespersonLauncher
+                onImported={(projectId) => {
+                  setQuery('')
+                  if (statusFilter !== '') {
+                    setStatusFilter('')
+                  } else {
+                    void loadProjects('')
+                  }
+                  void openProject(projectId)
+                }}
+                onToast={onToast}
+              />
+              <LocalizationDubLauncher
                 onImported={(projectId) => {
                   setQuery('')
                   if (statusFilter !== '') {
@@ -1039,6 +1055,7 @@ function ProjectDetailView({
           <MediaPipelineReviewPanel snapshot={snapshot} />
           <ClipPipelineReviewPanel snapshot={snapshot} />
           <SpokespersonReviewPanel snapshot={snapshot} />
+          <LocalizationDubReviewPanel snapshot={snapshot} />
 
           <ProjectEditorPanel
             snapshot={snapshot}

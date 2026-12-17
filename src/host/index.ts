@@ -65,6 +65,7 @@ import { AnimationRenderer } from './openmontage/AnimationRenderer'
 import { MediaPipelineRenderer } from './openmontage/MediaPipelineRenderer'
 import { ClipPipelineRenderer } from './openmontage/ClipPipelineRenderer'
 import { SpokespersonRenderer } from './openmontage/SpokespersonRenderer'
+import { LocalizationDubRenderer } from './openmontage/LocalizationDubRenderer'
 import { BridgeComposeToolRunner, resolveComposeBridgePaths, type ComposeToolRunner } from './openmontage/ComposeTools'
 import { BridgeAssetToolRunner, CompositeAssetToolRunner, LocalSapiAssetToolRunner, type AssetToolRunner } from './openmontage/AssetTools'
 import { LocalSapiCapabilityProbe } from './openmontage/LocalSapiCapabilityProbe'
@@ -167,6 +168,8 @@ export interface Config {
   openmontageClipPipeline?: ClipPipelineRenderer
   /** Optional spokesperson pipeline renderer override for embedding/testing. */
   openmontageSpokesperson?: SpokespersonRenderer
+  /** Optional localization-dub pipeline renderer override for embedding/testing. */
+  openmontageLocalizationDub?: LocalizationDubRenderer
   /** Optional compose tool runner override for embedding/testing. */
   openmontageComposeToolRunner?: ComposeToolRunner
   /** Optional asset tool runner override for embedding/testing. */
@@ -639,6 +642,17 @@ export async function apply(ctx: Context, config: Config = {}) {
             repo: openmontageRepo,
             workspace: openmontageWorkspace,
             assets,
+          })
+        : undefined)
+  const openmontageLocalizationDub = config.openmontageEnabled === false
+    ? undefined
+    : config.openmontageLocalizationDub
+      ?? (openmontageRepo && openmontageWorkspace
+        ? new LocalizationDubRenderer({
+            repo: openmontageRepo,
+            workspace: openmontageWorkspace,
+            assets,
+            settings,
           })
         : undefined)
   openmontageStageQueue = config.openmontageEnabled === false || !openmontageRepo    ? undefined
@@ -1412,7 +1426,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLlm },
+      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLocalizationDub, openmontageLlm },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({

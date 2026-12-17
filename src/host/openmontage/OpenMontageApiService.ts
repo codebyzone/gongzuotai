@@ -54,6 +54,7 @@ import {
   buildClipTemplateAvailability,
   computeClipSourceHash,
   isOpenMontageClipPipeline,
+  parseClipTranscript,
   type ClipTranscriptSourceInput,
 } from './ClipPipelineImport'
 import type { ClipPipelineRenderer } from './ClipPipelineRenderer'
@@ -65,6 +66,24 @@ import {
   isOpenMontageSpokespersonPipeline,
 } from './SpokespersonPipelineImport'
 import type { SpokespersonRenderer } from './SpokespersonRenderer'
+import {
+  LocalizationDubError,
+  buildLocalizationDubImport,
+  buildLocalizationDubTemplateAvailability,
+  computeLocalizationDubSourceHash,
+  isOpenMontageLocalizationDubPipeline,
+  preflightLocalizationDubImport,
+  type LocalizationDubManifestInput,
+} from './LocalizationDubImport'
+import type { LocalizationDubRenderer } from './LocalizationDubRenderer'
+import {
+  OPENMONTAGE_DUB_LANGUAGE_LABELS,
+  OPENMONTAGE_LOCALIZATION_DUB_LABEL,
+  OPENMONTAGE_LOCALIZATION_DUB_PIPELINE,
+  OPENMONTAGE_LOCALIZATION_DUB_SOURCE_TYPE,
+  type OpenMontageDubCapabilities,
+  type OpenMontageDubConsentInput,
+} from '../../shared/openmontage/localizationDub'
 import {
   OPENMONTAGE_SPOKESPERSON_PIPELINES,
   OPENMONTAGE_SPOKESPERSON_SOURCE_TYPE,
@@ -384,6 +403,37 @@ const SPOKESPERSON_CONSENT_KEYS = new Set([
   'consentNotes',
   'costConfirmed',
 ])
+const LOCALIZATION_DUB_IMPORT_KEYS = new Set([
+  ...CREATE_KEYS,
+  'brief',
+  'playbook',
+  'notes',
+  'newVersion',
+  'retentionPolicy',
+  'requestedProvider',
+  'requestedTranslationBackendId',
+  'requestedTtsProvider',
+  'requestedVoiceId',
+  'targetLanguage',
+  'sourceLanguage',
+  'sourceVideo',
+  'transcript',
+  'consent',
+])
+const LOCALIZATION_DUB_RENDER_KEYS = new Set([
+  'clientRequestId',
+  'approvePlan',
+  'translationReviewConfirmed',
+  'timingReviewConfirmed',
+  'pronunciationReviewConfirmed',
+])
+const LOCALIZATION_DUB_CONSENT_KEYS = new Set([
+  'sourceRightsAuthorized',
+  'translationAuthorized',
+  'voiceSynthesisAuthorized',
+  'consentNotes',
+  'costConfirmed',
+])
 const REFERENCE_IMPORT_KEYS = new Set([
   ...CREATE_KEYS,
   'sourceMode',
@@ -448,6 +498,7 @@ export interface OpenMontageApiServiceOptions {
   mediaPipeline?: MediaPipelineRenderer
   clipPipeline?: ClipPipelineRenderer
   spokesperson?: SpokespersonRenderer
+  localizationDub?: LocalizationDubRenderer
 }
 
 export interface OpenMontageApiResult {
@@ -671,6 +722,26 @@ export function httpStatusForOpenMontageCode(code: string): number {
   if (code === 'SPOKESPERSON_PLAN_NOT_APPROVED' || code === 'SPOKESPERSON_LIPSYNC_REVIEW_REQUIRED') return 409
   if (code === 'SPOKESPERSON_SERVICE_UNAVAILABLE') return 503
   if (code === 'SPOKESPERSON_RENDER_FAILED') return 500
+  if (
+    code === 'LOCALIZATION_DUB_INVALID'
+    || code === 'LOCALIZATION_DUB_MANIFEST_INVALID'
+    || code === 'LOCALIZATION_DUB_TEMPLATE_UNAVAILABLE'
+    || code === 'LOCALIZATION_DUB_PROVIDER_UNAVAILABLE'
+    || code === 'LOCALIZATION_DUB_SOURCE_INVALID'
+    || code === 'LOCALIZATION_DUB_LICENSE_REQUIRED'
+    || code === 'LOCALIZATION_DUB_CONSENT_REQUIRED'
+    || code === 'LOCALIZATION_DUB_COST_NOT_CONFIRMED'
+    || code === 'LOCALIZATION_DUB_TRANSCRIPT_REQUIRED'
+    || code === 'LOCALIZATION_DUB_TRANSCRIPT_INVALID'
+    || code === 'LOCALIZATION_DUB_LANGUAGE_INVALID'
+    || code === 'LOCALIZATION_DUB_TRANSLATION_UNAVAILABLE'
+    || code === 'LOCALIZATION_DUB_TRANSLATION_FAILED'
+    || code === 'LOCALIZATION_DUB_TRANSLATION_INVALID'
+  ) return 422
+  if (code === 'LOCALIZATION_DUB_IMPORT_NOT_FOUND' || code === 'LOCALIZATION_DUB_STATE_NOT_FOUND') return 404
+  if (code === 'LOCALIZATION_DUB_PLAN_NOT_APPROVED' || code === 'LOCALIZATION_DUB_REVIEW_REQUIRED') return 409
+  if (code === 'LOCALIZATION_DUB_SERVICE_UNAVAILABLE') return 503
+  if (code === 'LOCALIZATION_DUB_RENDER_FAILED') return 500
   if (code === 'COST_NOT_FOUND') return 404
   if (code === 'COST_OPERATION_CONFLICT') return 409
   if (code === 'SCREEN_DEMO_RENDER_FAILED') return 500
@@ -707,6 +778,7 @@ export class OpenMontageApiService {
   private readonly mediaPipeline?: MediaPipelineRenderer
   private readonly clipPipeline?: ClipPipelineRenderer
   private readonly spokesperson?: SpokespersonRenderer
+  private readonly localizationDub?: LocalizationDubRenderer
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -739,6 +811,7 @@ export class OpenMontageApiService {
     this.mediaPipeline = options.mediaPipeline
     this.clipPipeline = options.clipPipeline
     this.spokesperson = options.spokesperson
+    this.localizationDub = options.localizationDub
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -6181,6 +6254,661 @@ export class OpenMontageApiService {
   private mapSpokespersonError(cause: unknown): unknown {
     if (cause instanceof SpokespersonError) {
       return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    return cause
+  }
+
+  private fallbackLocalizationDubCapabilities(): OpenMontageDubCapabilities {
+    return {
+      localRenderAvailable: false,
+      localRenderReason: '视频翻译渲染服务未配置',
+      ffmpegPath: 'ffmpeg',
+      ffprobePath: 'ffprobe',
+      transcriptMode: 'embedded_or_provided_only',
+      translationAvailable: false,
+      translationProvider: null,
+      translationReason: '视频翻译渲染服务未配置',
+      ttsAvailable: false,
+      ttsReason: '视频翻译渲染服务未配置',
+      ttsProviders: [],
+      lipSyncAvailable: false,
+      activeProvider: 'local-ffmpeg-dub',
+      localOnly: true,
+      paidCalls: false,
+      remoteCalls: 0,
+      networkUsed: false,
+      missingTools: [],
+      note: '视频翻译渲染服务未配置',
+    }
+  }
+
+  private loadLocalizationDubManifest(): { manifest: LocalizationDubManifestInput; loaded: ReturnType<PipelineService['loadManifest']> } {
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_SERVICE_UNAVAILABLE', '流水线 manifest 服务不可用，无法读取真实 localization-dub manifest', 503)
+    }
+    let loaded: ReturnType<PipelineService['loadManifest']>
+    try {
+      loaded = this.pipeline.loadManifest(OPENMONTAGE_LOCALIZATION_DUB_PIPELINE)
+    } catch (cause) {
+      if (cause instanceof PipelineServiceError) {
+        if (cause.code === 'PIPELINE_NOT_FOUND') {
+          throw new OpenMontageApiError('LOCALIZATION_DUB_MANIFEST_INVALID', cause.message, 422, { reason: cause.code })
+        }
+        throw this.mapPipelineError(cause)
+      }
+      throw cause
+    }
+    const manifestVersion = typeof loaded.manifest.version === 'string' ? loaded.manifest.version : '0'
+    return {
+      loaded,
+      manifest: {
+        name: loaded.name,
+        version: manifestVersion,
+        manifestHash: loaded.manifestHash,
+        manifest: loaded.manifest,
+      },
+    }
+  }
+
+  async getLocalizationDubTemplates(): Promise<OpenMontageApiResult> {
+    let manifest: LocalizationDubManifestInput | null = null
+    let manifestError: string | null = null
+    try {
+      manifest = this.loadLocalizationDubManifest().manifest
+    } catch (cause) {
+      manifestError = cause instanceof Error ? redactBridgeText(cause.message) : '无法读取真实 localization-dub manifest'
+    }
+    const capabilities = this.localizationDub
+      ? await this.localizationDub.getCapabilities()
+      : this.fallbackLocalizationDubCapabilities()
+    const template = buildLocalizationDubTemplateAvailability({ manifest, manifestError, capabilities })
+    return {
+      status: 200,
+      response: {
+        templates: [{
+          ...template,
+          label: OPENMONTAGE_LOCALIZATION_DUB_LABEL,
+          languages: Object.entries(OPENMONTAGE_DUB_LANGUAGE_LABELS).map(([value, label]) => ({ value, label })),
+        }],
+        paidCalls: false,
+        remoteCalls: 0,
+        networkUsed: false,
+        transcriptMode: 'embedded_or_provided_only',
+        localOnly: true,
+      },
+    }
+  }
+
+  async importLocalizationDubProject(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, LOCALIZATION_DUB_IMPORT_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const consentField = allowed.consent
+    if (consentField !== undefined && consentField !== null) {
+      if (!isPlainObject(consentField)) {
+        throw new OpenMontageApiError('LOCALIZATION_DUB_CONSENT_REQUIRED', 'consent 必须是包含翻译与配音授权及成本确认字段的对象', 422)
+      }
+      assertAllowedObject(consentField, LOCALIZATION_DUB_CONSENT_KEYS, 'consent')
+    }
+    const key = requireClientRequestId(clientRequestId)
+    const retentionPolicy = parseProjectImportRetentionPolicy(allowed.retentionPolicy)
+    if (allowed.newVersion !== undefined && typeof allowed.newVersion !== 'boolean') {
+      throw new OpenMontageApiError('VALIDATION_ERROR', 'newVersion 必须是布尔值')
+    }
+    const newVersion = allowed.newVersion === true
+    const pipeline = requireNonEmptyString(allowed.pipeline, 'pipeline', 100)
+    if (!isOpenMontageLocalizationDubPipeline(pipeline)) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_INVALID', '仅支持 localization-dub 视频翻译流水线', 422)
+    }
+    const targetLanguage = requireNonEmptyString(allowed.targetLanguage, 'targetLanguage', 20)
+    const sourceLanguage = requireOptionalString(allowed.sourceLanguage, 'sourceLanguage', 20)
+    const titleInput = allowed.title === undefined ? undefined : requireNonEmptyString(allowed.title, 'title', 200)
+    const brief = requireOptionalString(allowed.brief, 'brief', 4000)
+    const playbook = requireOptionalString(allowed.playbook, 'playbook', 80)
+    const notes = requireOptionalString(allowed.notes, 'notes', 1000)
+    const requestedProvider = requireOptionalString(allowed.requestedProvider, 'requestedProvider', 80)
+    const requestedTranslationBackendId = requireOptionalString(allowed.requestedTranslationBackendId, 'requestedTranslationBackendId', 100)
+    const requestedTtsProvider = requireOptionalString(allowed.requestedTtsProvider, 'requestedTtsProvider', 80)
+    const requestedVoiceId = requireOptionalString(allowed.requestedVoiceId, 'requestedVoiceId', 120)
+    if (!isPlainObject(allowed.sourceVideo)) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_SOURCE_INVALID', 'sourceVideo 必须是包含 assetId 与许可授权的对象', 422)
+    }
+    const rawSource = allowed.sourceVideo
+    const sourceAssetId = requireNonEmptyString(rawSource.assetId, 'sourceVideo.assetId', 200)
+    if (!isPlainObject(allowed.transcript)) {
+      if (allowed.transcript !== undefined && allowed.transcript !== null) {
+        throw new OpenMontageApiError('LOCALIZATION_DUB_TRANSCRIPT_INVALID', 'transcript 必须是包含 assetId 或 text 的对象', 422)
+      }
+    }
+    const rawTranscript = isPlainObject(allowed.transcript) ? allowed.transcript : {}
+    const transcriptAssetId = typeof rawTranscript.assetId === 'string' ? rawTranscript.assetId.trim() : ''
+    const transcriptText = typeof rawTranscript.text === 'string' ? rawTranscript.text : ''
+    const transcriptMode = typeof rawTranscript.mode === 'string' ? rawTranscript.mode.trim() : ''
+    if (!this.localizationDub) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_SERVICE_UNAVAILABLE', '未配置视频翻译渲染服务', 503)
+    }
+    if (!this.pipeline) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_SERVICE_UNAVAILABLE', '流水线 manifest 服务不可用，无法读取真实 localization-dub manifest', 503)
+    }
+    if (!this.assets) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_SERVICE_UNAVAILABLE', '素材库服务不可用，无法读取源视频与转录文件', 503)
+    }
+    const { manifest: manifestInput, loaded: loadedManifest } = this.loadLocalizationDubManifest()
+    const capabilities = await this.localizationDub.getCapabilities({
+      requestedTranslationBackendId: requestedTranslationBackendId || undefined,
+    })
+    const availability = buildLocalizationDubTemplateAvailability({
+      manifest: manifestInput,
+      manifestError: null,
+      capabilities,
+    })
+    if (!availability.available) {
+      throw new OpenMontageApiError(
+        'LOCALIZATION_DUB_TEMPLATE_UNAVAILABLE',
+        `模板 localization-dub 当前不可用：${availability.disabledReasons.join('；')}`,
+        422,
+        { disabledReasons: availability.disabledReasons },
+      )
+    }
+    const rawBudget = isPlainObject(allowed.budget) ? allowed.budget : undefined
+    return this.runIdempotentAsync('project.localization.dub.import', key, {
+      pipeline,
+      title: titleInput ?? null,
+      brief: brief || null,
+      playbook: playbook || null,
+      notes: notes || null,
+      targetLanguage,
+      sourceLanguage: sourceLanguage || null,
+      requestedProvider: requestedProvider || null,
+      requestedTranslationBackendId: requestedTranslationBackendId || null,
+      requestedTtsProvider: requestedTtsProvider || null,
+      requestedVoiceId: requestedVoiceId || null,
+      sourceVideo: allowed.sourceVideo,
+      consent: consentField ?? null,
+      transcript: allowed.transcript ?? null,
+      budget: allowed.budget ?? null,
+      retentionPolicy,
+      newVersion,
+      settings: {
+        sourceAssetIds: allowed.sourceAssetIds ?? null,
+      },
+    }, undefined, async () => {
+      let probedSource: Awaited<ReturnType<LocalizationDubRenderer['probeSource']>>
+      try {
+        probedSource = await this.localizationDub!.probeSource(sourceAssetId)
+      } catch (cause) {
+        throw this.mapLocalizationDubError(cause)
+      }
+      let transcriptSource: ClipTranscriptSourceInput | null = null
+      try {
+        if (transcriptText.trim()) {
+          const trimmed = transcriptText.trimStart()
+          const origin: OpenMontageClipTranscriptOrigin = /^WEBVTT\b/i.test(trimmed)
+            ? 'provided_vtt'
+            : /^\[\s*\d/.test(trimmed)
+              ? 'provided_timed'
+              : 'provided_srt'
+          transcriptSource = {
+            originHint: origin,
+            sourceName: '用户粘贴时间码转录',
+            sourceAssetId: null,
+            sourceSha256: createHash('sha256').update(transcriptText, 'utf8').digest('hex'),
+            text: transcriptText,
+          }
+        } else if (transcriptAssetId) {
+          transcriptSource = this.localizationDub!.readTranscriptAsset(transcriptAssetId)
+        } else if (transcriptMode !== 'none') {
+          transcriptSource = await this.localizationDub!.extractEmbeddedSubtitle(sourceAssetId)
+        }
+      } catch (cause) {
+        throw this.mapLocalizationDubError(cause)
+      }
+      if (!transcriptSource) {
+        throw new OpenMontageApiError(
+          'LOCALIZATION_DUB_TRANSCRIPT_REQUIRED',
+          '需要提供带时间码的转录文本/SRT/VTT 文件，或源视频内嵌字幕；本机未配置离线 ASR，不虚构说话内容',
+          422,
+        )
+      }
+      let parsedTranscript: ReturnType<typeof parseClipTranscript>
+      try {
+        parsedTranscript = parseClipTranscript({
+          ...transcriptSource,
+          sourceDurationSec: probedSource.probe.durationSec,
+        })
+      } catch (cause) {
+        if (cause instanceof ClipPipelineError) {
+          const code = cause.code === 'CLIP_PIPELINE_TRANSCRIPT_REQUIRED'
+            ? 'LOCALIZATION_DUB_TRANSCRIPT_REQUIRED'
+            : 'LOCALIZATION_DUB_TRANSCRIPT_INVALID'
+          throw new OpenMontageApiError(code, cause.message, 422, cause.details)
+        }
+        throw cause
+      }
+      let translation: Awaited<ReturnType<LocalizationDubRenderer['translate']>>
+      try {
+        preflightLocalizationDubImport({
+          targetLanguage,
+          sourceLanguage,
+          requestedProvider: requestedProvider || undefined,
+          requestedTtsProvider: requestedTtsProvider || undefined,
+          requestedVoiceId: requestedVoiceId || undefined,
+          manifest: manifestInput,
+          sourceVideo: {
+            assetId: sourceAssetId,
+            license: typeof rawSource.license === 'string' ? rawSource.license : '',
+            licenseUrl: typeof rawSource.licenseUrl === 'string' ? rawSource.licenseUrl : undefined,
+            author: typeof rawSource.author === 'string' ? rawSource.author : undefined,
+            usageNotes: typeof rawSource.usageNotes === 'string' ? rawSource.usageNotes : undefined,
+            sourceKind: typeof rawSource.sourceKind === 'string' ? rawSource.sourceKind : undefined,
+            probe: probedSource.probe,
+            resolved: probedSource.resolved,
+          },
+          transcript: parsedTranscript,
+          consent: isPlainObject(consentField) ? consentField as OpenMontageDubConsentInput : {},
+          budget: rawBudget
+            ? {
+                currency: typeof rawBudget.currency === 'string' ? rawBudget.currency : undefined,
+                capMinor: rawBudget.capMinor === undefined ? undefined : Number(rawBudget.capMinor),
+              }
+            : undefined,
+          capabilities,
+        })
+      } catch (cause) {
+        throw this.mapLocalizationDubError(cause)
+      }
+      try {
+        translation = await this.localizationDub!.translate({
+          transcript: parsedTranscript,
+          sourceLanguage: sourceLanguage || 'auto',
+          targetLanguage,
+          requestedTranslationBackendId: requestedTranslationBackendId || undefined,
+        })
+      } catch (cause) {
+        throw this.mapLocalizationDubError(cause)
+      }
+      let bundle: ReturnType<typeof buildLocalizationDubImport>
+      try {
+        const rawConsent = isPlainObject(consentField)
+          ? consentField as OpenMontageDubConsentInput
+          : {}
+        bundle = buildLocalizationDubImport({
+          title: titleInput,
+          brief: brief || undefined,
+          playbook: playbook || undefined,
+          targetLanguage,
+          sourceLanguage: sourceLanguage || undefined,
+          requestedProvider: requestedProvider || undefined,
+          requestedTtsProvider: requestedTtsProvider || undefined,
+          requestedVoiceId: requestedVoiceId || undefined,
+          notes: notes || undefined,
+          manifest: manifestInput,
+          sourceVideo: {
+            assetId: sourceAssetId,
+            license: typeof rawSource.license === 'string' ? rawSource.license : '',
+            licenseUrl: typeof rawSource.licenseUrl === 'string' ? rawSource.licenseUrl : undefined,
+            author: typeof rawSource.author === 'string' ? rawSource.author : undefined,
+            usageNotes: typeof rawSource.usageNotes === 'string' ? rawSource.usageNotes : undefined,
+            sourceKind: typeof rawSource.sourceKind === 'string' ? rawSource.sourceKind : undefined,
+            probe: probedSource.probe,
+            resolved: probedSource.resolved,
+          },
+          transcriptSource,
+          translation,
+          consent: rawConsent,
+          budget: rawBudget
+            ? {
+                currency: typeof rawBudget.currency === 'string' ? rawBudget.currency : undefined,
+                capMinor: rawBudget.capMinor === undefined ? undefined : Number(rawBudget.capMinor),
+              }
+            : undefined,
+          capabilities,
+        })
+      } catch (cause) {
+        throw this.mapLocalizationDubError(cause)
+      }
+      const extraction = bundle.extraction
+      let source: ReturnType<typeof normalizeProjectImportSource>
+      try {
+        source = normalizeProjectImportSource(bundle.source)
+      } catch (cause) {
+        if (cause instanceof ProjectImportError) {
+          throw new OpenMontageApiError('LOCALIZATION_DUB_INVALID', `视频翻译来源快照校验失败：${cause.message}`, 422)
+        }
+        throw cause
+      }
+      const defaultTitle = extraction.projectTitle.slice(0, 200) || OPENMONTAGE_LOCALIZATION_DUB_LABEL
+      const title = (redactSensitiveText(titleInput ?? defaultTitle).text.trim().slice(0, 200)) || OPENMONTAGE_LOCALIZATION_DUB_LABEL
+      const estimated = Math.max(1, Math.min(3600, Math.ceil(extraction.alignmentPlan.totalDurationSec)))
+      const defaults: JsonObject = {
+        topic: `${title} 视频翻译与配音`.slice(0, 4000),
+        language: extraction.targetLanguage,
+        durationSec: estimated,
+        aspectRatio: extraction.aspectRatio,
+        fps: extraction.fps,
+        budget: { currency: extraction.budget.currency, capMinor: extraction.budget.capMinor, requirePaidApproval: true },
+      }
+      const settings = {
+        ...defaults,
+        ...this.buildSettingsPatch(allowed, defaults),
+      }
+      this.validateSourceAssets(settings.sourceAssetIds)
+      const conflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+      if (conflict) throw conflict
+      const projectId = randomUUID()
+      let workspaceInitialized = false
+      if (this.workspace) {
+        try {
+          await this.workspace.syncProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            manifestVersion: loadedManifest.view.version,
+            revision: 1,
+            settings,
+          })
+          workspaceInitialized = true
+        } catch (cause) {
+          throw this.mapWorkspaceError(cause)
+        }
+      }
+      let createdProject: VideoProjectRecord
+      let importRecord: VideoProjectImportRecord
+      try {
+        const committed = this.repo.runInTransaction(() => {
+          const txConflict = this.importVersionConflictError(source, newVersion, this.repo.findLatestProjectImport(source.type, source.id, source.revision))
+          if (txConflict) throw txConflict
+          const snapshot = this.repo.ensureImportSnapshot({
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            snapshotHash: source.snapshotHash,
+            title: source.title,
+            text: source.text,
+            assets: source.assets,
+            license: source.license,
+            sourceStatus: source.status,
+            capturedAt: source.capturedAt,
+          })
+          const project = this.repo.createProject({
+            id: projectId,
+            title,
+            pipeline,
+            engineCommit: OPENMONTAGE_ENGINE_COMMIT,
+            manifestHash: loadedManifest.manifestHash,
+            agentKind: 'harness-headless',
+            status: 'draft',
+            sourceType: source.type,
+            sourceId: source.id,
+            sourceRevision: source.revision,
+            settings,
+          })
+          const link = this.repo.createProjectImportLink({
+            projectId: project.id,
+            snapshotId: snapshot.id,
+            retentionPolicy,
+          })
+          this.repo.saveProjectLocalizationDubImport({
+            projectId: project.id,
+            pipeline: extraction.pipeline,
+            sourceKey: source.id,
+            sourceHash: computeLocalizationDubSourceHash(extraction),
+            extraction,
+          })
+          this.repo.appendEvent({
+            projectId: project.id,
+            eventType: 'project.created',
+            payload: {
+              title: project.title,
+              pipeline: project.pipeline,
+              manifestHash: project.manifestHash,
+              revision: project.revision,
+              workspaceInitialized,
+              import: {
+                snapshotId: snapshot.id,
+                sourceType: source.type,
+                sourceId: source.id,
+                sourceRevision: source.revision,
+                snapshotHash: source.snapshotHash,
+                importVersion: link.importVersion,
+                retentionPolicy,
+                snapshotRetained: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+              localizationDubExtraction: {
+                template: extraction.pipeline,
+                manifestName: extraction.manifest.name,
+                manifestVersion: extraction.manifest.version,
+                manifestHash: extraction.manifest.manifestHash,
+                playbook: extraction.playbook,
+                sourceLanguage: extraction.sourceLanguage,
+                targetLanguage: extraction.targetLanguage,
+                sourceDurationSec: extraction.sourceVideo.probe.durationSec,
+                transcriptOrigin: extraction.transcript.origin,
+                transcriptSegmentCount: extraction.transcript.segmentCount,
+                translationBackendKind: extraction.translation.backend.backendKind,
+                translationBackendModel: extraction.translation.backend.model,
+                translationCallCount: extraction.translation.callCount,
+                ttsProviderId: extraction.provider.ttsProviderId,
+                ttsVoiceId: extraction.provider.ttsVoiceId,
+                lipSyncMode: extraction.provider.lipSync.mode,
+                budgetCapMinor: extraction.budget.capMinor,
+                estimatedCostMinor: 0,
+                redactionCount: extraction.redactionCount,
+                disabledTools: extraction.provider.tools.filter((tool) => !tool.available).map((tool) => tool.name),
+                manualReviewRequired: true,
+                paidCalls: false,
+                remoteCalls: 0,
+                networkUsed: false,
+              },
+            },
+          })
+          return { project, link }
+        })
+        createdProject = committed.project
+        importRecord = committed.link
+      } catch (cause) {
+        if (workspaceInitialized && this.workspace) {
+          try {
+            this.workspace.discardNewProject(projectId)
+          } catch {
+            // best effort
+          }
+        }
+        throw cause
+      }
+      const importSummary = buildProjectImportSummary(
+        importRecord,
+        (linkedAssetId) => this.repo.assetReferenceAvailability(linkedAssetId),
+      )
+      return {
+        status: 201,
+        projectId: createdProject.id,
+        response: {
+          project: sanitizeForOutput(createdProject),
+          snapshot: buildOpenMontageSnapshot(this.repo, createdProject.id),
+          import: importSummary,
+          extraction: redactImportStrings(extraction) as unknown as JsonObject,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+        },
+      }
+    })
+  }
+
+  async getLocalizationDubImport(projectId: string): Promise<OpenMontageApiResult> {
+    const project = this.requireProject(projectId)
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_LOCALIZATION_DUB_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', '该项目不是从视频翻译与配音流水线导入的，没有翻译提取记录')
+    }
+    const dubRecord = this.repo.getProjectLocalizationDubImport(project.id)
+    if (!dubRecord) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_IMPORT_NOT_FOUND', '该项目缺少源视频、转录、译文、对齐计划与授权许可提取记录')
+    }
+    const detail = buildProjectImportDetail(
+      record,
+      (assetId) => this.repo.assetReferenceAvailability(assetId),
+    )
+    const renderRecord = this.repo.getProjectLocalizationDubRender(project.id)
+    const renderOptions = this.localizationDub
+      ? await this.localizationDub.getRenderOptions(dubRecord.extraction)
+      : {
+          rendererAvailable: false,
+          rendererReason: '视频翻译渲染服务未配置',
+          ffmpegStageNote: '视频翻译渲染服务未配置',
+          reviewRequired: true as const,
+          lipSyncAvailable: false as const,
+        }
+    return {
+      status: 200,
+      response: redactImportStrings({
+        ...detail,
+        extraction: dubRecord.extraction,
+        render: renderRecord?.state ?? null,
+        renderOptions,
+      }) as unknown as JsonObject,
+    }
+  }
+
+  async renderLocalizationDub(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, LOCALIZATION_DUB_RENDER_KEYS, 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    if (allowed.approvePlan !== true) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_PLAN_NOT_APPROVED', '需要先核对源视频、转录、译文、对齐计划、字幕、授权、许可与预算并显式确认渲染（approvePlan: true）')
+    }
+    if (allowed.translationReviewConfirmed !== true) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_REVIEW_REQUIRED', '渲染前需要人工复核逐段译文语义与误差并显式确认（translationReviewConfirmed: true）')
+    }
+    if (allowed.timingReviewConfirmed !== true) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_REVIEW_REQUIRED', '渲染前需要人工复核原视频时序对齐并显式确认（timingReviewConfirmed: true）')
+    }
+    if (allowed.pronunciationReviewConfirmed !== true) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_REVIEW_REQUIRED', '渲染前需要人工复核目标语发音与听感并显式确认（pronunciationReviewConfirmed: true）')
+    }
+    const project = this.requireLocalizationDubProject(projectId, '渲染视频翻译配音')
+    if (!this.localizationDub) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_SERVICE_UNAVAILABLE', '未配置视频翻译渲染服务', 503)
+    }
+    const dubRecord = this.repo.getProjectLocalizationDubImport(project.id)
+    if (!dubRecord) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_IMPORT_NOT_FOUND', '该项目缺少源视频、转录、译文、对齐计划与授权许可提取记录')
+    }
+    const planHash = this.localizationDub.computePlanHash(dubRecord.extraction)
+    return this.runIdempotentAsync('project.localization.dub.render', key, {
+      projectId,
+      planHash,
+      approvePlan: true,
+      translationReviewConfirmed: true,
+      timingReviewConfirmed: true,
+      pronunciationReviewConfirmed: true,
+    }, projectId, async () => {
+      try {
+        const render = await this.localizationDub!.render({
+          projectId,
+          extraction: dubRecord.extraction,
+          approved: true,
+          translationReviewConfirmed: true,
+          timingReviewConfirmed: true,
+          pronunciationReviewConfirmed: true,
+        })
+        this.repo.appendEvent({
+          projectId,
+          eventType: 'localization.dub.rendered',
+          payload: {
+            status: render.status,
+            pipeline: render.pipeline,
+            planHash: render.planHash,
+            outputPath: render.output?.path ?? null,
+            originalPath: render.output?.originalPath ?? null,
+            durationSeconds: render.output?.durationSeconds ?? null,
+            width: render.output?.width ?? null,
+            height: render.output?.height ?? null,
+            fps: render.output?.fps ?? null,
+            segmentCount: render.output?.segmentCount ?? null,
+            sourceLanguage: render.output?.sourceLanguage ?? null,
+            targetLanguage: render.output?.targetLanguage ?? null,
+            translationBackendKind: render.output?.translationBackend.backendKind ?? null,
+            translationBackendModel: render.output?.translationBackend.model ?? null,
+            ttsProviderId: render.output?.ttsProviderId ?? null,
+            ttsVoiceId: render.output?.ttsVoiceId ?? null,
+            subtitleEventCount: render.output?.subtitleEventCount ?? null,
+            subtitleLineCount: render.output?.subtitleLineCount ?? null,
+            targetSubtitleSrtPath: render.output?.targetSubtitleSrtPath ?? null,
+            originalSubtitleSrtPath: render.output?.originalSubtitleSrtPath ?? null,
+            subtitlePath: render.output?.subtitlePath ?? null,
+            planPath: render.output?.planPath ?? null,
+            licensesPath: render.output?.licensesPath ?? null,
+            consentPath: render.output?.consentPath ?? null,
+            budgetPath: render.output?.budgetPath ?? null,
+            sourcesPath: render.output?.sourcesPath ?? null,
+            translationReviewConfirmed: render.translationReviewConfirmed,
+            timingReviewConfirmed: render.timingReviewConfirmed,
+            pronunciationReviewConfirmed: render.pronunciationReviewConfirmed,
+            budgetCostMinor: 0,
+            voiceCloned: false,
+            providerLipSyncUsed: false,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        })
+        return {
+          status: 200,
+          projectId,
+          response: {
+            projectId,
+            render: redactImportStrings(render) as unknown as JsonObject,
+            paidCalls: false,
+            remoteCalls: 0,
+            networkUsed: false,
+          },
+        }
+      } catch (cause) {
+        throw this.mapLocalizationDubError(cause)
+      }
+    })
+  }
+
+  getLocalizationDubMedia(
+    projectId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean; track?: string | null } = {},
+  ) {
+    this.requireProject(projectId)
+    if (!this.localizationDub) {
+      throw new OpenMontageApiError('LOCALIZATION_DUB_SERVICE_UNAVAILABLE', '未配置视频翻译渲染服务', 503)
+    }
+    try {
+      return this.localizationDub.getMedia(projectId, options)
+    } catch (cause) {
+      throw this.mapLocalizationDubError(cause)
+    }
+  }
+
+  private requireLocalizationDubProject(projectId: string, actionLabel: string): VideoProjectRecord {
+    const project = this.requireProject(projectId)
+    if (project.archivedAt) throw new OpenMontageApiError('PROJECT_ARCHIVED', '视频项目已归档')
+    if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
+      throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 不允许${actionLabel}`)
+    }
+    const record = this.repo.getProjectImport(project.id)
+    if (!record || record.snapshot.sourceType !== OPENMONTAGE_LOCALIZATION_DUB_SOURCE_TYPE) {
+      throw new OpenMontageApiError('PROJECT_IMPORT_NOT_FOUND', `该项目不是从视频翻译与配音流水线导入的，无法${actionLabel}`)
+    }
+    return project
+  }
+
+  private mapLocalizationDubError(cause: unknown): unknown {
+    if (cause instanceof LocalizationDubError) {
+      return new OpenMontageApiError(cause.code, cause.message, httpStatusForOpenMontageCode(cause.code), cause.details)
+    }
+    if (cause instanceof ClipPipelineError) {
+      return new OpenMontageApiError('LOCALIZATION_DUB_TRANSCRIPT_INVALID', cause.message, 422, cause.details)
     }
     return cause
   }
