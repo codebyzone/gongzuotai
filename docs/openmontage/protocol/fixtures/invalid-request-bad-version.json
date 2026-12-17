@@ -1,0 +1,6 @@
+{
+  "protocolVersion": 2,
+  "requestId": "req-bad-version",
+  "method": "health",
+  "params": {}
+}

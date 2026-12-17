@@ -1,0 +1,9 @@
+{
+  "requestId": "req-bad-error-001",
+  "ok": false,
+  "error": {
+    "code": "cost_approval_required",
+    "message": "错误码必须为大写蛇形",
+    "retryable": false
+  }
+}

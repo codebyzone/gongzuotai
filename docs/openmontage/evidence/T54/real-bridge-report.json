@@ -1,0 +1,189 @@
+{
+  "result": "PASS",
+  "platform": "win32",
+  "architecture": "x64",
+  "commit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+  "durationMs": 61128,
+  "protocolVersion": 1,
+  "allowedMethodsCount": 15,
+  "hello": {
+    "bridgeVersion": "0.1.0",
+    "protocolVersion": 1,
+    "engineCommitMatches": true,
+    "pythonVersion": "3.11.15",
+    "whitelistedTools": [
+      "video_trimmer"
+    ]
+  },
+  "capabilities": {
+    "toolCount": 166,
+    "statusCounts": {
+      "available": 37,
+      "unavailable": 127,
+      "degraded": 2
+    },
+    "whitelistedTools": [
+      "video_trimmer"
+    ],
+    "trimmer": {
+      "name": "video_trimmer",
+      "status": "available",
+      "runtime": "local",
+      "capability": "video_post",
+      "provider": "ffmpeg",
+      "whitelisted": true
+    },
+    "providerSummaryPresent": true,
+    "costCapabilities": {
+      "estimateSupported": true,
+      "paidExecutionDefault": "denied",
+      "localZeroCostTools": [
+        "action_timeline_compiler",
+        "audio_energy",
+        "audio_enhance",
+        "audio_mixer",
+        "audio_probe",
+        "auto_reframe",
+        "cap_recorder",
+        "character_animation_reviewer",
+        "character_rig_renderer",
+        "character_spec_generator",
+        "code_snippet",
+        "color_grade",
+        "composition_validator",
+        "export_bundle",
+        "face_enhance",
+        "frame_sampler",
+        "green_screen_composite",
+        "green_screen_processor",
+        "hyperframes_compose",
+        "pose_library_builder",
+        "remotion_caption_burn",
+        "scene_detect",
+        "screen_recorder",
+        "showcase_card",
+        "silence_cutter",
+        "subtitle_gen",
+        "svg_rig_builder",
+        "threejs_world",
+        "video_analyzer",
+        "video_compose",
+        "video_stitch",
+        "video_trimmer",
+        "visual_qa"
+      ]
+    }
+  },
+  "pipelines": {
+    "count": 14,
+    "explainerStageOrder": [
+      "research",
+      "proposal",
+      "script",
+      "scene_plan",
+      "assets",
+      "edit",
+      "compose",
+      "publish"
+    ]
+  },
+  "artifacts": {
+    "count": 20,
+    "valid": true
+  },
+  "projectInit": {
+    "existed": true,
+    "corruptMarkerBackupPrefix": "project.json.corrupt-"
+  },
+  "checkpoints": {
+    "checkpointPath": "proj-t09/checkpoint_research.json",
+    "completedStages": [
+      "research"
+    ],
+    "nextStage": "proposal"
+  },
+  "tool": {
+    "estimate": {
+      "toolName": "video_trimmer",
+      "estimate": {
+        "tool": "video_trimmer",
+        "estimated_cost_usd": 0,
+        "cost_status": "estimated",
+        "quote_reason": null,
+        "estimated_runtime_seconds": 0,
+        "status": "available",
+        "would_execute": true
+      }
+    },
+    "executed": {
+      "success": true,
+      "artifacts": [
+        "renders/out.mp4"
+      ],
+      "dataKeys": [
+        "operation",
+        "input",
+        "output",
+        "start_seconds",
+        "end_seconds"
+      ],
+      "costUsd": 0,
+      "durationSeconds": 0.07,
+      "outputSizeBytes": 1998,
+      "ffprobeDurationSeconds": 0.6,
+      "events": [
+        {
+          "seq": 1,
+          "type": "tool.started",
+          "payloadKeys": [
+            "toolName",
+            "requestId"
+          ]
+        },
+        {
+          "seq": 2,
+          "type": "tool.finished",
+          "payloadKeys": [
+            "toolName",
+            "success",
+            "durationSeconds",
+            "costUsd",
+            "artifactCount"
+          ]
+        }
+      ]
+    },
+    "whitelistRejections": [
+      "TOOL_NOT_ALLOWED",
+      "TOOL_NOT_FOUND"
+    ],
+    "pathRejections": [
+      "PATH_NOT_RELATIVE",
+      "PATH_OUTSIDE_PROJECT",
+      "RESERVED_PROJECT_PATH",
+      "INVALID_TOOL_INPUTS"
+    ],
+    "cancel": {
+      "cancelled": false,
+      "reason": "NO_ACTIVE_RUN"
+    }
+  },
+  "protocolNegativeChecks": {
+    "unknownMethodLocallyRejected": true,
+    "corruptCheckpoint": [
+      "CORRUPT_CHECKPOINT"
+    ],
+    "invalidArtifact": [
+      "ARTIFACT_SCHEMA_INVALID",
+      "ARTIFACT_SCHEMA_NOT_FOUND"
+    ],
+    "invalidProjectId": [
+      "INVALID_PROJECT_ID"
+    ]
+  },
+  "privacy": {
+    "localPathLeaksInReplies": 0,
+    "localPathLeaksInLogs": false
+  },
+  "logsLineCount": 0
+}

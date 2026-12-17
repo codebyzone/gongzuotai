@@ -2308,3 +2308,43 @@
   - 下一可执行任务：T54（自动化测试与 CI 门禁）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T53；未 push）
+
+## T54 — 自动化测试与 CI 门禁（2026-12-17）
+
+- 状态：已完成，自动化与实机脚本验证通过
+- 实施内容：
+  - 新增 `src/test/offlineGuard.ts`、`src/test/offlineGuard.test.ts`；修改 `vitest.config.ts`：`PAIPIANGE_OFFLINE=1` 时阻断测试进程非回环 HTTP(S) fetch，放行回环地址；单测覆盖外部 URL/Request 拒绝与回环放行。
+  - 修改 `.github/workflows/ci.yml`：顶层 `PAIPIANGE_OFFLINE: '1'`（无生产密钥）；增加 Python 3.11 + `jsonschema>=4.19,<5`、bridge 协议夹具测试、FFmpeg/FFprobe 缺失安装；保留 typecheck/test/build/单 chunk 契约/`npm pack --dry-run`。
+  - 新增 `src/host/openmontage/testEnvironment.ts`（探测 `ffmpeg`/`ffprobe` 与 Windows SAPI）；修改 `RenderOutput.e2e.test.ts`、`LocalizationDub.e2e.test.ts`、`ScreenDemo.e2e.test.ts` 在缺少 FFmpeg/Windows SAPI 时以 `skipIf` 跳过而非抛错，适配 Linux CI。
+  - 新增 `docs/openmontage/protocol/fixtures/` 12 个脱敏协议夹具（5 合法 request/reply/event + 7 非法方法/版本/额外字段/result+error 并存/错误码/seq/时间戳）与 `tests/bridge/test_bridge_protocol_fixtures.py`（Draft 2020-12 schema 与夹具校验）；修改 `.gitignore` 忽略 `__pycache__/` 和 `*.pyc`。
+  - 新增 `scripts/test-real.mjs` 与 `package.json` 的 `test:real`：独立 opt-in 实机测试脚本，支持 `--list`/`--dry-run`/`--suite`，含 `protocol`、`bridge-unit`、`render`、`render-evidence`、`media`、`engine`、`bridge-real`；缺失引擎/本地 bridge 时 SKIP，所有 Vitest 子进程带离线守卫。
+  - 新增 `docs/openmontage/evidence/T54/verify_real_render.real.ts`、`vitest.real.config.ts`：临时 SQLite + 虚构项目 + 本机 FFmpeg 合成源，验证运行时目录、预览/复用、9:16 转码、ffprobe 编码尺寸与 SHA-256，并独立保存真实 MP4 与脱敏报告。
+  - 新增 `docs/openmontage/evidence/T54/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T54 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`；`pnpm build`；`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot`
+  - `python -X utf8 -m unittest discover -s tests/bridge -p "test_*.py" -v`
+  - `PAIPIANGE_OFFLINE=1 pnpm vitest run src/test/offlineGuard.test.ts`
+  - `node scripts/test-real.mjs --list`；`node scripts/test-real.mjs --dry-run --suite protocol,bridge-unit,render,render-evidence,media,engine,bridge-real`
+  - `node scripts/test-real.mjs --suite protocol,render-evidence`；`--suite bridge-unit,render`；`--suite engine,bridge-real`
+  - 核心回归 7 文件聚焦运行；CI 单 chunk 检查与 `npm pack --dry-run`
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck` 退出码 0；`pnpm build` 退出码 0（仅既有 chunk 体积警告），单 chunk 契约检查 PASS。
+  - 离线全量：`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot` 退出码 0，Test Files `208 passed | 1 skipped (209)`，Tests `1582 passed | 2 skipped (1584)`，耗时 358.01s，无失败；跳过项与改动前基线一致（既有 1 跳过文件 / 2 跳过测试）。
+  - Bridge Python 夹具测试：5 tests OK；离线守卫单测：1 file / 2 tests passed；核心回归 7 files / 84 tests passed。
+  - Opt-in 实机脚本：`protocol,render-evidence` PASS；`bridge-unit,render` PASS（bridge 2+8 tests，RenderOutput E2E 2 tests / 6.69s）；`engine,bridge-real` PASS（Workflow E2E 2 tests / 274.5s，T09 real bridge 1 test / 62.3s）；缺失组件路径按设计 SKIP。
+  - 打包检查：`npm pack --dry-run` 退出码 0；203 个文件，未含 `.env`、数据库、日志、`__pycache__`、venv 或敏感本机文件。
+  - 真实 MP4 证据：`preview-320x180.mp4`（320×180，H.264/AAC，46,897 B，SHA-256 `55f937cd...90b2b2`）与 `aspect-9x16-720x1280.mp4`（720×1280，H.264/AAC，119,677 B，SHA-256 `400cbf1b...85ef79`），`real-render-report.json` 为 PASS 且 `paidCalls:false`/`remoteCalls:0`/`networkUsed:false`；`real-bridge-report.json` 为 PASS 且路径脱敏。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T54/COMMANDS.md`
+  - `docs/openmontage/evidence/T54/real-mp4/preview-320x180.mp4`
+  - `docs/openmontage/evidence/T54/real-mp4/aspect-9x16-720x1280.mp4`
+  - `docs/openmontage/evidence/T54/real-mp4/real-render-report.json`
+  - `docs/openmontage/evidence/T54/real-bridge-report.json`
+- 费用与远端任务记录：全程未调用付费 API、未发起付费或远端任务、未使用生产密钥、未发起外部网络请求；仅使用本机 Node/Python/FFmpeg/FFprobe、本地 SQLite、已安装本地引擎/bridge 与虚构合成数据。
+- 已知限制与后续事项：
+  - GitHub Actions 远端运行未触发（本任务不 push、不发布）；本地已连续执行与 CI 等价的 typecheck/offline test/build/单 chunk/pack 门禁并全部通过。
+  - 跨平台平台专属真实音视频用例按条件 skip：Windows SAPI 用例在非 Windows 跳过；FFmpeg 用例在未安装 FFmpeg/FFprobe 时跳过（CI 已显式安装）。
+  - 本地 AGPL bridge 单元测试仅通过 opt-in 脚本在独立目录运行，未回拷进 MIT 主仓库。
+  - 下一可执行任务：T55（Windows/macOS/Linux 安装验证）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T54；未 push）

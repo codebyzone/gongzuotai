@@ -1,0 +1,15 @@
+{
+  "protocolVersion": 1,
+  "requestId": "req-tool-exec-001",
+  "method": "tool.execute",
+  "params": {
+    "projectId": "proj-fixture",
+    "toolName": "video_trimmer",
+    "inputs": {
+      "input_video": "renders/source-demo.mp4",
+      "operation": "trim",
+      "start_sec": 0,
+      "end_sec": 0.5
+    }
+  }
+}

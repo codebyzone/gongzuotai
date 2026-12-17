@@ -1,0 +1,13 @@
+{
+  "requestId": "req-hello-0001",
+  "ok": true,
+  "result": {
+    "protocolVersion": 1,
+    "bridgeVersion": "0.1.0",
+    "engineCommit": "f8caaff1a75e4ebd231748890d311dd7bed89e41",
+    "pythonVersion": "3.11.15",
+    "whitelistedTools": [
+      "video_trimmer"
+    ]
+  }
+}

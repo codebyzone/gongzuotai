@@ -16,6 +16,7 @@ import type {
 } from '../../shared/openmontage/localizationDub'
 import { apply } from '../index'
 import { createSyntheticWorkspace } from './ProjectWorkspace.fixtures'
+import { hasFfmpegTools, hasWindowsSapiTts } from './testEnvironment'
 
 const roots: string[] = []
 const servers: ReturnType<typeof createServer>[] = []
@@ -339,8 +340,11 @@ function baseImportBody(videoAssetId: string, voiceId: string) {
   }
 }
 
+const hasFfmpeg = hasFfmpegTools()
+const hasWindowsSapi = hasWindowsSapiTts()
+
 describe('localization-dub video localization E2E (T51)', () => {
-  it('imports, validates review gates, renders dual-language versions with real loopback translation, SAPI TTS and FFmpeg, and persists records', async () => {
+  it.skipIf(!hasWindowsSapi || !hasFfmpeg)('imports, validates review gates, renders dual-language versions with real loopback translation, SAPI TTS and FFmpeg, and persists records', async () => {
     const { dataRoot, base } = await setupHarness()
     const mock = await startMockTranslationServer()
     const externalCalls = interceptExternalFetch([base, mock.base])
@@ -725,7 +729,7 @@ describe('localization-dub video localization E2E (T51)', () => {
     expect(externalCalls.filter((url) => !url.includes('/src/host/assets/'))).toEqual([])
   }, 180_000)
 
-  it('reports unavailable translation when no local loopback backend is configured and rejects import without calling any remote API', async () => {
+  it.skipIf(!hasFfmpeg)('reports unavailable translation when no local loopback backend is configured and rejects import without calling any remote API', async () => {
     const { dataRoot, base } = await setupHarness()
     const externalCalls = interceptExternalFetch([base])
 

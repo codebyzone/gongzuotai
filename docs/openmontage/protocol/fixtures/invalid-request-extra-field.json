@@ -1,0 +1,7 @@
+{
+  "protocolVersion": 1,
+  "requestId": "req-extra-field",
+  "method": "health",
+  "params": {},
+  "extra": true
+}

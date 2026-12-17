@@ -1,0 +1,8 @@
+{
+  "projectId": "proj-fixture",
+  "runId": "run-fixture-0001",
+  "seq": 0,
+  "type": "tool.started",
+  "ts": "2026-12-17T00:00:00.000Z",
+  "payload": {}
+}

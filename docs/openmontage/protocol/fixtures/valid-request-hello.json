@@ -1,0 +1,9 @@
+{
+  "protocolVersion": 1,
+  "requestId": "req-hello-0001",
+  "method": "hello",
+  "params": {
+    "clientName": "paipiange",
+    "clientVersion": "0.5.3"
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "result": "PASS",
+  "generatedAt": "2026-12-17T02:27:29.695Z",
+  "platform": "win32",
+  "architecture": "x64",
+  "ffmpegVersion": "ffmpeg version 7.1-full_build-www.gyan.dev Copyright (c) 2000-2024 the FFmpeg developers",
+  "synthetic": true,
+  "runtime": "local-ffmpeg",
+  "runtimeCatalog": [
+    {
+      "id": "local-ffmpeg",
+      "implemented": true,
+      "verified": true,
+      "selectable": true
+    },
+    {
+      "id": "hyperframes",
+      "implemented": false,
+      "verified": false,
+      "selectable": false
+    },
+    {
+      "id": "3d",
+      "implemented": false,
+      "verified": false,
+      "selectable": false
+    }
+  ],
+  "source": {
+    "relativePath": "renders/source-t54-synthetic.mp4",
+    "width": 320,
+    "height": 180,
+    "durationSeconds": 1.5,
+    "sizeBytes": 124453,
+    "sha256": "bd782212b1f1c997fdc5153c146fcba1438cc900455477eb87e8207ce2ff725b",
+    "videoCodec": "h264",
+    "audioCodec": "aac"
+  },
+  "outputs": [
+    {
+      "kind": "preview",
+      "aspect": "source",
+      "evidenceFile": "preview-320x180.mp4",
+      "relativePath": "renders/advanced/preview-bd782212b1f1.mp4",
+      "width": 320,
+      "height": 180,
+      "durationSeconds": 1.509,
+      "sizeBytes": 46897,
+      "sha256": "55f937cd76645d9b43c4d43a6681c0ffd66329e197bd62acd377dbbfd990b2b2",
+      "sourceSha256": "bd782212b1f1c997fdc5153c146fcba1438cc900455477eb87e8207ce2ff725b",
+      "videoCodec": "h264",
+      "audioCodec": "aac"
+    },
+    {
+      "kind": "aspect",
+      "aspect": "9:16",
+      "evidenceFile": "aspect-9x16-720x1280.mp4",
+      "relativePath": "renders/advanced/aspect-9x16-bd782212b1f1.mp4",
+      "width": 720,
+      "height": 1280,
+      "durationSeconds": 1.509,
+      "sizeBytes": 119677,
+      "sha256": "400cbf1bfe00d054677804df6ffe30c156785aa2d9656fe3b15c41b85885ef79",
+      "sourceSha256": "bd782212b1f1c997fdc5153c146fcba1438cc900455477eb87e8207ce2ff725b",
+      "videoCodec": "h264",
+      "audioCodec": "aac"
+    }
+  ],
+  "previewReusedOnRepeat": true,
+  "paidCalls": false,
+  "remoteCalls": 0,
+  "networkUsed": false
+}

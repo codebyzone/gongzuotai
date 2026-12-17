@@ -1,0 +1,8 @@
+{
+  "protocolVersion": 1,
+  "requestId": "req-unknown-001",
+  "method": "shell.exec",
+  "params": {
+    "command": "whoami"
+  }
+}

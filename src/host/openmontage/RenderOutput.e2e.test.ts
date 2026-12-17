@@ -13,6 +13,7 @@ import { OPENMONTAGE_RENDER_ASPECT_DIMENSIONS } from '../../shared/openmontage/b
 import { RenderOutputError, RenderOutputService } from './RenderOutputService'
 import type { CapabilityProbe, PipelineCapabilitySnapshot } from './PipelineService'
 import { createSyntheticWorkspace } from './ProjectWorkspace.fixtures'
+import { hasFfmpegTools } from './testEnvironment'
 import { VideoProjectRepository } from '../storage/videoProjectRepository'
 
 type RouteHandler = (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
@@ -225,15 +226,6 @@ interface ErrorPayload {
   message?: string
 }
 
-function requireFfmpeg(): void {
-  try {
-    execFileSync('ffmpeg', ['-hide_banner', '-version'], { stdio: 'ignore', timeout: 15000 })
-    execFileSync('ffprobe', ['-hide_banner', '-version'], { stdio: 'ignore', timeout: 15000 })
-  } catch {
-    throw new Error('T53 高级渲染测试需要本机 ffmpeg 与 ffprobe')
-  }
-}
-
 function probeVideo(filePath: string): { width: number; height: number; duration: number } {
   const raw = execFileSync('ffprobe', [
     '-v', 'error',
@@ -272,7 +264,6 @@ function writeSyntheticSource(projectDir: string): string {
 }
 
 async function setup() {
-  requireFfmpeg()
   const dataRoot = join(tmpdir(), `paipiange-render-e2e-${randomUUID()}`)
   roots.push(dataRoot)
   writeDemoEngineRepo(dataRoot)
@@ -305,8 +296,10 @@ function projectDir(dataRoot: string, projectId: string): string {
   return join(dataRoot, 'paipiange', 'openmontage', 'projects', projectId)
 }
 
+const hasFfmpeg = hasFfmpegTools()
+
 describe('Advanced local render outputs host API (T53)', () => {
-  it('reports only verified local ffmpeg runtime and blocks unverified runtimes and missing sources', async () => {
+  it.skipIf(!hasFfmpeg)('reports only verified local ffmpeg runtime and blocks unverified runtimes and missing sources', async () => {
     const { base, dataRoot, seedRepo, workspace } = await setup()
     const projectId = await createProject(base, '虚构渲染目录项目')
     const catalogResponse = await api<RuntimeCatalog>(base, '.openmontage.render.runtimes')
@@ -398,7 +391,7 @@ describe('Advanced local render outputs host API (T53)', () => {
     expect(existsSync(projectDir(dataRoot, projectId))).toBe(true)
   })
 
-  it('transcodes real preview and multi-aspect outputs with dedupe, range media and download headers', async () => {
+  it.skipIf(!hasFfmpeg)('transcodes real preview and multi-aspect outputs with dedupe, range media and download headers', async () => {
     const { base, dataRoot } = await setup()
     const projectId = await createProject(base, '虚构高级渲染项目')
     const dir = projectDir(dataRoot, projectId)

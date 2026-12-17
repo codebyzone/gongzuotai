@@ -14,6 +14,7 @@ import type {
 } from '../../shared/openmontage/screenDemo'
 import { apply } from '../index'
 import { createSyntheticWorkspace } from './ProjectWorkspace.fixtures'
+import { hasFfmpegTools, hasWindowsSapiTts } from './testEnvironment'
 
 const roots: string[] = []
 const servers: ReturnType<typeof createServer>[] = []
@@ -322,8 +323,11 @@ function expectDark(pixel: [number, number, number], tolerance = 18): void {
   expect(Math.abs(pixel[2] - 7)).toBeLessThanOrEqual(tolerance)
 }
 
+const hasFfmpeg = hasFfmpegTools()
+const hasWindowsSapi = hasWindowsSapiTts()
+
 describe('Screen demo product walkthrough API E2E (T46)', () => {
-  it('imports a real recording with steps, masks and narration, reviews detail, renders a real MP4 with FFmpeg and Windows SAPI and serves verified media', async () => {
+  it.skipIf(!hasWindowsSapi || !hasFfmpeg)('imports a real recording with steps, masks and narration, reviews detail, renders a real MP4 with FFmpeg and Windows SAPI and serves verified media', async () => {
     const { dataRoot, base } = await setupHarness()
     const externalCalls = interceptExternalFetch(base)
     const video = makeDemoRecording(join(dataRoot, 'fixtures'))

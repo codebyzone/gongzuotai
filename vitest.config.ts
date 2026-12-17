@@ -7,5 +7,6 @@ export default defineConfig({
     // （真正的确定性失败重试后依然失败，不会被掩盖）。
     maxWorkers: 4,
     retry: 1,
+    setupFiles: process.env.PAIPIANGE_OFFLINE === '1' ? ['./src/test/offlineGuard.ts'] : [],
   },
 })

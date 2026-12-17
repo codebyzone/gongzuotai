@@ -1,0 +1,9 @@
+{
+  "requestId": "req-tool-exec-001",
+  "ok": false,
+  "error": {
+    "code": "COST_APPROVAL_REQUIRED",
+    "message": "付费工具需要人工审批与明确预算",
+    "retryable": false
+  }
+}

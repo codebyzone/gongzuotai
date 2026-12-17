@@ -591,7 +591,7 @@ stateDiagram-v2
 
 ### M7 — 测试、安装与产品化（P0/P1/P2）
 
-- [ ] **T54｜自动化测试与 CI 门禁**（P0；T24/T32/T38）
+- [x] **T54｜自动化测试与 CI 门禁**（P0；T24/T32/T38）
   - 实施：主仓库 `pnpm typecheck`、`pnpm test`、`pnpm build`；bridge Python tests/schema fixtures；CI 默认离线/mock、不含生产 key；独立 opt-in 实机测试脚本。
   - 验收：CI 全绿或明确区分原有已知失败；对恢复、审核、预算、权限、产物、旧功能有覆盖；真实 MP4 证据独立保存。
 - [ ] **T55｜Windows/macOS/Linux 安装验证**（P0 Windows；P1 其他；T08/T32）

@@ -1,0 +1,12 @@
+{
+  "requestId": "req-both-0001",
+  "ok": true,
+  "result": {
+    "alive": true
+  },
+  "error": {
+    "code": "INTERNAL_ERROR",
+    "message": "不能同时包含 result 与 error",
+    "retryable": false
+  }
+}
