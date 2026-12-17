@@ -45,7 +45,7 @@ function createProject(repo: VideoProjectRepository, title: string): string {
 describe('video library repository', () => {
   it('migrates to schema 38 with library tables', () => {
     const { db } = openRepository()
-    expect(latestSchemaVersion).toBe(38)
+    expect(latestSchemaVersion).toBe(39)
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'video_library_%' OR name = 'video_project_library_bindings'").all() as Array<{ name: string }>
     expect(tables.map((row) => row.name).sort()).toEqual([
       'video_library_asset_versions',

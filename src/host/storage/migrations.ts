@@ -2105,6 +2105,73 @@ const migrations: Migration[] = [
       END;
     `,
   },
+  {
+    version: 39,
+    name: 'openmontage-batch-production-render-outputs',
+    sql: `
+      CREATE TABLE IF NOT EXISTS video_production_batches (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('draft', 'running', 'awaiting_approval', 'completed', 'cancelled')),
+        concurrency_limit INTEGER NOT NULL CHECK(concurrency_limit BETWEEN 1 AND 8),
+        budget_currency TEXT NOT NULL CHECK(length(budget_currency) = 3),
+        budget_cap_minor INTEGER NOT NULL CHECK(budget_cap_minor >= 0),
+        require_paid_approval INTEGER NOT NULL CHECK(require_paid_approval IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS video_production_batch_items (
+        batch_id TEXT NOT NULL REFERENCES video_production_batches(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK(position >= 0),
+        status TEXT NOT NULL CHECK(status IN ('pending', 'queued', 'running', 'awaiting_approval', 'blocked', 'succeeded', 'failed', 'cancelled')),
+        budget_currency TEXT NOT NULL CHECK(length(budget_currency) = 3),
+        budget_cap_minor INTEGER NOT NULL CHECK(budget_cap_minor >= 0),
+        task_id TEXT,
+        request_id TEXT,
+        stage_key TEXT,
+        stage_revision INTEGER CHECK(stage_revision IS NULL OR stage_revision > 0),
+        step INTEGER NOT NULL DEFAULT 0 CHECK(step >= 0),
+        started_at TEXT,
+        finished_at TEXT,
+        error_code TEXT,
+        error_message TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (batch_id, project_id),
+        UNIQUE (batch_id, position)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_video_production_batch_items_project
+        ON video_production_batch_items(project_id);
+      CREATE INDEX IF NOT EXISTS idx_video_production_batch_items_task
+        ON video_production_batch_items(task_id);
+
+      CREATE TABLE IF NOT EXISTS video_project_render_outputs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES video_projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK(kind IN ('preview', 'aspect')),
+        runtime TEXT NOT NULL,
+        aspect TEXT NOT NULL,
+        label TEXT NOT NULL,
+        width INTEGER NOT NULL CHECK(width > 0),
+        height INTEGER NOT NULL CHECK(height > 0),
+        duration_seconds REAL NOT NULL CHECK(duration_seconds >= 0),
+        mime_type TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        relative_path TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK(size_bytes >= 0),
+        sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+        source_sha256 TEXT NOT NULL CHECK(length(source_sha256) = 64),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_video_project_render_outputs_unique
+        ON video_project_render_outputs(project_id, kind, runtime, aspect, source_sha256);
+      CREATE INDEX IF NOT EXISTS idx_video_project_render_outputs_project
+        ON video_project_render_outputs(project_id, created_at);
+    `,
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

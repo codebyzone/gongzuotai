@@ -62,6 +62,8 @@ import { SpokespersonReviewPanel } from './SpokespersonReviewPanel'
 import { LocalizationDubReviewPanel } from './LocalizationDubReviewPanel'
 import { LibraryManager } from './LibraryManager'
 import { LibraryAssociationPanel } from './LibraryAssociationPanel'
+import { BatchProductionPanel } from './BatchProductionPanel'
+import { AdvancedRenderPanel } from './AdvancedRenderPanel'
 import { libraryAssetKindLabel, libraryCostPolicyLabel } from '../../../shared/openmontage/library'
 import localizationDubStyles from './localizationDub.css?raw'
 import libraryStyles from './library.css?raw'
@@ -105,6 +107,7 @@ import deliveryPanelStyles from './deliveryPanel.css?raw'
 import gzhImportReviewStyles from './gzhImportReview.css?raw'
 import hotspotImportReviewStyles from './hotspotImportReview.css?raw'
 import postProductionStyles from './postProduction.css?raw'
+import productionStyles from './production.css?raw'
 import videoStudioStyles from './videoStudio.css?raw'
 
 function errorMessage(cause: unknown, fallback: string): string {
@@ -156,6 +159,7 @@ export function VideoStudioPage({
   const [libraryLoading, setLibraryLoading] = useState(true)
   const [libraryError, setLibraryError] = useState<string | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
   const librarySeq = useRef(0)
 
   const loadProjects = useCallback(async (filter: '' | OpenMontageProjectStatus) => {
@@ -458,6 +462,7 @@ export function VideoStudioPage({
       <style>{mediaPipelineStyles}</style>
       <style>{localizationDubStyles}</style>
       <style>{libraryStyles}</style>
+      <style>{productionStyles}</style>
 
       {selectedId ? (
         <ProjectDetailView
@@ -500,6 +505,14 @@ export function VideoStudioPage({
               {onOpenSettings && (
                 <button type="button" className="pa-vstudio__btn" onClick={onOpenSettings}>设置中心</button>
               )}
+              <button
+                type="button"
+                className="pa-vstudio__btn"
+                data-testid="batch-production-open"
+                onClick={() => setBatchOpen(true)}
+              >
+                批量生产
+              </button>
               <button
                 type="button"
                 className="pa-vstudio__btn"
@@ -1005,6 +1018,20 @@ export function VideoStudioPage({
         onClose={closeLibraryManager}
         onToast={onToast}
       />
+      <BatchProductionPanel
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        onOpenProject={(projectId) => {
+          setQuery('')
+          if (statusFilter !== '') {
+            setStatusFilter('')
+          } else {
+            void loadProjects('')
+          }
+          void openProject(projectId)
+        }}
+        onToast={onToast}
+      />
     </section>
   )
 }
@@ -1359,6 +1386,12 @@ function ProjectDetailView({
             snapshot={snapshot}
             onSnapshotChange={onSnapshotChange}
             onRefreshProject={onRetry}
+            onToast={onToast}
+          />
+
+          <AdvancedRenderPanel
+            key={`render-${snapshot.project.id}`}
+            snapshot={snapshot}
             onToast={onToast}
           />
 

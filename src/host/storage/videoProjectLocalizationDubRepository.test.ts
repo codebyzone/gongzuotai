@@ -385,8 +385,8 @@ describe('video project localization-dub persistence (migration v37)', () => {
   it('creates localization-dub tables/indexes/triggers and allows localization_dub import source type', () => {
     const { db } = openMigrated()
     try {
-      expect(latestSchemaVersion).toBe(38)
-      expect(getSchemaVersion(db)).toBe(38)
+      expect(latestSchemaVersion).toBe(39)
+      expect(getSchemaVersion(db)).toBe(39)
       const names = new Set((db.prepare(
         "SELECT name FROM sqlite_master WHERE name IN ('video_project_import_snapshots','video_project_imports','video_project_localization_dubs','video_project_localization_dub_renders','video_project_localization_dubs_immutable','idx_video_project_localization_dubs_source')",
       ).all() as Array<{ name: string }>).map((row) => row.name))
@@ -497,7 +497,7 @@ describe('video project localization-dub persistence (migration v37)', () => {
     try {
       reopened.pragma('foreign_keys = ON')
       migrateDatabase(reopened)
-      expect(getSchemaVersion(reopened)).toBe(38)
+      expect(getSchemaVersion(reopened)).toBe(39)
       expect(reopened.pragma('foreign_key_check')).toEqual([])
       expect(reopened.prepare('SELECT id, source_type, title FROM video_project_import_snapshots WHERE id = ?').get(snapshotId))
         .toEqual({ id: snapshotId, source_type: 'spokesperson_pipeline', title: '既有口播导入' })

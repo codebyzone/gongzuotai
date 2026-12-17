@@ -110,8 +110,8 @@ describe('video project GitHub promo persistence (migration v30)', () => {
   it('creates GitHub promo import/render tables, index and immutability trigger', async () => {
     const storage = await openStorage()
     try {
-      expect(latestSchemaVersion).toBe(38)
-      expect(getSchemaVersion(storage.db)).toBe(38)
+      expect(latestSchemaVersion).toBe(39)
+      expect(getSchemaVersion(storage.db)).toBe(39)
       const objects = storage.db.prepare(
         "SELECT type, name FROM sqlite_master WHERE name LIKE '%github_promo%' ORDER BY name",
       ).all() as Array<{ type: string; name: string }>

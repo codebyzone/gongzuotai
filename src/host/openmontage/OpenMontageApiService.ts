@@ -84,6 +84,9 @@ import {
   type LibraryBindingInput,
   type ResolvedLibraryBinding,
 } from './LibraryService'
+import type { GenerationQueue } from '../queue/GenerationQueue'
+import { BatchProductionError, BatchProductionService } from './BatchProductionService'
+import { RenderOutputError, RenderOutputService } from './RenderOutputService'
 import type {
   OpenMontageLibraryAssetKind,
   OpenMontageLibraryAssetRefInput,
@@ -546,6 +549,9 @@ export interface OpenMontageApiServiceOptions {
   repo: VideoProjectRepository
   tasks: TaskRepository
   stageQueue: OpenMontageStageQueue
+  queue?: GenerationQueue
+  batchProduction?: BatchProductionService
+  renderOutputs?: RenderOutputService
   assets?: AssetRepository
   engine?: EngineManager
   installer?: OpenMontageInstaller
@@ -587,6 +593,12 @@ interface OperationExecution extends OpenMontageApiResult {
 type JsonObject = Record<string, unknown>
 
 export function httpStatusForOpenMontageCode(code: string): number {
+  if (code === 'BATCH_INVALID' || code === 'BATCH_BUDGET_INVALID' || code === 'RENDER_INVALID_INPUT' || code === 'RENDER_INVALID_ASPECT' || code === 'RENDER_RUNTIME_UNVERIFIED' || code === 'RENDER_RUNTIME_UNKNOWN') return 422
+  if (code === 'BATCH_NOT_FOUND' || code === 'RENDER_OUTPUT_NOT_FOUND' || code === 'RENDER_OUTPUT_FILE_MISSING') return 404
+  if (code === 'BATCH_PROJECT_CONFLICT' || code === 'BATCH_BUDGET_CONFLICT' || code === 'BATCH_PROJECT_UNAVAILABLE' || code === 'RENDER_OUTPUT_NOT_READY') return 409
+  if (code === 'RENDER_PATH_UNSAFE') return 403
+  if (code === 'RENDER_PREVIEW_FAILED' || code === 'RENDER_ASPECT_FAILED') return 502
+  if (code === 'RENDER_RUNTIME_UNAVAILABLE' || code === 'RENDER_WORKSPACE_UNAVAILABLE' || code === 'RENDER_SERVICE_UNAVAILABLE' || code === 'BATCH_SERVICE_UNAVAILABLE') return 503
   if (code === 'VALIDATION_ERROR' || code === 'INVALID_BODY' || code === 'INVALID_SETTINGS' || code === 'PIPELINE_INVALID' || code === 'GZH_ARTICLE_INVALID' || code === 'HOTSPOT_TOPIC_INVALID' || code === 'HOTSPOT_APPROVAL_INVALID' || code === 'COMIC_PROJECT_INVALID' || code === 'COMIC_MOTION_INVALID' || code === 'STORYBOOK_PROJECT_INVALID' || code === 'STORYBOOK_MOTION_INVALID' || code === 'GITHUB_PROMO_INVALID' || code === 'GITHUB_PROMO_VISUAL_REQUIRED' || code === 'REFERENCE_INVALID' || code === 'REFERENCE_SOURCE_INVALID' || code === 'SCREEN_DEMO_INVALID' || code === 'SCREEN_DEMO_MANIFEST_INVALID' || code === 'SCREEN_DEMO_ASSET_INVALID' || code === 'SCREEN_DEMO_NARRATION_UNAVAILABLE' || code === 'GITHUB_PROMO_ASSET_INVALID' || code === 'DELIVERY_INVALID_INPUT' || code === 'DELIVERY_ZIP_UNSAFE' || code === 'DELIVERY_ZIP_INVALID' || code === 'DELIVERY_RANGE_INVALID' || code === 'DELIVERY_PATH_UNSAFE' || code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') {
     if (code === 'DELIVERY_COVER_FAILED' || code === 'DELIVERY_EXPORT_FAILED' || code === 'DELIVERY_LIBRARY_FAILED') return 502
     return 422
@@ -868,6 +880,8 @@ export class OpenMontageApiService {
   private readonly spokesperson?: SpokespersonRenderer
   private readonly localizationDub?: LocalizationDubRenderer
   private readonly library: LibraryService
+  private readonly batchProduction: BatchProductionService
+  private readonly renderOutputs?: RenderOutputService
   private readonly inFlightOperations = new Map<string, { requestHash: string; promise: Promise<OperationExecution> }>()
 
   constructor(options: OpenMontageApiServiceOptions) {
@@ -902,6 +916,13 @@ export class OpenMontageApiService {
     this.spokesperson = options.spokesperson
     this.localizationDub = options.localizationDub
     this.library = new LibraryService(this.repo)
+    this.batchProduction = options.batchProduction ?? new BatchProductionService(this.repo, {
+      runProject: (projectId, body, clientRequestId) => this.runProject(projectId, body, clientRequestId),
+    })
+    if (options.queue) this.batchProduction.attach(options.queue)
+    this.renderOutputs = options.renderOutputs ?? (this.workspace
+      ? new RenderOutputService({ repo: this.repo, workspace: this.workspace })
+      : undefined)
   }
 
   async getStatus(): Promise<OpenMontageApiResult> {
@@ -7683,7 +7704,12 @@ export class OpenMontageApiService {
         throw new OpenMontageApiError('INVALID_STATE', '项目已完成，不能继续执行')
       }
       if (LOCKED_PROJECT_STATUSES.includes(project.status)) {
-        throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 已在运行`)
+        const idleQueued = project.status === 'queued'
+          && !this.findActiveStageTask(projectId)
+          && !this.repo.getActiveRun(projectId)
+        if (!idleQueued) {
+          throw new OpenMontageApiError('INVALID_STATE', `项目状态 ${project.status} 已在运行`)
+        }
       }
       this.assertCostProtectionAllows(project)
       const stage = requestedStageKey
@@ -8696,6 +8722,274 @@ export class OpenMontageApiService {
         },
       }
     })
+  }
+
+  listProductionBatches(): OpenMontageApiResult {
+    try {
+      const batches = this.batchProduction.listBatches()
+      return {
+        status: 200,
+        response: sanitizeForOutput({ batches, paidCalls: false }) as JsonObject,
+      }
+    } catch (cause) {
+      throw this.mapBatchError(cause)
+    }
+  }
+
+  async getProductionBatch(batchId: string): Promise<OpenMontageApiResult> {
+    const id = requireNonEmptyString(batchId, 'batchId', 200)
+    try {
+      const batch = await this.batchProduction.refreshBatch(id)
+      return {
+        status: 200,
+        response: sanitizeForOutput({ batch, paidCalls: false }) as JsonObject,
+      }
+    } catch (cause) {
+      throw this.mapBatchError(cause)
+    }
+  }
+
+  async createProductionBatch(body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set([
+      'clientRequestId',
+      'name',
+      'projectIds',
+      'concurrencyLimit',
+      'budget',
+      'allocations',
+    ]), 'body')
+    assertNoSecretKeys(allowed, 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const requestPayload = {
+      name: allowed.name ?? null,
+      projectIds: allowed.projectIds ?? null,
+      concurrencyLimit: allowed.concurrencyLimit ?? null,
+      budget: allowed.budget ?? null,
+      allocations: allowed.allocations ?? null,
+    }
+    try {
+      return await this.runIdempotentAsync('batch.create', key, requestPayload, undefined, async () => {
+        const batch = this.batchProduction.createBatch(allowed)
+        return {
+          status: 201,
+          response: {
+            batch: sanitizeForOutput(batch) as JsonObject,
+            paidCalls: false,
+          },
+        }
+      })
+    } catch (cause) {
+      throw this.mapBatchError(cause)
+    }
+  }
+
+  async startProductionBatch(batchId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    assertAllowedObject(body, new Set(['clientRequestId']), 'body')
+    const id = requireNonEmptyString(batchId, 'batchId', 200)
+    requireClientRequestId(clientRequestId)
+    try {
+      const batch = await this.batchProduction.startBatch(id)
+      return {
+        status: 200,
+        response: sanitizeForOutput({ batch, paidCalls: false }) as JsonObject,
+      }
+    } catch (cause) {
+      throw this.mapBatchError(cause)
+    }
+  }
+
+  async getRenderRuntimes(): Promise<OpenMontageApiResult> {
+    if (!this.renderOutputs) {
+      const checkedAt = new Date().toISOString()
+      return {
+        status: 200,
+        response: {
+          runtimes: [
+            {
+              id: 'local-ffmpeg',
+              label: '本地 FFmpeg 转码',
+              kind: 'video',
+              implemented: true,
+              verified: false,
+              selectable: false,
+              reason: '项目工作区未配置，无法进行本地渲染输出',
+              checkedAt,
+            },
+            {
+              id: 'hyperframes',
+              label: 'HyperFrames 渲染',
+              kind: 'video',
+              implemented: false,
+              verified: false,
+              selectable: false,
+              reason: 'HyperFrames runtime 尚未完成端到端验证，未开放选择',
+              checkedAt,
+            },
+            {
+              id: '3d',
+              label: '3D 渲染',
+              kind: '3d',
+              implemented: false,
+              verified: false,
+              selectable: false,
+              reason: '3D 渲染 runtime 尚未完成端到端验证，未开放选择',
+              checkedAt,
+            },
+          ],
+          defaultRuntime: null,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+        },
+      }
+    }
+    try {
+      const catalog = await this.renderOutputs.getRuntimeCatalog()
+      return { status: 200, response: sanitizeForOutput(catalog) as JsonObject }
+    } catch (cause) {
+      throw this.mapRenderError(cause)
+    }
+  }
+
+  async listRenderOutputs(projectId: string): Promise<OpenMontageApiResult> {
+    if (!this.renderOutputs) {
+      throw new OpenMontageApiError('RENDER_SERVICE_UNAVAILABLE', '未配置本地渲染输出服务', 503)
+    }
+    try {
+      const result = await this.renderOutputs.listProjectRenderOutputs(projectId)
+      return {
+        status: 200,
+        response: sanitizeForOutput({
+          projectId: result.projectId,
+          runtimes: result.catalog.runtimes,
+          defaultRuntime: result.catalog.defaultRuntime,
+          outputs: result.outputs,
+          source: result.source,
+          sourceAvailable: result.source !== null,
+          paidCalls: false,
+          remoteCalls: 0,
+          networkUsed: false,
+        }) as JsonObject,
+      }
+    } catch (cause) {
+      throw this.mapRenderError(cause)
+    }
+  }
+
+  async createRenderPreview(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set(['clientRequestId', 'runtime']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const projectKey = requireNonEmptyString(projectId, 'projectId', 200)
+    const requestPayload = {
+      projectId: projectKey,
+      runtime: allowed.runtime === undefined || allowed.runtime === null ? 'local-ffmpeg' : allowed.runtime,
+    }
+    try {
+      return await this.runIdempotentAsync('project.render.preview', key, requestPayload, projectKey, async () => {
+        if (!this.renderOutputs) {
+          throw new OpenMontageApiError('RENDER_SERVICE_UNAVAILABLE', '未配置本地渲染输出服务', 503)
+        }
+        try {
+          const result = await this.renderOutputs.createPreview(projectKey, { runtime: allowed.runtime })
+          return {
+            status: 201,
+            projectId: projectKey,
+            response: {
+              output: sanitizeForOutput(result.output) as JsonObject,
+              reused: result.reused,
+              source: sanitizeForOutput(result.source) as JsonObject,
+              paidCalls: false,
+              remoteCalls: 0,
+              networkUsed: false,
+            },
+          }
+        } catch (cause) {
+          throw this.mapRenderError(cause)
+        }
+      })
+    } catch (cause) {
+      throw this.mapRenderError(cause)
+    }
+  }
+
+  async createRenderAspectOutput(projectId: string, body: JsonObject, clientRequestId: string): Promise<OpenMontageApiResult> {
+    const allowed = assertAllowedObject(body, new Set(['clientRequestId', 'runtime', 'aspect']), 'body')
+    const key = requireClientRequestId(clientRequestId)
+    const projectKey = requireNonEmptyString(projectId, 'projectId', 200)
+    const requestPayload = {
+      projectId: projectKey,
+      runtime: allowed.runtime === undefined || allowed.runtime === null ? 'local-ffmpeg' : allowed.runtime,
+      aspect: allowed.aspect ?? null,
+    }
+    try {
+      return await this.runIdempotentAsync('project.render.aspect', key, requestPayload, projectKey, async () => {
+        if (!this.renderOutputs) {
+          throw new OpenMontageApiError('RENDER_SERVICE_UNAVAILABLE', '未配置本地渲染输出服务', 503)
+        }
+        try {
+          const result = await this.renderOutputs.createAspectOutput(projectKey, {
+            runtime: allowed.runtime,
+            aspect: allowed.aspect,
+          })
+          return {
+            status: 201,
+            projectId: projectKey,
+            response: {
+              output: sanitizeForOutput(result.output) as JsonObject,
+              reused: result.reused,
+              source: sanitizeForOutput(result.source) as JsonObject,
+              paidCalls: false,
+              remoteCalls: 0,
+              networkUsed: false,
+            },
+          }
+        } catch (cause) {
+          throw this.mapRenderError(cause)
+        }
+      })
+    } catch (cause) {
+      throw this.mapRenderError(cause)
+    }
+  }
+
+  getRenderOutputMedia(
+    projectId: string,
+    outputId: string,
+    options: { rangeHeader?: string | null; download?: boolean; head?: boolean } = {},
+  ): ReturnType<RenderOutputService['getRenderMedia']> {
+    if (!this.renderOutputs) {
+      throw new OpenMontageApiError('RENDER_SERVICE_UNAVAILABLE', '未配置本地渲染输出服务', 503)
+    }
+    try {
+      return this.renderOutputs.getRenderMedia(projectId, outputId, options)
+    } catch (cause) {
+      throw this.mapRenderError(cause)
+    }
+  }
+
+  private mapBatchError(cause: unknown): unknown {
+    if (cause instanceof BatchProductionError) {
+      return new OpenMontageApiError(
+        cause.code,
+        cause.message,
+        httpStatusForOpenMontageCode(cause.code),
+        cause.details,
+      )
+    }
+    return cause
+  }
+
+  private mapRenderError(cause: unknown): unknown {
+    if (cause instanceof RenderOutputError) {
+      const code = cause.code === 'RENDER_PROJECT_NOT_FOUND' ? 'PROJECT_NOT_FOUND' : cause.code
+      return new OpenMontageApiError(
+        code,
+        cause.message,
+        httpStatusForOpenMontageCode(code),
+        cause.details,
+      )
+    }
+    return cause
   }
 
   private runIdempotent(

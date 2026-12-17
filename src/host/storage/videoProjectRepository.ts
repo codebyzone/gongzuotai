@@ -41,6 +41,22 @@ import type {
 } from '../../shared/openmontage/localizationDub'
 import { OPENMONTAGE_LOCALIZATION_DUB_PIPELINE } from '../../shared/openmontage/localizationDub'
 import type {
+  OpenMontageBatchItemStatus,
+  OpenMontageBatchStatus,
+  OpenMontageProductionBatchItem,
+  OpenMontageRenderAspect,
+  OpenMontageRenderOutput,
+  OpenMontageRenderOutputKind,
+  OpenMontageRenderRuntimeId,
+} from '../../shared/openmontage/batch'
+import {
+  OPENMONTAGE_BATCH_ITEM_STATUSES,
+  OPENMONTAGE_BATCH_STATUSES,
+  OPENMONTAGE_RENDER_OUTPUT_ASPECTS,
+  OPENMONTAGE_RENDER_OUTPUT_KINDS,
+  OPENMONTAGE_RENDER_RUNTIME_IDS,
+} from '../../shared/openmontage/batch'
+import type {
   OpenMontageLibraryAsset,
   OpenMontageLibraryAssetKind,
   OpenMontageLibraryAssetVersion,
@@ -1019,6 +1035,110 @@ export class VideoProjectRepositoryError extends Error {
     super(message)
     this.name = 'VideoProjectRepositoryError'
   }
+}
+
+export interface VideoProductionBatchRecord {
+  id: string
+  name: string
+  status: OpenMontageBatchStatus
+  concurrencyLimit: number
+  currency: string
+  totalCapMinor: number
+  requirePaidApproval: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateProductionBatchItemInput {
+  projectId: string
+  position: number
+  capMinor: number
+}
+
+export interface CreateProductionBatchInput {
+  id?: string
+  name: string
+  concurrencyLimit: number
+  currency: string
+  totalCapMinor: number
+  requirePaidApproval: boolean
+  createdAt?: string
+  items: CreateProductionBatchItemInput[]
+}
+
+export interface UpdateProductionBatchItemInput {
+  status?: OpenMontageBatchItemStatus
+  taskId?: string | null
+  requestId?: string | null
+  stageKey?: string | null
+  stageRevision?: number | null
+  step?: number
+  startedAt?: string | null
+  finishedAt?: string | null
+  errorCode?: string | null
+  errorMessage?: string | null
+  updatedAt?: string
+}
+
+export interface ActiveProductionBatchForProject {
+  batchId: string
+  batchName: string
+  status: OpenMontageBatchStatus
+}
+
+export interface CreateRenderOutputInput extends Omit<OpenMontageRenderOutput, 'id' | 'createdAt'> {
+  id?: string
+  createdAt?: string
+}
+
+interface ProductionBatchRow {
+  id: string
+  name: string
+  status: OpenMontageBatchStatus
+  concurrency_limit: number
+  budget_currency: string
+  budget_cap_minor: number
+  require_paid_approval: number
+  created_at: string
+  updated_at: string
+}
+
+interface ProductionBatchItemRow {
+  batch_id: string
+  project_id: string
+  position: number
+  status: OpenMontageBatchItemStatus
+  budget_currency: string
+  budget_cap_minor: number
+  task_id: string | null
+  request_id: string | null
+  stage_key: string | null
+  stage_revision: number | null
+  step: number
+  started_at: string | null
+  finished_at: string | null
+  error_code: string | null
+  error_message: string | null
+  updated_at: string
+}
+
+interface RenderOutputRow {
+  id: string
+  project_id: string
+  kind: OpenMontageRenderOutputKind
+  runtime: OpenMontageRenderRuntimeId
+  aspect: OpenMontageRenderAspect | 'source'
+  label: string
+  width: number
+  height: number
+  duration_seconds: number
+  mime_type: string
+  file_name: string
+  relative_path: string
+  size_bytes: number
+  sha256: string
+  source_sha256: string
+  created_at: string
 }
 
 interface ProjectRow {
@@ -3686,8 +3806,361 @@ export class VideoProjectRepository {
     return this.transaction(fn)
   }
 
+  createProductionBatch(input: CreateProductionBatchInput): VideoProductionBatchRecord {
+    const name = assertNonEmptyString(input.name, 'name')
+    assertPositiveInteger(input.concurrencyLimit, 'concurrencyLimit')
+    if (input.concurrencyLimit > 8) throw new VideoProjectRepositoryError('INVALID_CONCURRENCY', 'concurrencyLimit must be between 1 and 8')
+    if (!/^[A-Z]{3}$/.test(input.currency)) throw new VideoProjectRepositoryError('INVALID_CURRENCY', 'currency must be a 3-letter uppercase code')
+    assertNonNegativeInteger(input.totalCapMinor, 'totalCapMinor')
+    if (input.items.length === 0) throw new VideoProjectRepositoryError('BATCH_ITEMS_EMPTY', 'batch requires at least one project')
+    if (input.id !== undefined) assertNonEmptyString(input.id, 'id')
+    const id = input.id ?? randomUUID()
+    const now = input.createdAt ?? new Date().toISOString()
+    const seen = new Set<string>()
+    for (const item of input.items) {
+      assertNonEmptyString(item.projectId, 'item.projectId')
+      assertNonNegativeInteger(item.position, 'item.position')
+      assertNonNegativeInteger(item.capMinor, 'item.capMinor')
+      if (seen.has(item.projectId)) throw new VideoProjectRepositoryError('BATCH_ITEM_DUPLICATE', `duplicate project ${item.projectId} in batch`)
+      seen.add(item.projectId)
+    }
+    return this.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO video_production_batches (
+          id, name, status, concurrency_limit, budget_currency, budget_cap_minor, require_paid_approval, created_at, updated_at
+        ) VALUES (
+          @id, @name, 'draft', @concurrencyLimit, @currency, @totalCapMinor, @requirePaidApproval, @createdAt, @updatedAt
+        )
+      `).run({
+        id,
+        name,
+        concurrencyLimit: input.concurrencyLimit,
+        currency: input.currency,
+        totalCapMinor: input.totalCapMinor,
+        requirePaidApproval: input.requirePaidApproval ? 1 : 0,
+        createdAt: now,
+        updatedAt: now,
+      })
+      const insertItem = this.db.prepare(`
+        INSERT INTO video_production_batch_items (
+          batch_id, project_id, position, status, budget_currency, budget_cap_minor,
+          task_id, request_id, stage_key, stage_revision, step,
+          started_at, finished_at, error_code, error_message, updated_at
+        ) VALUES (
+          @batchId, @projectId, @position, 'pending', @currency, @capMinor,
+          NULL, NULL, NULL, NULL, 0,
+          NULL, NULL, NULL, NULL, @updatedAt
+        )
+      `)
+      for (const item of input.items) {
+        insertItem.run({
+          batchId: id,
+          projectId: item.projectId,
+          position: item.position,
+          currency: input.currency,
+          capMinor: item.capMinor,
+          updatedAt: now,
+        })
+      }
+      const batch = this.getProductionBatch(id)
+      if (!batch) throw new VideoProjectRepositoryError('BATCH_NOT_FOUND', 'Production batch was not created')
+      return batch
+    })
+  }
+
+  getProductionBatch(id: string): VideoProductionBatchRecord | null {
+    const row = this.db.prepare('SELECT * FROM video_production_batches WHERE id = ?').get(id) as ProductionBatchRow | undefined
+    return row ? mapProductionBatch(row) : null
+  }
+
+  listProductionBatches(limit = 50): VideoProductionBatchRecord[] {
+    const bounded = clampInteger(limit, 50, 1, 200)
+    const rows = this.db.prepare(`
+      SELECT * FROM video_production_batches
+      ORDER BY created_at DESC, id ASC
+      LIMIT ?
+    `).all(bounded) as ProductionBatchRow[]
+    return rows.map(mapProductionBatch)
+  }
+
+  updateProductionBatchStatus(id: string, status: OpenMontageBatchStatus): VideoProductionBatchRecord {
+    if (!OPENMONTAGE_BATCH_STATUSES.includes(status)) {
+      throw new VideoProjectRepositoryError('INVALID_BATCH_STATUS', `Unsupported batch status ${String(status)}`)
+    }
+    return this.transaction(() => {
+      const existing = this.getProductionBatch(id)
+      if (!existing) throw new VideoProjectRepositoryError('BATCH_NOT_FOUND', 'Production batch not found')
+      const updatedAt = new Date().toISOString()
+      this.db.prepare('UPDATE video_production_batches SET status = ?, updated_at = ? WHERE id = ?').run(status, updatedAt, id)
+      return { ...existing, status, updatedAt }
+    })
+  }
+
+  listProductionBatchItems(batchId: string): OpenMontageProductionBatchItem[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_production_batch_items
+      WHERE batch_id = ?
+      ORDER BY position ASC
+    `).all(batchId) as ProductionBatchItemRow[]
+    return rows.map(mapProductionBatchItem)
+  }
+
+  updateProductionBatchItem(
+    batchId: string,
+    projectId: string,
+    patch: UpdateProductionBatchItemInput,
+  ): OpenMontageProductionBatchItem {
+    return this.transaction(() => {
+      const row = this.db.prepare(`
+        SELECT * FROM video_production_batch_items WHERE batch_id = ? AND project_id = ?
+      `).get(batchId, projectId) as ProductionBatchItemRow | undefined
+      if (!row) throw new VideoProjectRepositoryError('BATCH_ITEM_NOT_FOUND', 'Production batch item not found')
+      const current = mapProductionBatchItem(row)
+      if (patch.status !== undefined && !OPENMONTAGE_BATCH_ITEM_STATUSES.includes(patch.status)) {
+        throw new VideoProjectRepositoryError('INVALID_BATCH_ITEM_STATUS', `Unsupported batch item status ${String(patch.status)}`)
+      }
+      if (patch.step !== undefined) assertNonNegativeInteger(patch.step, 'step')
+      if (patch.stageRevision !== undefined && patch.stageRevision !== null) {
+        assertPositiveInteger(patch.stageRevision, 'stageRevision')
+      }
+      if (patch.requestId === '') throw new VideoProjectRepositoryError('INVALID_REQUEST_ID', 'requestId cannot be empty')
+      if (patch.stageKey === '') throw new VideoProjectRepositoryError('INVALID_STAGE_KEY', 'stageKey cannot be empty')
+      const next: OpenMontageProductionBatchItem = {
+        ...current,
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.taskId !== undefined ? { taskId: patch.taskId } : {}),
+        ...(patch.requestId !== undefined ? { requestId: patch.requestId } : {}),
+        ...(patch.stageKey !== undefined ? { stageKey: patch.stageKey } : {}),
+        ...(patch.stageRevision !== undefined ? { stageRevision: patch.stageRevision } : {}),
+        ...(patch.step !== undefined ? { step: patch.step } : {}),
+        ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
+        ...(patch.finishedAt !== undefined ? { finishedAt: patch.finishedAt } : {}),
+        ...(patch.errorCode !== undefined ? { errorCode: patch.errorCode } : {}),
+        ...(patch.errorMessage !== undefined ? { errorMessage: patch.errorMessage } : {}),
+        updatedAt: patch.updatedAt ?? new Date().toISOString(),
+      }
+      this.db.prepare(`
+        UPDATE video_production_batch_items SET
+          status = @status,
+          task_id = @taskId,
+          request_id = @requestId,
+          stage_key = @stageKey,
+          stage_revision = @stageRevision,
+          step = @step,
+          started_at = @startedAt,
+          finished_at = @finishedAt,
+          error_code = @errorCode,
+          error_message = @errorMessage,
+          updated_at = @updatedAt
+        WHERE batch_id = @batchId AND project_id = @projectId
+      `).run({
+        batchId,
+        projectId,
+        status: next.status,
+        taskId: next.taskId,
+        requestId: next.requestId,
+        stageKey: next.stageKey,
+        stageRevision: next.stageRevision,
+        step: next.step,
+        startedAt: next.startedAt,
+        finishedAt: next.finishedAt,
+        errorCode: next.errorCode,
+        errorMessage: next.errorMessage,
+        updatedAt: next.updatedAt,
+      })
+      return next
+    })
+  }
+
+  findProductionBatchItemByTaskId(taskId: string): OpenMontageProductionBatchItem | null {
+    const row = this.db.prepare(`
+      SELECT * FROM video_production_batch_items
+      WHERE task_id = ?
+      ORDER BY updated_at DESC
+      LIMIT 1
+    `).get(taskId) as ProductionBatchItemRow | undefined
+    return row ? mapProductionBatchItem(row) : null
+  }
+
+  findActiveProductionBatchForProject(projectId: string, excludeBatchId?: string): ActiveProductionBatchForProject | null {
+    const row = this.db.prepare(`
+      SELECT b.id AS batch_id, b.name AS batch_name, b.status AS status
+      FROM video_production_batch_items i
+      JOIN video_production_batches b ON b.id = i.batch_id
+      WHERE i.project_id = @projectId
+        AND b.status IN ('draft', 'running', 'awaiting_approval')
+        AND (@excludeBatchId IS NULL OR b.id <> @excludeBatchId)
+      ORDER BY b.created_at DESC
+      LIMIT 1
+    `).get({ projectId, excludeBatchId: excludeBatchId ?? null }) as { batch_id: string; batch_name: string; status: OpenMontageBatchStatus } | undefined
+    return row ? { batchId: row.batch_id, batchName: row.batch_name, status: row.status } : null
+  }
+
+  createRenderOutput(input: CreateRenderOutputInput): OpenMontageRenderOutput {
+    if (!this.getProject(input.projectId)) throw new VideoProjectRepositoryError('PROJECT_NOT_FOUND', 'Video project not found')
+    if (!OPENMONTAGE_RENDER_OUTPUT_KINDS.includes(input.kind)) {
+      throw new VideoProjectRepositoryError('INVALID_RENDER_OUTPUT', `Unsupported render output kind ${String(input.kind)}`)
+    }
+    if (!OPENMONTAGE_RENDER_RUNTIME_IDS.includes(input.runtime)) {
+      throw new VideoProjectRepositoryError('INVALID_RENDER_RUNTIME', `Unsupported render runtime ${String(input.runtime)}`)
+    }
+    if (input.aspect !== 'source' && !OPENMONTAGE_RENDER_OUTPUT_ASPECTS.includes(input.aspect)) {
+      throw new VideoProjectRepositoryError('INVALID_RENDER_ASPECT', `Unsupported render aspect ${String(input.aspect)}`)
+    }
+    if (input.kind === 'aspect' && input.aspect === 'source') {
+      throw new VideoProjectRepositoryError('INVALID_RENDER_ASPECT', 'aspect outputs require a concrete aspect ratio')
+    }
+    const label = assertNonEmptyString(input.label, 'label')
+    assertPositiveInteger(input.width, 'width')
+    assertPositiveInteger(input.height, 'height')
+    if (typeof input.durationSeconds !== 'number' || !Number.isFinite(input.durationSeconds) || input.durationSeconds < 0) {
+      throw new VideoProjectRepositoryError('INVALID_RENDER_OUTPUT', 'durationSeconds must be a non-negative finite number')
+    }
+    const mimeType = assertNonEmptyString(input.mimeType, 'mimeType')
+    const fileName = assertNonEmptyString(input.fileName, 'fileName')
+    const relativePath = assertNonEmptyString(input.relativePath, 'relativePath')
+    assertNonNegativeInteger(input.sizeBytes, 'sizeBytes')
+    const sha256 = assertSha256(input.sha256)
+    const sourceSha256 = assertSha256(input.sourceSha256)
+    const id = input.id ?? randomUUID()
+    const createdAt = input.createdAt ?? new Date().toISOString()
+    this.db.prepare(`
+      INSERT INTO video_project_render_outputs (
+        id, project_id, kind, runtime, aspect, label, width, height, duration_seconds,
+        mime_type, file_name, relative_path, size_bytes, sha256, source_sha256, created_at
+      ) VALUES (
+        @id, @projectId, @kind, @runtime, @aspect, @label, @width, @height, @durationSeconds,
+        @mimeType, @fileName, @relativePath, @sizeBytes, @sha256, @sourceSha256, @createdAt
+      )
+    `).run({
+      id,
+      projectId: input.projectId,
+      kind: input.kind,
+      runtime: input.runtime,
+      aspect: input.aspect,
+      label,
+      width: input.width,
+      height: input.height,
+      durationSeconds: input.durationSeconds,
+      mimeType,
+      fileName,
+      relativePath,
+      sizeBytes: input.sizeBytes,
+      sha256,
+      sourceSha256,
+      createdAt,
+    })
+    return {
+      id,
+      projectId: input.projectId,
+      kind: input.kind,
+      runtime: input.runtime,
+      aspect: input.aspect,
+      label,
+      width: input.width,
+      height: input.height,
+      durationSeconds: input.durationSeconds,
+      mimeType,
+      fileName,
+      relativePath,
+      sizeBytes: input.sizeBytes,
+      sha256,
+      sourceSha256,
+      createdAt,
+    }
+  }
+
+  getRenderOutput(id: string): OpenMontageRenderOutput | null {
+    const row = this.db.prepare('SELECT * FROM video_project_render_outputs WHERE id = ?').get(id) as RenderOutputRow | undefined
+    return row ? mapRenderOutput(row) : null
+  }
+
+  findRenderOutput(
+    projectId: string,
+    kind: OpenMontageRenderOutputKind,
+    runtime: OpenMontageRenderRuntimeId,
+    aspect: OpenMontageRenderAspect | 'source',
+    sourceSha256: string,
+  ): OpenMontageRenderOutput | null {
+    const row = this.db.prepare(`
+      SELECT * FROM video_project_render_outputs
+      WHERE project_id = @projectId AND kind = @kind AND runtime = @runtime
+        AND aspect = @aspect AND source_sha256 = @sourceSha256
+    `).get({ projectId, kind, runtime, aspect, sourceSha256 }) as RenderOutputRow | undefined
+    return row ? mapRenderOutput(row) : null
+  }
+
+  listRenderOutputs(projectId: string, kind?: OpenMontageRenderOutputKind): OpenMontageRenderOutput[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM video_project_render_outputs
+      WHERE project_id = @projectId AND (@kind IS NULL OR kind = @kind)
+      ORDER BY created_at DESC, id ASC
+    `).all({ projectId, kind: kind ?? null }) as RenderOutputRow[]
+    return rows.map(mapRenderOutput)
+  }
+
+  deleteRenderOutput(id: string): boolean {
+    return this.db.prepare('DELETE FROM video_project_render_outputs WHERE id = ?').run(id).changes === 1
+  }
+
   private transaction<T>(fn: () => T): T {
     return this.db.transaction(fn).immediate()
+  }
+}
+
+function mapProductionBatch(row: ProductionBatchRow): VideoProductionBatchRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    status: row.status,
+    concurrencyLimit: row.concurrency_limit,
+    currency: row.budget_currency,
+    totalCapMinor: row.budget_cap_minor,
+    requirePaidApproval: row.require_paid_approval === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapProductionBatchItem(row: ProductionBatchItemRow): OpenMontageProductionBatchItem {
+  return {
+    batchId: row.batch_id,
+    projectId: row.project_id,
+    position: row.position,
+    status: row.status,
+    budgetCurrency: row.budget_currency,
+    budgetCapMinor: row.budget_cap_minor,
+    taskId: row.task_id,
+    requestId: row.request_id,
+    stageKey: row.stage_key,
+    stageRevision: row.stage_revision,
+    step: row.step,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+    errorCode: row.error_code,
+    errorMessage: row.error_message,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapRenderOutput(row: RenderOutputRow): OpenMontageRenderOutput {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    kind: row.kind,
+    runtime: row.runtime,
+    aspect: row.aspect,
+    label: row.label,
+    width: row.width,
+    height: row.height,
+    durationSeconds: row.duration_seconds,
+    mimeType: row.mime_type,
+    fileName: row.file_name,
+    relativePath: row.relative_path,
+    sizeBytes: row.size_bytes,
+    sha256: row.sha256,
+    sourceSha256: row.source_sha256,
+    createdAt: row.created_at,
   }
 }
 

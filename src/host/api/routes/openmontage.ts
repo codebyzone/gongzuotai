@@ -29,6 +29,8 @@ import { AssetError } from '../../openmontage/Asset'
 import { EditError } from '../../openmontage/Edit'
 import { ComposeError } from '../../openmontage/Compose'
 import { DeliveryError, type DeliveryMediaResult } from '../../openmontage/Delivery'
+import { BatchProductionError } from '../../openmontage/BatchProductionService'
+import { RenderOutputError } from '../../openmontage/RenderOutputService'
 import { redactBridgeText } from '../../openmontage/BridgeClient'
 import { startSse } from '../../textgen/sse'
 import { VideoProjectRepositoryError, type VideoProjectRepository } from '../../storage/videoProjectRepository'
@@ -121,6 +123,13 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
     }
   }
+  if (cause instanceof BatchProductionError || cause instanceof RenderOutputError) {
+    const code = cause.code === 'RENDER_PROJECT_NOT_FOUND' ? 'PROJECT_NOT_FOUND' : cause.code
+    return {
+      status: httpStatusForOpenMontageCode(code),
+      body: { error: cause.message, code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
   const message = redactBridgeText(cause instanceof Error ? cause.message : String(cause))
   return { status: 500, body: { error: message || 'OpenMontage 请求失败', code: 'INTERNAL_ERROR' } }
 }
@@ -183,6 +192,13 @@ function requireProjectId(url: URL): string {
   return id
 }
 
+function requireBatchId(url: URL): string {
+  const id = (url.searchParams.get('id') ?? url.searchParams.get('batchId') ?? '').trim()
+  if (!id) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少批量生产 ID')
+  if (id.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', '批量生产 ID 过长')
+  return id
+}
+
 function wrapHandler(handler: (request: Request, url: URL) => Promise<Response> | Response): FetchHandler {
   return async (request) => {
     try {
@@ -235,6 +251,7 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     repo,
     tasks: deps.tasks,
     stageQueue,
+    queue: deps.queue,
     assets: deps.assets,
     engine,
     installer,
@@ -758,6 +775,67 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
       ? await api.updateProject(projectId, body, key)
       : api.deleteProject(projectId, body, key)
     return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.batches', ['GET'], async () => {
+    const result = api.listProductionBatches()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.batch', ['GET', 'POST'], async (request, url) => {
+    if (request.method === 'GET') {
+      const result = await api.getProductionBatch(requireBatchId(url))
+      return json(result.response, result.status)
+    }
+    const body = await readJsonBody(request)
+    const result = await api.createProductionBatch(body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.batch.start', ['POST'], async (request, url) => {
+    const batchId = requireBatchId(url)
+    const body = await readJsonBody(request)
+    const result = await api.startProductionBatch(batchId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.render.runtimes', ['GET'], async () => {
+    const result = await api.getRenderRuntimes()
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.render.outputs', ['GET'], async (_request, url) => {
+    const projectId = requireProjectId(url)
+    const result = await api.listRenderOutputs(projectId)
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.render.preview', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.createRenderPreview(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.render.aspect', ['POST'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const body = await readJsonBody(request)
+    const result = await api.createRenderAspectOutput(projectId, body, requestKey(request, body))
+    return json(result.response, result.status)
+  })
+
+  route('/api/paipiange.openmontage.project.render.media', ['GET', 'HEAD'], async (request, url) => {
+    const projectId = requireProjectId(url)
+    const outputId = (url.searchParams.get('outputId') ?? '').trim()
+    if (!outputId) throw new OpenMontageApiError('VALIDATION_ERROR', '缺少 outputId')
+    if (outputId.length > 200) throw new OpenMontageApiError('VALIDATION_ERROR', 'outputId 过长')
+    const head = request.method === 'HEAD'
+    const media = api.getRenderOutputMedia(projectId, outputId, {
+      rangeHeader: request.headers.get('range'),
+      download: url.searchParams.get('download') === '1',
+      head,
+    })
+    return mediaResponse(media, head)
   })
 
   route('/api/paipiange.openmontage.project.run', ['POST'], async (request, url) => {

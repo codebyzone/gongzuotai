@@ -2271,3 +2271,40 @@
   - 下一可执行任务：T53（批量生产与高级渲染）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T52；未 push）
+
+## T53 — 批量生产与高级渲染（2026-12-17）
+
+- 状态：已完成，实机验收通过
+- 实施内容：
+  - 新增 `src/shared/openmontage/batch.ts`：批量生产批次、批次项、预算分配、独立人工审批、并发上限与渲染运行时/输出共享类型。
+  - 修改 `src/host/storage/migrations.ts`：schema v39，新增 `video_production_batches`、`video_production_batch_items`、`video_project_render_outputs` 及索引；渲染输出按项目/类型/runtime/比例/来源 SHA 唯一去重。
+  - 修改 `src/host/storage/videoProjectRepository.ts`：批次与批次项创建/读取/更新、每项目预算写入项目设置、渲染输出 upsert/列表/查找与级联清理。
+  - 新增 `src/host/openmontage/BatchProductionService.ts`：草稿批次创建、预算分配校验（分配合计不超总预算、项目上限取更严格值）、并发 1–8 调度、每项目独立人工审批阻塞、单项失败隔离、无合法阶段 `NO_LEGAL_STAGE` 且不触发付费调用。
+  - 新增 `src/host/openmontage/RenderOutputService.ts`：真实探测本机 FFmpeg/FFprobe；仅将 `local-ffmpeg` 标记为已验证可选，`hyperframes`/`3d` 保持未验证禁用并返回 `RENDER_RUNTIME_UNVERIFIED`；真实转码预览（≤640 宽）与 16:9/9:16/1:1 成片，按来源 SHA 去重复用；媒体 GET/HEAD/Range（206/416）/下载附件。
+  - 修改 `src/host/openmontage/OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：新增批次列表/详情/创建/启动与渲染运行时/输出/预览/比例/媒体路由、幂等重放与错误码映射。
+  - 修改 `src/client/app/hostClient/openmontage.ts`：新增批次与渲染输出客户端封装及类型导出。
+  - 新增 `src/client/app/videoStudio/{productionModel.ts,BatchProductionPanel.tsx,AdvancedRenderPanel.tsx,production.css}`；修改 `VideoStudioPage.tsx`：页头「批量生产」弹窗入口（预算分配、并发、付费审批、项目独立审批提示、失败原因、打开时焦点进入弹窗）与项目详情「高级本地渲染与多比例输出」面板（运行时验证/未开放状态、源成片摘要、预览/比例输出、`<video controls preload="metadata">`、下载与复用提示）；样式限定 `.pa-root`，44px 主要控件、语义颜色变量、容器查询/窄屏与减少动画适配。
+  - 新增 `src/host/storage/videoProjectProductionRepository.test.ts`、`src/host/openmontage/BatchProduction.e2e.test.ts`、`src/host/openmontage/RenderOutput.e2e.test.ts`、`src/client/app/videoStudio/productionModel.test.ts`、`productionClient.test.ts`、`productionUi.test.tsx`；既有 9 个存储仓库测试同步 schema 版本断言至 39。
+  - 新增 `docs/openmontage/evidence/T53/COMMANDS.md`、更新 `docs/openmontage/PROGRESS.md`、仅将 `IMPLEMENTATION.md` T53 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm vitest run src/host/openmontage/RenderOutput.e2e.test.ts`
+  - `pnpm vitest run src/client/app/videoStudio/productionModel.test.ts src/client/app/videoStudio/productionClient.test.ts src/client/app/videoStudio/productionUi.test.tsx`
+  - `pnpm vitest run src/host/openmontage/BatchProduction.e2e.test.ts src/host/openmontage/RenderOutput.e2e.test.ts src/host/openmontage/HostApi.e2e.test.ts src/host/openmontage/OpenMontageStageQueue.test.ts src/host/openmontage/Library.e2e.test.ts src/host/storage/videoProjectProductionRepository.test.ts`
+  - `pnpm typecheck`；`pnpm build`；`bash scripts/deploy.sh`；实机 Harness CDP 界面验收（已恢复备份并清理）
+- 测试结果（退出码及关键输出）：
+  - `RenderOutput.e2e.test.ts`：2 tests passed（真实 Host API + FFmpeg/FFprobe：运行时目录与未验证 runtime 422、预览与三比例真实尺寸、去重复用、媒体 Range/HEAD/下载/404、缺失源与非法比例）。
+  - 客户端模型/契约/UI 测试：3 files / 11 tests passed（批量表单校验、客户端路由契约、批量审批/失败/禁用渲染、渲染运行时/输出/下载/缺源禁用、CSS 作用域/44px/容器查询/减少动画）。
+  - 相关回归 6 files / 52 tests passed（含 BatchProduction E2E、RenderOutput E2E、HostApi、OpenMontageStageQueue、Library、生产存储仓库）。
+  - 弹窗初始焦点修复后：`pnpm typecheck` 退出码 0；`pnpm build` 退出码 0；上述 3 个客户端测试文件 11 tests passed；`bash scripts/deploy.sh` 退出码 0（Electron 44.11.5 / ABI 149，better-sqlite3 42，dsh-paipiange 0.5.3）。
+  - 实机界面验收：两个虚构项目创建草稿批次（并发 2、CNY 总预算 10.00、分配 4.00/6.00）后启动，两个无阶段项目各自独立失败 `NO_LEGAL_STAGE`，批次 completed/失败 2，预算持久化到项目设置（capMinor 400/600）且 runs/costs 均为 0；项目甲使用本机合成 320×180 2s 源视频实测预览 320×180 与 16:9/9:16/1:1（1280×720、720×1280、720×720），4 个 `<video>` readyState=4，DB 行/磁盘文件/ffprobe 尺寸与字节一致，重复预览与 16:9 显示复用提示且输出数保持 4；`hyperframes`/`3d` 显示未开放且按钮禁用；媒体 Range 206 `bytes 0-99/175540`、download 附件响应头正常；1280×774 与 430×900 无横向溢出，主要控件 44px，减少动画命中；批量弹窗打开焦点落在关闭按钮（弹窗内、44px、可见轮廓），Esc 可关闭。
+  - 清理与恢复：删除两个虚构项目目录，恢复验收前 SQLite 备份并普通模式重启 Harness；`user_version=39`、`foreign_key_check` 为空、既有 5 项目保留、批次/批次项/渲染输出表 0 行、虚构项目 0、9222 调试端口关闭。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T53/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起付费或远端任务、未发起外部网络请求；仅使用本机 Harness/SQLite/FFmpeg/FFprobe 与虚构合成数据。
+- 已知限制与后续事项：
+  - 渲染运行时目前仅开放已完成端到端验证的 `local-ffmpeg`；HyperFrames 与 3D 运行时保持禁用（API 与 UI 双重拦截），待后续具备可验证契约后再开放。
+  - 批量调度不自动批准任何需人工审批的阶段；实机验收中两个无阶段草稿项目以独立 `NO_LEGAL_STAGE` 失败验证隔离，无付费执行；并发/审批/失败隔离的完整调度路径由真实 SQLite/Host API 自动化 E2E 覆盖。
+  - 实机验收夹具已清理并恢复备份；真实转码回归由 E2E 在临时目录重新生成验证。
+  - 下一可执行任务：T54（自动化测试与 CI 门禁）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T53；未 push）

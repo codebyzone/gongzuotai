@@ -5,6 +5,36 @@
 
 import { BASE, HostError, apiFetch } from './client'
 import type {
+  OpenMontageBatchBudget,
+  OpenMontageBatchAllocation,
+  OpenMontageProductionBatchView,
+} from '../../../shared/openmontage/batch'
+import type {
+  OpenMontageRenderAspect,
+  OpenMontageRenderOutput,
+  OpenMontageRenderRuntimeCatalog,
+  OpenMontageRenderRuntimeId,
+  OpenMontageRenderSourceSummary,
+} from '../../../shared/openmontage/batch'
+
+export type {
+  OpenMontageBatchStatus,
+  OpenMontageBatchItemStatus,
+  OpenMontageBatchBudget,
+  OpenMontageBatchAllocation,
+  OpenMontageProductionBatchItem,
+  OpenMontageProductionBatchItemView,
+  OpenMontageProductionBatchSummary,
+  OpenMontageProductionBatchView,
+  OpenMontageRenderRuntimeId,
+  OpenMontageRenderRuntimeStatus,
+  OpenMontageRenderRuntimeCatalog,
+  OpenMontageRenderAspect,
+  OpenMontageRenderOutputKind,
+  OpenMontageRenderOutput,
+  OpenMontageRenderSourceSummary,
+} from '../../../shared/openmontage/batch'
+import type {
   OpenMontageImportRetentionPolicy,
   OpenMontageImportSourceInput,
   OpenMontageImportSourceStatus,
@@ -2765,4 +2795,138 @@ export function openMontageDeliveryMediaUrl(
 export function openMontageDeliveryDownloadUrl(projectId: string, exportId: string): string {
   const params = new URLSearchParams({ id: projectId, exportId })
   return `${BASE}.openmontage.project.delivery.download?${params.toString()}`
+}
+
+export interface CreateOpenMontageProductionBatchInput {
+  clientRequestId: string
+  name: string
+  projectIds: string[]
+  concurrencyLimit: number
+  budget: OpenMontageBatchBudget
+  allocations?: OpenMontageBatchAllocation[]
+}
+
+export function listOpenMontageProductionBatches(): Promise<{
+  batches: OpenMontageProductionBatchView[]
+  paidCalls: false
+}> {
+  return apiFetch<{ batches: OpenMontageProductionBatchView[]; paidCalls: false }>('.openmontage.batches')
+}
+
+export function getOpenMontageProductionBatch(batchId: string): Promise<{
+  batch: OpenMontageProductionBatchView
+  paidCalls: false
+}> {
+  const params = new URLSearchParams({ batchId })
+  return apiFetch<{ batch: OpenMontageProductionBatchView; paidCalls: false }>(`.openmontage.batch?${params.toString()}`)
+}
+
+export function createOpenMontageProductionBatch(input: CreateOpenMontageProductionBatchInput): Promise<{
+  batch: OpenMontageProductionBatchView
+  paidCalls: false
+}> {
+  const { clientRequestId, name, projectIds, concurrencyLimit, budget, allocations } = input
+  const body: Record<string, unknown> = {
+    clientRequestId,
+    name,
+    projectIds,
+    concurrencyLimit,
+    budget,
+  }
+  if (allocations) body.allocations = allocations
+  return apiFetch<{ batch: OpenMontageProductionBatchView; paidCalls: false }>('.openmontage.batch', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function startOpenMontageProductionBatch(batchId: string, clientRequestId: string): Promise<{
+  batch: OpenMontageProductionBatchView
+  paidCalls: false
+}> {
+  const params = new URLSearchParams({ batchId })
+  return apiFetch<{ batch: OpenMontageProductionBatchView; paidCalls: false }>(`.openmontage.batch.start?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ clientRequestId }),
+  })
+}
+
+export function getOpenMontageRenderRuntimes(): Promise<OpenMontageRenderRuntimeCatalog> {
+  return apiFetch<OpenMontageRenderRuntimeCatalog>('.openmontage.render.runtimes')
+}
+
+export interface OpenMontageRenderOutputsResponse {
+  projectId: string
+  runtimes: OpenMontageRenderRuntimeCatalog['runtimes']
+  defaultRuntime: OpenMontageRenderRuntimeId | null
+  outputs: OpenMontageRenderOutput[]
+  source: OpenMontageRenderSourceSummary | null
+  sourceAvailable: boolean
+  paidCalls: false
+  remoteCalls: 0
+  networkUsed: false
+}
+
+export function getOpenMontageRenderOutputs(projectId: string): Promise<OpenMontageRenderOutputsResponse> {
+  const params = new URLSearchParams({ projectId })
+  return apiFetch<OpenMontageRenderOutputsResponse>(`.openmontage.project.render.outputs?${params.toString()}`)
+}
+
+export interface CreateOpenMontageRenderPreviewInput {
+  clientRequestId: string
+  runtime?: OpenMontageRenderRuntimeId
+}
+
+export interface OpenMontageRenderCreateResponse {
+  output: OpenMontageRenderOutput
+  reused: boolean
+  source: OpenMontageRenderSourceSummary
+  paidCalls: false
+  remoteCalls: 0
+  networkUsed: false
+}
+
+export function createOpenMontageRenderPreview(
+  projectId: string,
+  input: CreateOpenMontageRenderPreviewInput,
+): Promise<OpenMontageRenderCreateResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  const body: Record<string, unknown> = { clientRequestId: input.clientRequestId }
+  if (input.runtime) body.runtime = input.runtime
+  return apiFetch<OpenMontageRenderCreateResponse>(`.openmontage.project.render.preview?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export interface CreateOpenMontageRenderAspectInput {
+  clientRequestId: string
+  aspect: OpenMontageRenderAspect
+  runtime?: OpenMontageRenderRuntimeId
+}
+
+export function createOpenMontageRenderAspect(
+  projectId: string,
+  input: CreateOpenMontageRenderAspectInput,
+): Promise<OpenMontageRenderCreateResponse> {
+  const params = new URLSearchParams({ id: projectId })
+  const body: Record<string, unknown> = {
+    clientRequestId: input.clientRequestId,
+    aspect: input.aspect,
+  }
+  if (input.runtime) body.runtime = input.runtime
+  return apiFetch<OpenMontageRenderCreateResponse>(`.openmontage.project.render.aspect?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function openMontageRenderOutputMediaUrl(
+  projectId: string,
+  outputId: string,
+  options?: { download?: boolean },
+): string {
+  const params = new URLSearchParams({ projectId, outputId })
+  if (options?.download) params.set('download', '1')
+  return `${BASE}.openmontage.project.render.media?${params.toString()}`
 }
