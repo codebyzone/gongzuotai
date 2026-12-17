@@ -2430,3 +2430,36 @@
   - 下一可执行任务：T57（升级、回滚、备份与卸载）
   - 未做 git push，未发布正式版本
 - Commit：本地提交（T56；未 push）
+
+## T57 — 升级、回滚、备份与卸载（2026-12-17）
+
+- 状态：已完成，自动化测试与 Windows 实机部署/界面验收通过
+- 实施内容：
+  - 新增 `src/host/openmontage/EngineVersions.ts`：按 commit 隔离目录与 `engines/registry.json` 版本注册表（`activeCommit`/`previousCommit`/历史），原子切换活动版本。
+  - 修改 `src/shared/openmontage/types.ts`、`src/host/openmontage/EngineManager.ts`：新增引擎版本、生命周期操作、卸载与备份/恢复类型；`EngineManager` 支持动态活动版本、按 commit 诊断与已安装版本列表。
+  - 修改 `src/host/openmontage/PipelineService.ts`、`StageContext.ts`、`ProjectWorkspace.ts`、`OpenMontageApiService.ts`、`src/host/api/routes/openmontage.ts`、`src/host/storage/videoProjectRepository.ts`、`src/host/api/routes/shared.ts`、`src/host/index.ts`：项目固定 `engineCommit`，通过 `AsyncLocalStorage`/API 路由按项目固定版本解析仓库与工作区，避免升级影响旧项目。
+  - 新增 `src/host/openmontage/OpenMontageLifecycleService.ts`：staging 升级并校验后原子切换、失败保留旧活动版本、上一版本回滚、运行中项目/任务阻止破坏性升级回滚卸载、卸载默认保留项目/项目目录/导出/备份/源素材且仅在显式勾选时清理。
+  - 新增 `src/host/openmontage/OpenMontageBackupService.ts`：better-sqlite3 一致性数据库快照 + 工作区文件复制 + SHA-256 清单（含真实 MP4/检查点/产物/阶段/渲染输出计数）；恢复前校验完整性、自动创建 pre-restore 备份、事务恢复记录并替换项目目录，拒绝运行中项目与损坏备份。
+  - 修改 `src/host/api/routes/openmontage.ts`、`src/client/app/hostClient/openmontage.ts`：新增 `versions`、`upgrade`、`rollback`、`uninstall`、`project.backups`、`project.backup`、`project.restore` API 与客户端类型/函数。
+  - 修改 `src/client/app/videoStudio/OpenMontageSettingsPanel.tsx`、`openMontageSettings.css`、`openMontageSettingsModel.ts`：新增版本列表/升级回滚确认与进度、项目备份恢复列表与确认、卸载清理显式选项、错误与运行中拦截提示；暖棕金样式全部限定 `.pa-root`，44px 主控件，支持 `@container (max-width: 560px)` 与 `prefers-reduced-motion`。
+  - 新增 `src/host/openmontage/OpenMontageLifecycleService.test.ts`（5 tests）、`src/host/openmontage/OpenMontageBackupService.test.ts`（3 tests）；更新 `src/client/app/videoStudio/openMontageSettingsUi.test.tsx`（新增 4 tests）与 `openmontageSettingsModel.test.ts`。
+  - 新增 `docs/openmontage/evidence/T57/COMMANDS.md`；仅将 `IMPLEMENTATION.md` T57 复选框改为 `[x]`。
+- 实际测试命令：
+  - `pnpm typecheck`；`pnpm build`
+  - `PAIPIANGE_OFFLINE=1 npx vitest run src/host/openmontage/OpenMontageLifecycleService.test.ts src/host/openmontage/OpenMontageBackupService.test.ts src/client/app/videoStudio/openMontageSettingsModel.test.ts src/client/app/videoStudio/openMontageSettingsUi.test.tsx src/client/app/hostClient/openmontage.test.ts --reporter=dot`
+  - `PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot`
+  - `bash scripts/deploy.sh`；真实 Harness `--remote-debugging-port=9222` 界面检查（验证后关闭调试端口并普通模式重启）
+- 测试结果（退出码及关键输出）：
+  - `pnpm typecheck` 退出码 0；`pnpm build` 退出码 0（仅既有 chunk 体积警告）；`lib/client.js` 12,539.49 kB、`lib/index.js` 4,021.89 kB、`lib/index.d.ts` 200.25 kB。
+  - T57 聚焦：5 files / 37 tests passed（生命周期 5、备份 3、设置模型/UI 15、Host 客户端 14）；覆盖真实 SQLite + 真实 MP4/检查点文件备份恢复、升级/回滚/失败保留旧版本、运行中拦截、卸载选项保留源素材。
+  - 离线全量：`PAIPIANGE_OFFLINE=1 pnpm test -- --reporter=dot` 退出码 0；Test Files `211 passed | 1 skipped (212)`，Tests `1600 passed | 2 skipped (1602)`，耗时 367.92s；无失败；跳过项与 T56 基线一致。
+  - 实机部署：`bash scripts/deploy.sh` 退出码 0；`[verify] better-sqlite3 OK, result = 42`、`[verify] dsh-paipiange OK, version = 0.5.3`；本地 better-sqlite3 已恢复 Node ABI。
+  - 真实 Harness 界面验收：设置页显示「引擎版本、升级与回滚」「项目备份与恢复」「卸载与清理」；真实显示活动 commit 与 1 个已安装版本；升级弹窗含 40 位 commit 校验与 staging 说明、空目标禁用确认；卸载弹窗 5 项复选默认仅勾选移除隔离引擎；运行中项目禁用备份并显示原因；宽/窄视图无横向溢出，`prefers-reduced-motion` 下过渡禁用；无用户敏感内容写入证据。Harness 已普通模式重启（5 进程），9222 端口关闭。
+- 真实产物/报告相对路径：
+  - `docs/openmontage/evidence/T57/COMMANDS.md`
+- 费用与远端任务记录：全程未调用付费 API、未发起付费或远端任务、未使用生产密钥、未发起外部网络请求（除本机部署自校验）；仅使用临时 SQLite、虚构项目与合成 MP4/检查点文件、本机 Harness。
+- 已知限制与后续事项：
+  - 升级需手动输入完整 40 位 commit，未提供在线 commit 发现界面；备份为项目级快照，不包含素材库源素材（源素材始终保留）。
+  - 下一可执行任务：T58（文档、使用教程与发行包）
+  - 未做 git push，未发布正式版本
+- Commit：本地提交（T57；未 push）

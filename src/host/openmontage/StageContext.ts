@@ -90,6 +90,13 @@ export class StageContextBuilder implements StageContextProvider {
   }
 
   async buildStageContext(project: VideoProjectRecord, stageKey: string): Promise<StageAgentContext> {
+    if (this.pipeline) {
+      return this.pipeline.withEngineCommit(project.engineCommit, () => this.buildStageContextInner(project, stageKey))
+    }
+    return this.buildStageContextInner(project, stageKey)
+  }
+
+  private async buildStageContextInner(project: VideoProjectRecord, stageKey: string): Promise<StageAgentContext> {
     if (typeof stageKey !== 'string' || !STAGE_KEY_PATTERN.test(stageKey)) {
       throw new StageContextError('STAGE_KEY_INVALID', '阶段标识不合法')
     }

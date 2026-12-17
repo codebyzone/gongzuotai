@@ -133,7 +133,7 @@ export interface PipelineCapabilitySnapshot {
 }
 
 export interface CapabilityProbe {
-  probe(options?: { toolNames?: string[] }): Promise<PipelineCapabilitySnapshot>
+  probe(options?: { toolNames?: string[]; engineCommit?: string }): Promise<PipelineCapabilitySnapshot>
 }
 
 export interface PipelineStageSubStage {
@@ -250,11 +250,11 @@ export class UpstreamCapabilityProbe implements CapabilityProbe {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async probe(options: { toolNames?: string[] } = {}): Promise<PipelineCapabilitySnapshot> {
+  async probe(options: { toolNames?: string[]; engineCommit?: string } = {}): Promise<PipelineCapabilitySnapshot> {
     const generatedAt = this.now().toISOString()
     let diagnostics
     try {
-      diagnostics = await this.engine.diagnose()
+      diagnostics = await this.engine.diagnose(options.engineCommit)
     } catch (cause) {
       const message = redactBridgeText(cause instanceof Error ? cause.message : String(cause))
       return unavailableSnapshot(generatedAt, false, false, false, [`引擎诊断失败：${message}`])
@@ -459,7 +459,7 @@ function runDiscovery(pythonExecutable: string, repoDir: string, toolNames: stri
 
 export class PipelineService {
   private readonly engine?: EngineManager
-  private readonly repoDir: string | null
+  private readonly explicitRepoDir: string | null
   private readonly probe: CapabilityProbe | null
   private readonly agentProbe: (() => Promise<{ available: boolean; reason?: string | null }>) | null
   private readonly cacheTtlMs: number
@@ -467,14 +467,30 @@ export class PipelineService {
   private cached: { snapshot: PipelineCapabilitySnapshot; expiresAt: number } | null = null
   private inflight: Promise<PipelineCapabilitySnapshot> | null = null
   private readonly capabilityScope = new AsyncLocalStorage<{ snapshot?: PipelineCapabilitySnapshot }>()
+  private readonly enginePin = new AsyncLocalStorage<{ commit: string }>()
 
   constructor(options: PipelineServiceOptions) {
     this.engine = options.engine
-    this.repoDir = options.repoDir ? resolve(options.repoDir) : (options.engine ? options.engine.getDirectories().repo : null)
+    this.explicitRepoDir = options.repoDir ? resolve(options.repoDir) : null
     this.probe = options.capabilityProbe ?? (options.engine ? new UpstreamCapabilityProbe(options.engine, options.now) : null)
     this.agentProbe = options.agentProbe ?? null
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
     this.now = options.now ?? (() => new Date())
+  }
+
+  withEngineCommit<T>(commit: string | null | undefined, fn: () => Promise<T>): Promise<T> {
+    if (!commit || !/^[0-9a-f]{40}$/i.test(commit)) return fn()
+    return this.enginePin.run({ commit: commit.toLowerCase() }, fn)
+  }
+
+  private pinnedCommit(): string | undefined {
+    return this.enginePin.getStore()?.commit
+  }
+
+  private resolveRepoDir(commitOverride?: string): string | null {
+    if (this.explicitRepoDir) return this.explicitRepoDir
+    if (!this.engine) return null
+    return this.engine.getDirectories(commitOverride ?? this.pinnedCommit()).repo
   }
 
   async runWithSharedCapabilityRefresh<T>(fn: () => Promise<T>): Promise<T> {
@@ -525,7 +541,10 @@ export class PipelineService {
       return unavailableSnapshot(generatedAt, false, false, false, ['未配置 OpenMontage 引擎或能力探测'])
     }
     try {
-      const snapshot = await this.probe.probe({ toolNames: this.collectReferencedTools() })
+      const snapshot = await this.probe.probe({
+        toolNames: this.collectReferencedTools(),
+        ...(this.pinnedCommit() ? { engineCommit: this.pinnedCommit() } : {}),
+      })
       if (!snapshot || typeof snapshot !== 'object') {
         return unavailableSnapshot(generatedAt, false, false, false, ['能力探测返回无效结果'])
       }
@@ -610,7 +629,7 @@ export class PipelineService {
       snapshot = unavailableSnapshot(this.now().toISOString(), false, false, false, [message])
       cached = false
     }
-    const repoDir = this.repoDir
+    const repoDir = this.resolveRepoDir()
     if (!repoDir || !isDirectory(repoDir)) {
       return {
         available: false,
@@ -681,7 +700,8 @@ export class PipelineService {
 
   async getPipeline(name: string, options: { refresh?: boolean } = {}): Promise<PipelinePreflight> {
     assertPipelineName(name)
-    if (!this.repoDir || !isDirectory(this.repoDir)) {
+    const repoDir = this.resolveRepoDir()
+    if (!repoDir || !isDirectory(repoDir)) {
       throw new PipelineServiceError('PIPELINE_NOT_FOUND', '未找到 OpenMontage 引擎仓库，无法读取真实流水线 manifest')
     }
     const loaded = this.loadManifest(name)
@@ -689,13 +709,13 @@ export class PipelineService {
     return analyzePipeline(name, loaded.view, loaded.manifestHash, snapshot, cached)
   }
 
-  getRepoDir(): string | null {
-    return this.repoDir
+  getRepoDir(engineCommit?: string): string | null {
+    return this.resolveRepoDir(engineCommit)
   }
 
   private collectReferencedTools(): string[] {
     const tools = new Set<string>(RENDERER_REQUIRED_TOOLS)
-    const repoDir = this.repoDir
+    const repoDir = this.resolveRepoDir()
     if (!repoDir || !isDirectory(repoDir)) return [...tools].sort()
     const defsDir = join(repoDir, PIPELINE_DEFS_RELATIVE)
     if (!isDirectory(defsDir)) return [...tools].sort()
@@ -721,10 +741,11 @@ export class PipelineService {
   }
 
   private requireRepoDir(): string {
-    if (!this.repoDir || !isDirectory(this.repoDir)) {
+    const repoDir = this.resolveRepoDir()
+    if (!repoDir || !isDirectory(repoDir)) {
       throw new PipelineServiceError('PIPELINE_NOT_FOUND', '未找到 OpenMontage 引擎仓库，无法读取真实流水线 manifest')
     }
-    return this.repoDir
+    return repoDir
   }
 
   private loadSchema(repoDir: string): JsonObject {

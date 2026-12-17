@@ -20,6 +20,8 @@ import type { GzhPipelineService } from '../../gzh/GzhPipelineService'
 import type { HotSpotService } from '../../hotspot/HotSpotService'
 import type { EngineManager } from '../../openmontage/EngineManager'
 import type { OpenMontageInstaller } from '../../openmontage/OpenMontageInstaller'
+import type { OpenMontageLifecycleService } from '../../openmontage/OpenMontageLifecycleService'
+import type { OpenMontageBackupService } from '../../openmontage/OpenMontageBackupService'
 import type { OpenMontageLlmAdapter } from '../../openmontage/OpenMontageLlmAdapter'
 import type { OpenMontageStageQueue } from '../../openmontage/OpenMontageStageQueue'
 import type { PipelineService } from '../../openmontage/PipelineService'
@@ -76,6 +78,10 @@ export type ApiDeps = {
   openmontageEngine?: EngineManager
   /** Explicit opt-in OpenMontage installer; omitted when the feature flag is off. */
   openmontageInstaller?: OpenMontageInstaller
+  /** OpenMontage engine upgrade/rollback/uninstall lifecycle service. */
+  openmontageLifecycle?: OpenMontageLifecycleService
+  /** OpenMontage project backup and restore service. */
+  openmontageBackups?: OpenMontageBackupService
   /** Shared OpenMontage project repository; omitted when the feature flag is off. */
   openmontageRepo?: VideoProjectRepository
   /** Shared OpenMontage durable stage queue; omitted when the feature flag is off. */

@@ -1,37 +1,57 @@
 import {
+  Archive,
   ArrowClockwise,
+  ArrowCounterClockwise,
   CheckCircle,
+  ClockCounterClockwise,
   DownloadSimple,
   GearSix,
   SpinnerGap,
   StopCircle,
+  Trash,
+  UploadSimple,
   WarningCircle,
   X,
 } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   cancelOpenMontageInstall,
+  createOpenMontageProjectBackup,
   getOpenMontageCapabilities,
   getOpenMontageEngine,
   getOpenMontageInstall,
+  getOpenMontageVersions,
   listBackends,
+  listOpenMontageProjectBackups,
+  listOpenMontageProjects,
+  restoreOpenMontageProjectBackup,
+  rollbackOpenMontage,
   startOpenMontageInstall,
+  startOpenMontageUpgrade,
+  uninstallOpenMontage,
   type Backend,
   type OpenMontageCapabilitiesResponse,
   type OpenMontageEngineDiagnostics,
   type OpenMontageInstallProgress,
+  type OpenMontageProjectBackupSummary,
+  type OpenMontageProjectRecord,
+  type OpenMontageVersionsSnapshot,
 } from '../hostClient'
 import { formatLocalTime, type ToastState } from '../primitives'
 import {
   OPENMONTAGE_INSTALL_STEPS,
   buildOpenMontageProbeRows,
   capabilityStatusLabel,
+  formatByteSize,
   formatInstallProgress,
   groupOpenMontageModelConfigs,
   installStepLabel,
+  lifecycleStageLabel,
+  lifecycleStatusLabel,
   probeStatusLabel,
+  shortCommit,
   summarizeOpenMontageSetup,
-} from './openmontageSettingsModel'
+} from './openMontageSettingsModel'
 import settingsStyles from './openMontageSettings.css?raw'
 
 function errorMessage(cause: unknown, fallback: string): string {
@@ -52,40 +72,127 @@ const CAPABILITY_LABELS: Record<string, string> = {
   paid_generation: '付费生成',
 }
 
+export type OpenMontageSettingsActionBusy =
+  | 'install'
+  | 'cancel'
+  | 'upgrade'
+  | 'rollback'
+  | 'uninstall'
+  | 'backup'
+  | 'restore'
+
+export interface OpenMontageUninstallOptions {
+  removeEngines: boolean
+  removeProjects: boolean
+  removeExports: boolean
+  removeLogs: boolean
+  removeBackups: boolean
+}
+
 export interface OpenMontageSettingsViewProps {
   engine: OpenMontageEngineDiagnostics | null
   install: OpenMontageInstallProgress | null
   capabilities: OpenMontageCapabilitiesResponse | null
   backends: Backend[]
+  versions?: OpenMontageVersionsSnapshot | null
+  projects?: OpenMontageProjectRecord[]
+  backupProjectId?: string
+  backups?: OpenMontageProjectBackupSummary[]
+  backupsLoading?: boolean
+  backupsError?: string | null
   loading?: boolean
   error?: string | null
-  actionBusy?: 'install' | 'cancel' | null
+  actionBusy?: OpenMontageSettingsActionBusy | null
   confirmOpen?: boolean
   confirmError?: string | null
   reinstall?: boolean
+  modalError?: string | null
+  upgradeOpen?: boolean
+  upgradeTarget?: string
+  rollbackOpen?: boolean
+  uninstallOpen?: boolean
+  uninstallOptions?: OpenMontageUninstallOptions
+  restoreTarget?: OpenMontageProjectBackupSummary | null
   onRefresh?: () => void
   onRequestInstall?: (reinstall: boolean) => void
   onCloseConfirm?: () => void
   onConfirmInstall?: () => void
   onCancelInstall?: () => void
+  onSelectBackupProject?: (projectId: string) => void
+  onRefreshBackups?: () => void
+  onCreateBackup?: () => void
+  onOpenUpgrade?: () => void
+  onCloseUpgrade?: () => void
+  onChangeUpgradeTarget?: (value: string) => void
+  onConfirmUpgrade?: () => void
+  onOpenRollback?: () => void
+  onCloseRollback?: () => void
+  onConfirmRollback?: () => void
+  onOpenUninstall?: () => void
+  onCloseUninstall?: () => void
+  onToggleUninstallOption?: (key: keyof OpenMontageUninstallOptions) => void
+  onConfirmUninstall?: () => void
+  onRequestRestore?: (backup: OpenMontageProjectBackupSummary) => void
+  onCloseRestore?: () => void
+  onConfirmRestore?: () => void
 }
+
+const DEFAULT_UNINSTALL_OPTIONS: OpenMontageUninstallOptions = {
+  removeEngines: true,
+  removeProjects: false,
+  removeExports: false,
+  removeLogs: false,
+  removeBackups: false,
+}
+
+const ACTIVE_PROJECT_STATUSES = new Set(['queued', 'running', 'cancelling'])
 
 export function OpenMontageSettingsView({
   engine,
   install,
   capabilities,
   backends,
+  versions = null,
+  projects = [],
+  backupProjectId = '',
+  backups = [],
+  backupsLoading = false,
+  backupsError = null,
   loading = false,
   error = null,
   actionBusy = null,
   confirmOpen = false,
   confirmError = null,
   reinstall = false,
+  modalError = null,
+  upgradeOpen = false,
+  upgradeTarget = '',
+  rollbackOpen = false,
+  uninstallOpen = false,
+  uninstallOptions = DEFAULT_UNINSTALL_OPTIONS,
+  restoreTarget = null,
   onRefresh,
   onRequestInstall,
   onCloseConfirm,
   onConfirmInstall,
   onCancelInstall,
+  onSelectBackupProject,
+  onRefreshBackups,
+  onCreateBackup,
+  onOpenUpgrade,
+  onCloseUpgrade,
+  onChangeUpgradeTarget,
+  onConfirmUpgrade,
+  onOpenRollback,
+  onCloseRollback,
+  onConfirmRollback,
+  onOpenUninstall,
+  onCloseUninstall,
+  onToggleUninstallOption,
+  onConfirmUninstall,
+  onRequestRestore,
+  onCloseRestore,
+  onConfirmRestore,
 }: OpenMontageSettingsViewProps) {
   const summary = summarizeOpenMontageSetup({ engine, install, capabilities })
   const probes = buildOpenMontageProbeRows(engine)
@@ -99,6 +206,13 @@ export function OpenMontageSettingsView({
   const policyLabel = policy
     ? `${policy.installMode === 'opt-in' ? '仅手动确认安装' : policy.installMode} · ${policy.autoInstall ? '允许自动安装' : '不自动安装'} · ${policy.modifiesGlobalPath ? '会修改全局 PATH' : '不修改全局 PATH'}`
     : '隔离安装，不修改全局 PATH'
+  const operation = versions?.operation ?? null
+  const operationRunning = operation?.status === 'running'
+  const selectedBackupProject = projects.find((project) => project.id === backupProjectId) ?? null
+  const selectedBackupActive = selectedBackupProject ? ACTIVE_PROJECT_STATUSES.has(selectedBackupProject.status) : false
+  const lifecycleBlocked = loading || actionBusy !== null || installBusy || operationRunning
+  const backupBlocked = loading || actionBusy !== null || installBusy || operationRunning
+  const upgradeTargetValid = /^[0-9a-f]{40}$/i.test(upgradeTarget.trim())
 
   return (
     <section className="pa-panel pa-om-settings" aria-labelledby="pa-om-settings-title" aria-busy={loading}>
@@ -225,7 +339,7 @@ export function OpenMontageSettingsView({
 
       <section className="pa-om-settings__section" aria-labelledby="pa-om-settings-install-title">
         <h3 id="pa-om-settings-install-title">
-          <span>安装任务与卸载影响</span>
+          <span>安装任务</span>
           {install && (
             <span className="pa-om-settings__badge" data-tone={install.status === 'running' ? 'active' : install.status === 'completed' ? 'success' : install.status === 'failed' ? 'danger' : 'warning'}>
               {INSTALL_STATUS_LABELS[install.status]}
@@ -276,13 +390,223 @@ export function OpenMontageSettingsView({
         ) : (
           <p className="pa-om-settings__hint">当前没有安装任务记录。安装前需要在本页显式确认；安装会在隔离目录内准备固定 commit 仓库、隔离 Node/Python 环境与合成器依赖，不会修改系统全局 PATH。</p>
         )}
+      </section>
+
+      <section className="pa-om-settings__section" aria-labelledby="pa-om-settings-versions-title">
+        <h3 id="pa-om-settings-versions-title">
+          <span>引擎版本、升级与回滚</span>
+          {versions && (
+            <span className="pa-om-settings__badge" data-tone={operationRunning ? 'active' : 'success'}>
+              活动 {shortCommit(versions.activeCommit)}
+            </span>
+          )}
+        </h3>
+        <p className="pa-om-settings__hint">
+          升级先写入独立 staging 目录并在校验通过后原子切换活动版本；项目创建时会固定 engine commit，旧项目继续按其固定版本恢复。正在运行的项目会阻止升级、回滚和卸载。
+        </p>
+        {versions ? (
+          <>
+            <dl className="pa-om-settings__summary">
+              <div><dt>活动版本</dt><dd className="pa-om-settings__mono">{versions.activeCommit}</dd></div>
+              <div><dt>上一版本</dt><dd className="pa-om-settings__mono">{versions.previousCommit ?? '无'}</dd></div>
+              <div><dt>已安装版本</dt><dd>{versions.versions.length} 个</dd></div>
+            </dl>
+            {versions.versions.length > 0 ? (
+              <ul className="pa-om-settings__version-list">
+                {versions.versions.map((version) => (
+                  <li key={version.commit} className="pa-om-settings__version">
+                    <div className="pa-om-settings__version-main">
+                      <strong className="pa-om-settings__mono">{version.commit}</strong>
+                      <span className="pa-om-settings__probe-meta">
+                        {version.installStatus ? `安装状态：${version.installStatus}` : '安装状态未知'}
+                        {version.pythonVersion ? ` · Python ${version.pythonVersion}` : ''}
+                        {version.nodeVersion ? ` · Node ${version.nodeVersion}` : ''}
+                        {version.installedAt ? ` · ${formatLocalTime(version.installedAt)}` : ''}
+                      </span>
+                    </div>
+                    <div className="pa-om-settings__version-badges">
+                      {version.active && <span className="pa-om-settings__badge" data-tone="success">活动</span>}
+                      {version.previous && <span className="pa-om-settings__badge" data-tone="warning">上一版本</span>}
+                      <span className="pa-om-settings__badge" data-tone={version.usable ? 'success' : 'danger'}>
+                        {version.usable ? '可用' : '不可用'}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="pa-om-settings__hint">尚未在本地隔离目录发现版本目录；可先安装引擎，或升级时会写入新的隔离版本目录。</p>
+            )}
+            <div className="pa-om-settings__actions">
+              <button
+                type="button"
+                className="pa-om-settings__btn"
+                data-primary="true"
+                onClick={onOpenUpgrade}
+                disabled={lifecycleBlocked || installUnsupported}
+                title={installUnsupported ? platformSupport?.note : undefined}
+              >
+                <UploadSimple aria-hidden="true" size={16} />升级到指定 commit
+              </button>
+              <button
+                type="button"
+                className="pa-om-settings__btn"
+                onClick={onOpenRollback}
+                disabled={lifecycleBlocked || !versions.canRollback}
+                title={versions.canRollback ? undefined : '没有可用且完整的上一版本，或当前有任务正在运行'}
+              >
+                <ArrowCounterClockwise aria-hidden="true" size={16} />回滚到上一版本
+              </button>
+            </div>
+            {operation && (
+              <div className="pa-om-settings__progress" aria-live="polite">
+                <div className="pa-om-settings__progress-head">
+                  <span>{operation.kind === 'upgrade' ? '升级任务' : '回滚任务'} · {lifecycleStageLabel(operation.stage)}</span>
+                  <span className="pa-om-settings__badge" data-tone={operation.status === 'running' ? 'active' : operation.status === 'completed' ? 'success' : 'danger'}>
+                    {lifecycleStatusLabel(operation.status)}
+                  </span>
+                </div>
+                {operation.status === 'running' && (
+                  <progress className="pa-om-settings__bar" max={100} value={Math.max(0, Math.min(100, Math.round(operation.progress)))} aria-label="OpenMontage 版本操作进度" />
+                )}
+                <p className="pa-om-settings__hint">{operation.message}</p>
+                <p className="pa-om-settings__hint">
+                  目标 {shortCommit(operation.targetCommit)} · 原活动版本 {shortCommit(operation.previousCommit)} · 开始 {formatLocalTime(operation.startedAt)}
+                  {operation.finishedAt ? ` · 结束 ${formatLocalTime(operation.finishedAt)}` : ''}
+                </p>
+                {operation.error && (
+                  <div className="pa-om-settings__notice" role="alert" data-tone="danger">
+                    <strong>版本操作失败：{operation.error.code}</strong>
+                    <span>{operation.error.message}</span>
+                  </div>
+                )}
+              </div>
+            )}
+            {versions.notes.length > 0 && (
+              <ul className="pa-om-settings__hint" aria-label="版本管理说明">
+                {versions.notes.map((note) => <li key={note}>{note}</li>)}
+              </ul>
+            )}
+          </>
+        ) : (
+          <p className="pa-om-settings__hint">暂无版本快照，请点击刷新状态或检查本地服务连接。</p>
+        )}
+      </section>
+
+      <section className="pa-om-settings__section" aria-labelledby="pa-om-settings-backup-title">
+        <h3 id="pa-om-settings-backup-title">
+          <span>项目备份与恢复</span>
+          {backups.length > 0 && <span className="pa-om-settings__badge">{backups.length} 份备份</span>}
+        </h3>
+        <p className="pa-om-settings__hint">
+          备份会对项目 SQLite 记录与工作目录文件做一致性快照（含真实 MP4、检查点、产物与渲染输出引用）并记录 SHA-256；恢复前会校验完整性，并为现有项目自动创建 pre-restore 安全备份。
+        </p>
+        <div className="pa-om-settings__backup-controls">
+          <label className="pa-om-settings__select-field">
+            <span>选择项目</span>
+            <select
+              value={backupProjectId}
+              onChange={(event) => onSelectBackupProject?.(event.target.value)}
+              disabled={backupBlocked || projects.length === 0}
+            >
+              {projects.length === 0 && <option value="">暂无可备份项目</option>}
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.title} · r{project.revision} · {shortCommit(project.engineCommit)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="pa-om-settings__actions">
+            <button
+              type="button"
+              className="pa-om-settings__btn"
+              onClick={onCreateBackup}
+              disabled={backupBlocked || !backupProjectId || selectedBackupActive}
+              title={selectedBackupActive ? '项目正在运行，需先停止后才能备份' : undefined}
+            >
+              <Archive aria-hidden="true" size={16} />{actionBusy === 'backup' ? '正在备份…' : '创建项目备份'}
+            </button>
+            <button
+              type="button"
+              className="pa-om-settings__btn"
+              onClick={onRefreshBackups}
+              disabled={backupBlocked || backupsLoading || !backupProjectId}
+            >
+              <ArrowClockwise aria-hidden="true" size={16} />{backupsLoading ? '读取中…' : '刷新备份'}
+            </button>
+          </div>
+        </div>
+        {selectedBackupActive && (
+          <div className="pa-om-settings__notice" role="status" data-tone="warning">
+            <strong>项目正在运行</strong>
+            <span>请先在 AI 视频工坊停止运行中的项目，再创建备份或恢复备份。</span>
+          </div>
+        )}
+        {backupsError && (
+          <div className="pa-om-settings__notice" role="alert" data-tone="danger">
+            <strong>读取备份失败</strong>
+            <span>{backupsError}</span>
+          </div>
+        )}
+        {backupsLoading ? (
+          <div className="pa-om-settings__loading" role="status" aria-live="polite">
+            <SpinnerGap aria-hidden="true" size={18} className="pa-om-settings__spin" />正在读取项目备份…
+          </div>
+        ) : backups.length === 0 ? (
+          <p className="pa-om-settings__hint">当前项目还没有备份包。创建备份会保存数据库快照与项目工作目录文件，可用于恢复被修改或丢失的成片与检查点。</p>
+        ) : (
+          <ul className="pa-om-settings__backup-list">
+            {backups.map((backup) => (
+              <li key={backup.id} className="pa-om-settings__backup">
+                <div className="pa-om-settings__backup-main">
+                  <strong>{backup.label ? `${backup.label} · ${backup.title}` : backup.title}</strong>
+                  <span className="pa-om-settings__probe-meta">备份 ID：{backup.id}</span>
+                  <span className="pa-om-settings__probe-meta">
+                    创建 {formatLocalTime(backup.createdAt)} · r{backup.projectRevision} · 引擎 {shortCommit(backup.engineCommit)}
+                  </span>
+                  <span className="pa-om-settings__probe-meta">
+                    文件 {backup.counts.files}（{formatByteSize(backup.counts.totalBytes)}）· MP4 {backup.counts.mp4Files} · 检查点 {backup.counts.checkpointFiles}
+                    {' '}· 产物 {backup.counts.artifacts} · 阶段 {backup.counts.stages} · 渲染输出 {backup.counts.renderOutputs}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="pa-om-settings__btn"
+                  onClick={() => onRequestRestore?.(backup)}
+                  disabled={backupBlocked || selectedBackupActive}
+                >
+                  <ClockCounterClockwise aria-hidden="true" size={16} />恢复此备份
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="pa-om-settings__section" aria-labelledby="pa-om-settings-uninstall-title">
+        <h3 id="pa-om-settings-uninstall-title">
+          <span>卸载与清理</span>
+        </h3>
         <div className="pa-om-settings__notice" role="note">
           <strong>卸载影响说明</strong>
           <ul>
             <li>卸载只会移除本机隔离目录中的 OpenMontage 引擎与隔离运行时（位于插件数据目录 `~/.dsh/paipiange/openmontage/` 下），不会修改系统 PATH 或全局 Python/Node。</li>
-            <li>已有视频项目的 SQLite 记录、项目目录与已导出成片不会被自动删除；但卸载后无法继续运行或重新渲染这些项目。</li>
-            <li>为避免中断正在运行的任务，本页不提供一键自动卸载。请先在 AI 视频工坊停止运行中的项目并关闭 Harness，再手动清理隔离引擎目录。</li>
+            <li>默认保留所有视频项目的 SQLite 记录、项目目录、已导出成片与项目备份；只有你在确认弹窗中显式勾选的清理项会被删除。</li>
+            <li>工作台素材库中的原始素材始终保留，不会被卸载误删。</li>
+            <li>项目仍在运行、升级或回滚进行中时，后台会拒绝执行卸载并说明原因。</li>
           </ul>
+        </div>
+        <div className="pa-om-settings__actions">
+          <button
+            type="button"
+            className="pa-om-settings__btn"
+            data-danger="true"
+            onClick={onOpenUninstall}
+            disabled={lifecycleBlocked}
+          >
+            <Trash aria-hidden="true" size={16} />卸载引擎或清理数据…
+          </button>
         </div>
       </section>
 
@@ -492,6 +816,203 @@ export function OpenMontageSettingsView({
           </section>
         </div>
       )}
+
+      {upgradeOpen && (
+        <div
+          className="pa-om-settings__modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && actionBusy !== 'upgrade') onCloseUpgrade?.()
+          }}
+        >
+          <section className="pa-om-settings__modal" role="dialog" aria-modal="true" aria-labelledby="pa-om-upgrade-confirm-title">
+            <h3 id="pa-om-upgrade-confirm-title">确认升级 OpenMontage 引擎</h3>
+            <p>升级会在独立 staging 目录安装目标 commit，并在校验通过后才原子切换活动版本；升级失败会保持旧版本继续激活，旧项目仍使用各自固定版本。</p>
+            <label className="pa-om-settings__field">
+              <span>目标 engine commit（40 位十六进制）</span>
+              <input
+                type="text"
+                className="pa-om-settings__input pa-om-settings__mono"
+                value={upgradeTarget}
+                onChange={(event) => onChangeUpgradeTarget?.(event.target.value)}
+                placeholder="例如 f8caaff1a75e4ebd231748890d311dd7bed89e41"
+                disabled={actionBusy === 'upgrade'}
+                autoFocus
+              />
+            </label>
+            <p className="pa-om-settings__hint">当前活动版本：<span className="pa-om-settings__mono">{versions?.activeCommit ?? commit}</span></p>
+            {upgradeTarget.trim() && !upgradeTargetValid && (
+              <p className="pa-om-settings__hint">请输入完整 40 位十六进制 commit。</p>
+            )}
+            {modalError && (
+              <div className="pa-om-settings__notice" role="alert" data-tone="danger">
+                <strong>无法启动升级</strong>
+                <span>{modalError}</span>
+              </div>
+            )}
+            <div className="pa-om-settings__modal-actions">
+              <button type="button" className="pa-om-settings__btn" onClick={onCloseUpgrade} disabled={actionBusy === 'upgrade'}>
+                <X aria-hidden="true" size={16} />取消
+              </button>
+              <button
+                type="button"
+                className="pa-om-settings__btn"
+                data-primary="true"
+                onClick={onConfirmUpgrade}
+                disabled={actionBusy === 'upgrade' || !upgradeTargetValid}
+              >
+                {actionBusy === 'upgrade'
+                  ? <SpinnerGap aria-hidden="true" size={16} className="pa-om-settings__spin" />
+                  : <UploadSimple aria-hidden="true" size={16} />}
+                {actionBusy === 'upgrade' ? '正在启动…' : '确认升级'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {rollbackOpen && (
+        <div
+          className="pa-om-settings__modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && actionBusy !== 'rollback') onCloseRollback?.()
+          }}
+        >
+          <section className="pa-om-settings__modal" role="dialog" aria-modal="true" aria-labelledby="pa-om-rollback-confirm-title">
+            <h3 id="pa-om-rollback-confirm-title">确认回滚 OpenMontage 引擎</h3>
+            <p>回滚会校验上一版本完整后，将活动版本指针切回上一版本；当前版本目录会保留以便再次切换，已有项目仍按其固定 engine commit 恢复。</p>
+            <dl className="pa-om-settings__summary">
+              <div><dt>当前活动版本</dt><dd className="pa-om-settings__mono">{versions?.activeCommit ?? '—'}</dd></div>
+              <div><dt>回滚目标版本</dt><dd className="pa-om-settings__mono">{versions?.previousCommit ?? '—'}</dd></div>
+            </dl>
+            {modalError && (
+              <div className="pa-om-settings__notice" role="alert" data-tone="danger">
+                <strong>无法回滚</strong>
+                <span>{modalError}</span>
+              </div>
+            )}
+            <div className="pa-om-settings__modal-actions">
+              <button type="button" className="pa-om-settings__btn" onClick={onCloseRollback} disabled={actionBusy === 'rollback'}>
+                <X aria-hidden="true" size={16} />取消
+              </button>
+              <button
+                type="button"
+                className="pa-om-settings__btn"
+                data-primary="true"
+                onClick={onConfirmRollback}
+                disabled={actionBusy === 'rollback' || !versions?.canRollback}
+              >
+                {actionBusy === 'rollback'
+                  ? <SpinnerGap aria-hidden="true" size={16} className="pa-om-settings__spin" />
+                  : <ArrowCounterClockwise aria-hidden="true" size={16} />}
+                {actionBusy === 'rollback' ? '正在回滚…' : '确认回滚'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {uninstallOpen && (
+        <div
+          className="pa-om-settings__modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && actionBusy !== 'uninstall') onCloseUninstall?.()
+          }}
+        >
+          <section className="pa-om-settings__modal" role="dialog" aria-modal="true" aria-labelledby="pa-om-uninstall-confirm-title">
+            <h3 id="pa-om-uninstall-confirm-title">确认卸载 OpenMontage 引擎或清理数据</h3>
+            <p>请明确勾选要删除的内容；未勾选的用户项目、导出文件与备份会保留，素材库中的原始素材始终保留。</p>
+            <div className="pa-om-settings__check-list">
+              {([
+                ['removeEngines', '卸载隔离引擎与运行时目录（默认勾选，保留项目与导出）'],
+                ['removeProjects', '同时删除工作台视频项目记录与项目目录'],
+                ['removeExports', '同时删除 openmontage/exports 已导出文件'],
+                ['removeLogs', '同时删除 openmontage/logs 日志'],
+                ['removeBackups', '同时删除 openmontage/backups 项目备份包'],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="pa-om-settings__check">
+                  <input
+                    type="checkbox"
+                    checked={uninstallOptions[key]}
+                    onChange={() => onToggleUninstallOption?.(key)}
+                    disabled={actionBusy === 'uninstall'}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="pa-om-settings__hint">当前项目数量：{projects.length}。正在运行的项目、升级或回滚任务会阻止卸载；若勾选删除项目、导出、日志或备份将无法恢复，请先按需创建备份。</p>
+            {modalError && (
+              <div className="pa-om-settings__notice" role="alert" data-tone="danger">
+                <strong>无法卸载</strong>
+                <span>{modalError}</span>
+              </div>
+            )}
+            <div className="pa-om-settings__modal-actions">
+              <button type="button" className="pa-om-settings__btn" onClick={onCloseUninstall} disabled={actionBusy === 'uninstall'}>
+                <X aria-hidden="true" size={16} />取消
+              </button>
+              <button
+                type="button"
+                className="pa-om-settings__btn"
+                data-danger="true"
+                onClick={onConfirmUninstall}
+                disabled={actionBusy === 'uninstall' || !uninstallOptions.removeEngines && !uninstallOptions.removeProjects && !uninstallOptions.removeExports && !uninstallOptions.removeLogs && !uninstallOptions.removeBackups}
+              >
+                {actionBusy === 'uninstall'
+                  ? <SpinnerGap aria-hidden="true" size={16} className="pa-om-settings__spin" />
+                  : <Trash aria-hidden="true" size={16} />}
+                {actionBusy === 'uninstall' ? '正在执行…' : '确认卸载并清理选中项'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {restoreTarget && (
+        <div
+          className="pa-om-settings__modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && actionBusy !== 'restore') onCloseRestore?.()
+          }}
+        >
+          <section className="pa-om-settings__modal" role="dialog" aria-modal="true" aria-labelledby="pa-om-restore-confirm-title">
+            <h3 id="pa-om-restore-confirm-title">确认恢复项目备份</h3>
+            <p>恢复前会校验备份数据库与全部文件的 SHA-256，为当前项目自动创建 pre-restore 安全备份，然后恢复项目记录与工作目录文件。</p>
+            <dl className="pa-om-settings__summary">
+              <div><dt>备份 ID</dt><dd className="pa-om-settings__mono">{restoreTarget.id}</dd></div>
+              <div><dt>项目</dt><dd>{restoreTarget.title}</dd></div>
+              <div><dt>文件统计</dt><dd>文件 {restoreTarget.counts.files} · MP4 {restoreTarget.counts.mp4Files} · 检查点 {restoreTarget.counts.checkpointFiles} · 产物 {restoreTarget.counts.artifacts}</dd></div>
+            </dl>
+            {modalError && (
+              <div className="pa-om-settings__notice" role="alert" data-tone="danger">
+                <strong>无法恢复备份</strong>
+                <span>{modalError}</span>
+              </div>
+            )}
+            <div className="pa-om-settings__modal-actions">
+              <button type="button" className="pa-om-settings__btn" onClick={onCloseRestore} disabled={actionBusy === 'restore'}>
+                <X aria-hidden="true" size={16} />取消
+              </button>
+              <button
+                type="button"
+                className="pa-om-settings__btn"
+                data-primary="true"
+                onClick={onConfirmRestore}
+                disabled={actionBusy === 'restore'}
+              >
+                {actionBusy === 'restore'
+                  ? <SpinnerGap aria-hidden="true" size={16} className="pa-om-settings__spin" />
+                  : <ClockCounterClockwise aria-hidden="true" size={16} />}
+                {actionBusy === 'restore' ? '正在恢复…' : '确认恢复备份'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   )
 }
@@ -501,23 +1022,39 @@ export function OpenMontageSettingsPanel({ onToast }: { onToast: (message: strin
   const [install, setInstall] = useState<OpenMontageInstallProgress | null>(null)
   const [capabilities, setCapabilities] = useState<OpenMontageCapabilitiesResponse | null>(null)
   const [backends, setBackends] = useState<Backend[]>([])
+  const [versions, setVersions] = useState<OpenMontageVersionsSnapshot | null>(null)
+  const [projects, setProjects] = useState<OpenMontageProjectRecord[]>([])
+  const [backupProjectId, setBackupProjectId] = useState('')
+  const [backups, setBackups] = useState<OpenMontageProjectBackupSummary[]>([])
+  const [backupsLoading, setBackupsLoading] = useState(false)
+  const [backupsError, setBackupsError] = useState<string | null>(null)
+  const [backupsReloadKey, setBackupsReloadKey] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [actionBusy, setActionBusy] = useState<'install' | 'cancel' | null>(null)
+  const [actionBusy, setActionBusy] = useState<OpenMontageSettingsActionBusy | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const [reinstall, setReinstall] = useState(false)
+  const [modalError, setModalError] = useState<string | null>(null)
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [upgradeTarget, setUpgradeTarget] = useState('')
+  const [rollbackOpen, setRollbackOpen] = useState(false)
+  const [uninstallOpen, setUninstallOpen] = useState(false)
+  const [uninstallOptions, setUninstallOptions] = useState<OpenMontageUninstallOptions>(DEFAULT_UNINSTALL_OPTIONS)
+  const [restoreTarget, setRestoreTarget] = useState<OpenMontageProjectBackupSummary | null>(null)
   const seqRef = useRef(0)
 
   const load = useCallback(async () => {
     const seq = ++seqRef.current
     setLoading(true)
     setError(null)
-    const [engineResult, installResult, capabilitiesResult, backendsResult] = await Promise.allSettled([
+    const [engineResult, installResult, capabilitiesResult, backendsResult, versionsResult, projectsResult] = await Promise.allSettled([
       getOpenMontageEngine(),
       getOpenMontageInstall(),
       getOpenMontageCapabilities(),
       listBackends(),
+      getOpenMontageVersions(),
+      listOpenMontageProjects({ includeArchived: true, limit: 200 }),
     ])
     if (seq !== seqRef.current) return
     const errors: string[] = []
@@ -529,6 +1066,15 @@ export function OpenMontageSettingsPanel({ onToast }: { onToast: (message: strin
     else errors.push(errorMessage(capabilitiesResult.reason, '读取能力快照失败'))
     if (backendsResult.status === 'fulfilled') setBackends(backendsResult.value)
     else errors.push(errorMessage(backendsResult.reason, '读取模型配置失败'))
+    if (versionsResult.status === 'fulfilled') setVersions(versionsResult.value.versions)
+    else errors.push(errorMessage(versionsResult.reason, '读取版本信息失败'))
+    if (projectsResult.status === 'fulfilled') {
+      const list = projectsResult.value.projects
+      setProjects(list)
+      setBackupProjectId((current) => list.some((project) => project.id === current) ? current : (list[0]?.id ?? ''))
+    } else {
+      errors.push(errorMessage(projectsResult.reason, '读取视频项目失败'))
+    }
     setError(errors.length > 0 ? Array.from(new Set(errors)).join('；') : null)
     setLoading(false)
   }, [])
@@ -539,6 +1085,32 @@ export function OpenMontageSettingsPanel({ onToast }: { onToast: (message: strin
       seqRef.current += 1
     }
   }, [load])
+
+  useEffect(() => {
+    if (!backupProjectId) {
+      setBackups([])
+      setBackupsError(null)
+      return
+    }
+    let cancelled = false
+    setBackupsLoading(true)
+    setBackupsError(null)
+    void listOpenMontageProjectBackups(backupProjectId)
+      .then((result) => {
+        if (!cancelled) setBackups(result.backups)
+      })
+      .catch((cause) => {
+        if (cancelled) return
+        setBackups([])
+        setBackupsError(errorMessage(cause, '读取项目备份失败'))
+      })
+      .finally(() => {
+        if (!cancelled) setBackupsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [backupProjectId, backupsReloadKey])
 
   useEffect(() => {
     if (install?.status !== 'running') return
@@ -557,17 +1129,42 @@ export function OpenMontageSettingsPanel({ onToast }: { onToast: (message: strin
   }, [install?.status, load])
 
   useEffect(() => {
-    if (!confirmOpen) return
+    if (versions?.operation?.status !== 'running') return
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const result = await getOpenMontageVersions()
+          const nextOperation = result.versions.operation
+          setVersions(result.versions)
+          if (nextOperation && nextOperation.status !== 'running') {
+            if (nextOperation.status === 'completed') onToast(nextOperation.message, 'success')
+            else onToast(nextOperation.error?.message ?? '版本操作失败，已保持旧版本', 'warning')
+            void load()
+          }
+        } catch {
+          // 轮询失败时保留下一次重试
+        }
+      })()
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [versions?.operation?.status, load, onToast])
+
+  useEffect(() => {
+    if (!confirmOpen && !upgradeOpen && !rollbackOpen && !uninstallOpen && !restoreTarget) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && actionBusy !== 'install') {
-        event.preventDefault()
-        setConfirmOpen(false)
-        setConfirmError(null)
-      }
+      if (event.key !== 'Escape' || actionBusy !== null) return
+      event.preventDefault()
+      setConfirmOpen(false)
+      setConfirmError(null)
+      setUpgradeOpen(false)
+      setRollbackOpen(false)
+      setUninstallOpen(false)
+      setRestoreTarget(null)
+      setModalError(null)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [confirmOpen, actionBusy])
+  }, [confirmOpen, upgradeOpen, rollbackOpen, uninstallOpen, restoreTarget, actionBusy])
 
   const requestInstall = (asReinstall: boolean) => {
     setReinstall(asReinstall)
@@ -612,23 +1209,205 @@ export function OpenMontageSettingsPanel({ onToast }: { onToast: (message: strin
     }
   }
 
+  const openUpgrade = () => {
+    setModalError(null)
+    setUpgradeTarget('')
+    setUpgradeOpen(true)
+  }
+
+  const closeUpgrade = () => {
+    if (actionBusy === 'upgrade') return
+    setUpgradeOpen(false)
+    setModalError(null)
+  }
+
+  const confirmUpgrade = async () => {
+    if (actionBusy !== null) return
+    const targetCommit = upgradeTarget.trim()
+    if (!/^[0-9a-f]{40}$/i.test(targetCommit)) {
+      setModalError('目标 engine commit 必须为 40 位十六进制')
+      return
+    }
+    setActionBusy('upgrade')
+    setModalError(null)
+    try {
+      const result = await startOpenMontageUpgrade({ targetCommit, confirm: true })
+      setVersions(result.versions)
+      setUpgradeOpen(false)
+      onToast('OpenMontage 引擎升级任务已启动', 'success')
+      void load()
+    } catch (cause) {
+      setModalError(errorMessage(cause, '启动升级任务失败'))
+    } finally {
+      setActionBusy(null)
+    }
+  }
+
+  const openRollback = () => {
+    setModalError(null)
+    setRollbackOpen(true)
+  }
+
+  const closeRollback = () => {
+    if (actionBusy === 'rollback') return
+    setRollbackOpen(false)
+    setModalError(null)
+  }
+
+  const confirmRollback = async () => {
+    if (actionBusy !== null) return
+    setActionBusy('rollback')
+    setModalError(null)
+    try {
+      const result = await rollbackOpenMontage({ confirm: true })
+      setVersions(result.versions)
+      setRollbackOpen(false)
+      onToast(`已回滚到 ${shortCommit(result.result.activeCommit)}`, 'success')
+      void load()
+    } catch (cause) {
+      setModalError(errorMessage(cause, '回滚失败'))
+    } finally {
+      setActionBusy(null)
+    }
+  }
+
+  const openUninstall = () => {
+    setModalError(null)
+    setUninstallOptions(DEFAULT_UNINSTALL_OPTIONS)
+    setUninstallOpen(true)
+  }
+
+  const closeUninstall = () => {
+    if (actionBusy === 'uninstall') return
+    setUninstallOpen(false)
+    setModalError(null)
+  }
+
+  const toggleUninstallOption = (key: keyof OpenMontageUninstallOptions) => {
+    setUninstallOptions((current) => ({ ...current, [key]: !current[key] }))
+  }
+
+  const confirmUninstall = async () => {
+    if (actionBusy !== null) return
+    setActionBusy('uninstall')
+    setModalError(null)
+    try {
+      const result = await uninstallOpenMontage({
+        confirm: true,
+        removeEngines: uninstallOptions.removeEngines,
+        removeProjects: uninstallOptions.removeProjects,
+        removeExports: uninstallOptions.removeExports,
+        removeLogs: uninstallOptions.removeLogs,
+        removeBackups: uninstallOptions.removeBackups,
+      })
+      setVersions(result.versions)
+      setUninstallOpen(false)
+      onToast(
+        `卸载完成：移除 ${result.result.removed.engines} 个引擎版本，保留 ${result.result.preserved.userProjects} 个项目与素材库原始素材`,
+        'success',
+      )
+      void load()
+      setBackupsReloadKey((key) => key + 1)
+    } catch (cause) {
+      setModalError(errorMessage(cause, '卸载失败'))
+    } finally {
+      setActionBusy(null)
+    }
+  }
+
+  const createBackup = async () => {
+    if (actionBusy !== null || !backupProjectId) return
+    setActionBusy('backup')
+    try {
+      const result = await createOpenMontageProjectBackup({ projectId: backupProjectId })
+      onToast(`已创建项目备份 ${result.backup.id.slice(-8)}`, 'success')
+      setBackupsReloadKey((key) => key + 1)
+    } catch (cause) {
+      setBackupsError(errorMessage(cause, '创建项目备份失败'))
+      onToast(errorMessage(cause, '创建项目备份失败'), 'warning')
+    } finally {
+      setActionBusy(null)
+    }
+  }
+
+  const requestRestore = (backup: OpenMontageProjectBackupSummary) => {
+    setModalError(null)
+    setRestoreTarget(backup)
+  }
+
+  const closeRestore = () => {
+    if (actionBusy === 'restore') return
+    setRestoreTarget(null)
+    setModalError(null)
+  }
+
+  const confirmRestore = async () => {
+    if (actionBusy !== null || !restoreTarget) return
+    setActionBusy('restore')
+    setModalError(null)
+    try {
+      const result = await restoreOpenMontageProjectBackup({ backupId: restoreTarget.id })
+      setRestoreTarget(null)
+      onToast(
+        `已恢复备份：${result.result.restoredFiles} 个文件、${result.result.restoredRows} 条记录${result.result.preRestoreBackupId ? '（已创建 pre-restore 安全备份）' : ''}`,
+        'success',
+      )
+      setBackupsReloadKey((key) => key + 1)
+      void load()
+    } catch (cause) {
+      setModalError(errorMessage(cause, '恢复备份失败'))
+    } finally {
+      setActionBusy(null)
+    }
+  }
+
   return (
     <OpenMontageSettingsView
       engine={engine}
       install={install}
       capabilities={capabilities}
       backends={backends}
+      versions={versions}
+      projects={projects}
+      backupProjectId={backupProjectId}
+      backups={backups}
+      backupsLoading={backupsLoading}
+      backupsError={backupsError}
       loading={loading}
       error={error}
       actionBusy={actionBusy}
       confirmOpen={confirmOpen}
       confirmError={confirmError}
       reinstall={reinstall}
+      modalError={modalError}
+      upgradeOpen={upgradeOpen}
+      upgradeTarget={upgradeTarget}
+      rollbackOpen={rollbackOpen}
+      uninstallOpen={uninstallOpen}
+      uninstallOptions={uninstallOptions}
+      restoreTarget={restoreTarget}
       onRefresh={() => void load()}
       onRequestInstall={requestInstall}
       onCloseConfirm={closeConfirm}
       onConfirmInstall={() => void confirmInstall()}
       onCancelInstall={() => void cancelInstall()}
+      onSelectBackupProject={setBackupProjectId}
+      onRefreshBackups={() => setBackupsReloadKey((key) => key + 1)}
+      onCreateBackup={() => void createBackup()}
+      onOpenUpgrade={openUpgrade}
+      onCloseUpgrade={closeUpgrade}
+      onChangeUpgradeTarget={setUpgradeTarget}
+      onConfirmUpgrade={() => void confirmUpgrade()}
+      onOpenRollback={openRollback}
+      onCloseRollback={closeRollback}
+      onConfirmRollback={() => void confirmRollback()}
+      onOpenUninstall={openUninstall}
+      onCloseUninstall={closeUninstall}
+      onToggleUninstallOption={toggleUninstallOption}
+      onConfirmUninstall={() => void confirmUninstall()}
+      onRequestRestore={requestRestore}
+      onCloseRestore={closeRestore}
+      onConfirmRestore={() => void confirmRestore()}
     />
   )
 }

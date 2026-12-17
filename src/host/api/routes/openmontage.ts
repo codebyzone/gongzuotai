@@ -31,6 +31,8 @@ import { ComposeError } from '../../openmontage/Compose'
 import { DeliveryError, type DeliveryMediaResult } from '../../openmontage/Delivery'
 import { BatchProductionError } from '../../openmontage/BatchProductionService'
 import { RenderOutputError } from '../../openmontage/RenderOutputService'
+import { OpenMontageLifecycleFailure } from '../../openmontage/OpenMontageLifecycleService'
+import { OpenMontageBackupError } from '../../openmontage/OpenMontageBackupService'
 import { redactBridgeText } from '../../openmontage/BridgeClient'
 import { startSse } from '../../textgen/sse'
 import { VideoProjectRepositoryError, type VideoProjectRepository } from '../../storage/videoProjectRepository'
@@ -121,6 +123,41 @@ function failurePayload(cause: unknown): { status: number; body: { error: string
     return {
       status: httpStatusForOpenMontageCode(cause.code),
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof OpenMontageLifecycleFailure) {
+    const statusMap: Record<string, number> = {
+      CONFIRMATION_REQUIRED: 422,
+      INVALID_COMMIT: 422,
+      SAME_VERSION: 422,
+      ROLLBACK_TARGET_UNAVAILABLE: 422,
+      ROLLBACK_TARGET_NOT_FOUND: 404,
+      INSTALL_IN_PROGRESS: 409,
+      ACTIVE_WORK: 409,
+      PROJECT_DELETE_FAILED: 409,
+      PATH_UNSAFE: 422,
+    }
+    return {
+      status: statusMap[cause.code] ?? 500,
+      body: { error: cause.message, code: cause.code },
+    }
+  }
+  if (cause instanceof OpenMontageBackupError) {
+    const statusMap: Record<string, number> = {
+      PROJECT_NOT_FOUND: 404,
+      BACKUP_NOT_FOUND: 404,
+      BACKUP_PATH_UNSAFE: 422,
+      BACKUP_ID_INVALID: 422,
+      PROJECT_ID_INVALID: 422,
+      BACKUP_MANIFEST_INVALID: 422,
+      BACKUP_INTEGRITY_FAILED: 422,
+      PROJECT_ACTIVE: 409,
+      BACKUP_IN_PROGRESS: 409,
+      RESTORE_FAILED: 500,
+    }
+    return {
+      status: statusMap[cause.code] ?? 500,
+      body: { error: cause.message, code: cause.code },
     }
   }
   if (cause instanceof BatchProductionError || cause instanceof RenderOutputError) {
@@ -281,11 +318,78 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
     localizationDub: deps.openmontageLocalizationDub,
   })
 
+  const pipeline = deps.openmontagePipeline
   const route = (
     path: string,
     methods: string[],
     handler: (request: Request, url: URL) => Promise<Response> | Response,
-  ) => register(path, methods, wrapHandler(handler))
+  ) => register(path, methods, wrapHandler(async (request, url) => {
+    const projectId = (url.searchParams.get('projectId') ?? url.searchParams.get('id') ?? '').trim()
+    if (pipeline && projectId) {
+      const project = repo.getProject(projectId)
+      if (project && /^[0-9a-f]{40}$/i.test(project.engineCommit)) {
+        return await pipeline.withEngineCommit(project.engineCommit, async () => await handler(request, url))
+      }
+    }
+    return await handler(request, url)
+  }))
+
+  const lifecycle = deps.openmontageLifecycle
+  if (lifecycle) {
+    route('/api/paipiange.openmontage.versions', ['GET'], () => json({ versions: lifecycle.getVersionsSnapshot() }))
+
+    route('/api/paipiange.openmontage.upgrade', ['POST'], async (request) => {
+      const body = await readJsonBody(request)
+      const targetCommit = typeof body.targetCommit === 'string' ? body.targetCommit.trim() : ''
+      const operation = lifecycle.upgrade(targetCommit, { confirm: body.confirm === true })
+      return json({ operation, versions: lifecycle.getVersionsSnapshot() }, 202)
+    })
+
+    route('/api/paipiange.openmontage.rollback', ['POST'], async (request) => {
+      const body = await readJsonBody(request)
+      const targetCommit = typeof body.targetCommit === 'string' && body.targetCommit.trim() ? body.targetCommit.trim() : undefined
+      const result = await lifecycle.rollback({ confirm: body.confirm === true, ...(targetCommit ? { targetCommit } : {}) })
+      return json({ result, versions: lifecycle.getVersionsSnapshot() })
+    })
+
+    route('/api/paipiange.openmontage.uninstall', ['POST'], async (request) => {
+      const body = await readJsonBody(request)
+      const result = lifecycle.uninstall({
+        confirm: body.confirm === true ? true : false,
+        ...(body.removeEngines === false ? { removeEngines: false } : {}),
+        ...(body.removeProjects === true ? { removeProjects: true } : {}),
+        ...(body.removeExports === true ? { removeExports: true } : {}),
+        ...(body.removeLogs === true ? { removeLogs: true } : {}),
+        ...(body.removeBackups === true ? { removeBackups: true } : {}),
+      } as Parameters<typeof lifecycle.uninstall>[0])
+      return json({ result, versions: lifecycle.getVersionsSnapshot() })
+    })
+  }
+
+  const backups = deps.openmontageBackups
+  if (backups) {
+    route('/api/paipiange.openmontage.project.backups', ['GET'], (_request, url) => {
+      const projectId = (url.searchParams.get('projectId') ?? url.searchParams.get('id') ?? '').trim()
+      return json({ backups: backups.listBackups(projectId || undefined) })
+    })
+
+    route('/api/paipiange.openmontage.project.backup', ['POST'], async (request) => {
+      const body = await readJsonBody(request)
+      const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : (typeof body.id === 'string' ? body.id.trim() : '')
+      if (!projectId) throw new OpenMontageBackupError('PROJECT_ID_INVALID', '缺少项目 ID')
+      const label = typeof body.label === 'string' ? body.label : undefined
+      const backup = await backups.createBackup(projectId, label !== undefined ? { label } : {})
+      return json({ backup }, 201)
+    })
+
+    route('/api/paipiange.openmontage.project.restore', ['POST'], async (request) => {
+      const body = await readJsonBody(request)
+      const backupId = typeof body.backupId === 'string' ? body.backupId.trim() : ''
+      if (!backupId) throw new OpenMontageBackupError('BACKUP_ID_INVALID', '缺少备份 ID')
+      const result = await backups.restoreBackup(backupId)
+      return json({ result })
+    })
+  }
 
   const composeJobs = new Map<string, ComposeJobRecord>()
 

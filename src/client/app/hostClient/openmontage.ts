@@ -2399,6 +2399,194 @@ export function getOpenMontageCapabilities(): Promise<OpenMontageCapabilitiesRes
   return apiFetch<OpenMontageCapabilitiesResponse>('.openmontage.capabilities')
 }
 
+export interface OpenMontageEngineVersion {
+  commit: string
+  path: string
+  active: boolean
+  previous: boolean
+  usable: boolean
+  repoCommit: string | null
+  pythonVersion: string | null
+  nodeVersion: string | null
+  installedAt: string | null
+  installStatus: string | null
+}
+
+export interface OpenMontageLifecycleOperation {
+  jobId: string
+  kind: 'upgrade' | 'rollback'
+  status: 'running' | 'completed' | 'failed'
+  targetCommit: string
+  previousCommit: string | null
+  stage: 'queued' | 'installing' | 'validating' | 'activating' | 'rollback' | 'completed' | 'failed'
+  message: string
+  progress: number
+  startedAt: string
+  updatedAt: string
+  finishedAt: string | null
+  error: { code: string; message: string } | null
+  install: OpenMontageInstallProgress | null
+}
+
+export interface OpenMontageVersionsSnapshot {
+  storageAvailable: boolean
+  activeCommit: string
+  previousCommit: string | null
+  versions: OpenMontageEngineVersion[]
+  install: OpenMontageInstallProgress | null
+  operation: OpenMontageLifecycleOperation | null
+  canRollback: boolean
+  notes: string[]
+}
+
+export interface OpenMontageRollbackResult {
+  activeCommit: string
+  previousCommit: string | null
+  rolledBackFrom: string
+  versions: OpenMontageEngineVersion[]
+}
+
+export interface OpenMontageUninstallInput {
+  confirm: true
+  removeEngines?: boolean
+  removeProjects?: boolean
+  removeExports?: boolean
+  removeLogs?: boolean
+  removeBackups?: boolean
+}
+
+export interface OpenMontageUninstallResult {
+  removed: {
+    engines: number
+    engineBackups: boolean
+    projects: number
+    exports: boolean
+    logs: boolean
+    backups: boolean
+  }
+  preserved: {
+    userProjects: number
+    sourceAssets: true
+    exportedFiles: number
+  }
+  activeCommit: string | null
+  registryReset: boolean
+}
+
+export interface OpenMontageProjectBackupSummary {
+  id: string
+  projectId: string
+  title: string
+  pipeline: string
+  engineCommit: string
+  projectRevision: number
+  createdAt: string
+  label: string | null
+  counts: {
+    files: number
+    totalBytes: number
+    artifacts: number
+    stages: number
+    renderOutputs: number
+    mp4Files: number
+    checkpointFiles: number
+  }
+}
+
+export interface OpenMontageProjectRestoreResult {
+  backupId: string
+  projectId: string
+  projectRevision: number
+  restoredFiles: number
+  restoredRows: number
+  integrityVerified: true
+  preRestoreBackupId: string | null
+  restartRequired: false
+}
+
+export interface OpenMontageVersionsResponse {
+  versions: OpenMontageVersionsSnapshot
+}
+
+export interface OpenMontageUpgradeResponse {
+  operation: OpenMontageLifecycleOperation
+  versions: OpenMontageVersionsSnapshot
+}
+
+export interface OpenMontageRollbackResponse {
+  result: OpenMontageRollbackResult
+  versions: OpenMontageVersionsSnapshot
+}
+
+export interface OpenMontageUninstallResponse {
+  result: OpenMontageUninstallResult
+  versions: OpenMontageVersionsSnapshot
+}
+
+export interface OpenMontageProjectBackupListResponse {
+  backups: OpenMontageProjectBackupSummary[]
+}
+
+export interface OpenMontageProjectBackupResponse {
+  backup: OpenMontageProjectBackupSummary
+}
+
+export interface OpenMontageProjectRestoreResponse {
+  result: OpenMontageProjectRestoreResult
+}
+
+export function getOpenMontageVersions(): Promise<OpenMontageVersionsResponse> {
+  return apiFetch<OpenMontageVersionsResponse>('.openmontage.versions')
+}
+
+export function startOpenMontageUpgrade(input: { targetCommit: string; confirm: true }): Promise<OpenMontageUpgradeResponse> {
+  return apiFetch<OpenMontageUpgradeResponse>('.openmontage.upgrade', {
+    method: 'POST',
+    body: JSON.stringify({ targetCommit: input.targetCommit, confirm: input.confirm === true }),
+  })
+}
+
+export function rollbackOpenMontage(input: { confirm: true; targetCommit?: string }): Promise<OpenMontageRollbackResponse> {
+  const body: Record<string, unknown> = { confirm: input.confirm === true }
+  if (input.targetCommit) body.targetCommit = input.targetCommit
+  return apiFetch<OpenMontageRollbackResponse>('.openmontage.rollback', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function uninstallOpenMontage(input: OpenMontageUninstallInput): Promise<OpenMontageUninstallResponse> {
+  const body: Record<string, unknown> = { confirm: input.confirm === true }
+  for (const key of ['removeEngines', 'removeProjects', 'removeExports', 'removeLogs', 'removeBackups'] as const) {
+    if (input[key] !== undefined) body[key] = input[key]
+  }
+  return apiFetch<OpenMontageUninstallResponse>('.openmontage.uninstall', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function listOpenMontageProjectBackups(projectId?: string): Promise<OpenMontageProjectBackupListResponse> {
+  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''
+  return apiFetch<OpenMontageProjectBackupListResponse>(`.openmontage.project.backups${query}`)
+}
+
+export function createOpenMontageProjectBackup(input: { projectId: string; label?: string }): Promise<OpenMontageProjectBackupResponse> {
+  const body: Record<string, unknown> = { projectId: input.projectId }
+  if (input.label?.trim()) body.label = input.label.trim()
+  return apiFetch<OpenMontageProjectBackupResponse>('.openmontage.project.backup', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function restoreOpenMontageProjectBackup(input: { backupId: string }): Promise<OpenMontageProjectRestoreResponse> {
+  return apiFetch<OpenMontageProjectRestoreResponse>('.openmontage.project.restore', {
+    method: 'POST',
+    body: JSON.stringify({ backupId: input.backupId }),
+  })
+}
+
 export type OpenMontageDeliveryKind = 'video' | 'audio' | 'subtitles' | 'cover' | 'project_zip'
 export type OpenMontageDeliverableKind = 'video' | 'subtitles' | 'cover' | 'project_zip'
 export type OpenMontageDeliveryStatus =

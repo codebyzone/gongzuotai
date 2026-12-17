@@ -259,6 +259,7 @@ export class UpstreamPythonProjectInitializer implements ProjectInitializer {
 
 export class ProjectWorkspaceService {
   private readonly engine?: EngineManager
+  private readonly explicitRepoDir: string | null
   private readonly repoDir: string | null
   private readonly explicitProjectsRoot: string | null
   private readonly explicitPythonPath: string | null
@@ -266,12 +267,13 @@ export class ProjectWorkspaceService {
   private readonly timeoutMs: number
   private readonly now: () => Date
   private readonly env: NodeJS.ProcessEnv | undefined
-  private initializerPromise: Promise<ProjectInitializer> | null = null
+  private readonly initializerPromises = new Map<string, Promise<ProjectInitializer>>()
 
   constructor(options: ProjectWorkspaceOptions) {
     this.engine = options.engine
     const directories = options.engine?.getDirectories()
-    this.repoDir = options.repoDir ? resolve(options.repoDir) : directories?.repo ?? null
+    this.explicitRepoDir = options.repoDir ? resolve(options.repoDir) : null
+    this.repoDir = this.explicitRepoDir ?? directories?.repo ?? null
     this.explicitProjectsRoot = options.projectsRoot ? resolve(options.projectsRoot) : null
     this.explicitPythonPath = options.pythonPath ?? null
     this.explicitInitializer = options.initializer ?? null
@@ -283,7 +285,9 @@ export class ProjectWorkspaceService {
 
   private readonly engineProjectsRoot: string | null
 
-  getRepoDir(): string | null {
+  getRepoDir(engineCommit?: string): string | null {
+    if (this.explicitRepoDir) return this.explicitRepoDir
+    if (this.engine) return this.engine.getDirectories(engineCommit).repo
     return this.repoDir
   }
 
@@ -332,7 +336,8 @@ export class ProjectWorkspaceService {
     let initializerExisted = sawExisting
 
     if (needsInit) {
-      const initializer = await this.resolveInitializer(root)
+      const repoDir = this.getRepoDir(project.engineCommit)
+      const initializer = await this.resolveInitializer(root, repoDir, project.engineCommit)
       try {
         const initialized = await initializer.initialize({
           projectId: project.id,
@@ -345,7 +350,7 @@ export class ProjectWorkspaceService {
         if (cause instanceof ProjectWorkspaceError) throw cause
         throw new ProjectWorkspaceError(
           'WORKSPACE_INIT_FAILED',
-          `上游项目初始化失败：${redactWorkspacePaths(errorMessage(cause), [root, this.repoDir])}`,
+          `上游项目初始化失败：${redactWorkspacePaths(errorMessage(cause), [root, repoDir])}`,
           true,
         )
       }
@@ -481,11 +486,19 @@ export class ProjectWorkspaceService {
     return { projectDir, markerPath, contextPath }
   }
 
-  private async resolveInitializer(root: string): Promise<ProjectInitializer> {
+  private async resolveInitializer(root: string, repoDir: string | null, engineCommit?: string): Promise<ProjectInitializer> {
     if (this.explicitInitializer) return this.explicitInitializer
-    if (this.initializerPromise) return this.initializerPromise
-    this.initializerPromise = (async () => {
-      const repoDir = this.repoDir
+    const cacheKey = `${repoDir ?? ''}|${engineCommit ?? ''}`
+    const cached = this.initializerPromises.get(cacheKey)
+    if (cached) {
+      try {
+        return await cached
+      } catch (cause) {
+        this.initializerPromises.delete(cacheKey)
+        throw cause
+      }
+    }
+    const promise = (async (): Promise<ProjectInitializer> => {
       if (!repoDir || !isDirectory(repoDir)) {
         throw new ProjectWorkspaceError('WORKSPACE_UNAVAILABLE', '未找到 OpenMontage 引擎仓库，无法初始化真实上游项目')
       }
@@ -499,7 +512,9 @@ export class ProjectWorkspaceService {
         }
         let diagnostics
         try {
-          diagnostics = await this.engine.diagnose()
+          diagnostics = await this.engine.diagnose(
+            engineCommit && /^[0-9a-f]{40}$/i.test(engineCommit) ? engineCommit.toLowerCase() : undefined,
+          )
         } catch (cause) {
           throw new ProjectWorkspaceError(
             'WORKSPACE_UNAVAILABLE',
@@ -531,10 +546,11 @@ export class ProjectWorkspaceService {
         ...(this.env ? { env: this.env } : {}),
       })
     })()
+    this.initializerPromises.set(cacheKey, promise)
     try {
-      return await this.initializerPromise
+      return await promise
     } catch (cause) {
-      this.initializerPromise = null
+      this.initializerPromises.delete(cacheKey)
       throw cause
     }
   }

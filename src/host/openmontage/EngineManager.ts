@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import {
   OPENMONTAGE_ENGINE_COMMIT,
@@ -13,6 +13,7 @@ import {
   type OpenMontageToolStatus,
 } from '../../shared/openmontage/types'
 import { describeOpenMontagePlatformSupport } from '../../shared/openmontage/platformSupport'
+import { listEngineVersions, readEngineRegistry } from './EngineVersions'
 
 const OUTPUT_LIMIT = 16 * 1024
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000
@@ -293,30 +294,72 @@ function probeToolFromOutcome(
 
 export class EngineManager {
   private readonly options: EngineManagerOptions
+  private readonly storageRoot: string
   private readonly platform: NodeJS.Platform
   private readonly arch: NodeJS.Architecture
   private readonly env: NodeJS.ProcessEnv
-  private readonly commit: string
-  private readonly directories: OpenMontageDirectories
+  private readonly explicitCommit: string | null
 
   constructor(options: EngineManagerOptions) {
     this.options = options
+    this.storageRoot = options.storageRoot
     this.platform = options.platform ?? process.platform
     this.arch = options.arch ?? process.arch
     this.env = options.env ?? process.env
-    this.commit = options.commit ?? OPENMONTAGE_ENGINE_COMMIT
-    this.directories = resolveOpenMontageDirectories(options.storageRoot, this.commit)
+    this.explicitCommit = options.commit ? options.commit.toLowerCase() : null
+    resolveOpenMontageDirectories(options.storageRoot, this.explicitCommit ?? OPENMONTAGE_ENGINE_COMMIT)
   }
 
-  getDirectories(): OpenMontageDirectories {
-    return { ...this.directories }
+  getActiveCommit(): string {
+    return this.resolveCommit()
   }
 
-  async diagnose(): Promise<OpenMontageEngineDiagnostics> {
-    const repo = this.probeRepo()
+  getDirectories(commit?: string): OpenMontageDirectories {
+    return { ...resolveOpenMontageDirectories(this.storageRoot, this.resolveCommit(commit)) }
+  }
+
+  getInstalledVersions() {
+    return listEngineVersions(this.storageRoot, {
+      platform: this.platform,
+      registry: readEngineRegistry(this.storageRoot),
+    })
+  }
+
+  resolveProjectEngine(projectEngineCommit: string): {
+    commit: string
+    directories: OpenMontageDirectories
+    pinned: boolean
+    fallback: boolean
+  } {
+    const normalized = /^[0-9a-f]{40}$/i.test(projectEngineCommit) ? projectEngineCommit.toLowerCase() : null
+    if (normalized) {
+      const candidate = resolveOpenMontageDirectories(this.storageRoot, normalized)
+      if (existsSync(candidate.repo)) {
+        return { commit: normalized, directories: candidate, pinned: true, fallback: false }
+      }
+    }
+    const active = this.resolveCommit()
+    return {
+      commit: active,
+      directories: resolveOpenMontageDirectories(this.storageRoot, active),
+      pinned: false,
+      fallback: normalized !== null,
+    }
+  }
+
+  private resolveCommit(override?: string): string {
+    if (override) return override.toLowerCase()
+    if (this.explicitCommit) return this.explicitCommit
+    return readEngineRegistry(this.storageRoot).activeCommit
+  }
+
+  async diagnose(commitOverride?: string): Promise<OpenMontageEngineDiagnostics> {
+    const commit = this.resolveCommit(commitOverride)
+    const directories = resolveOpenMontageDirectories(this.storageRoot, commit)
+    const repo = this.probeRepo(directories, commit)
     const [python, node, ffmpeg, ffprobe, agent] = await Promise.all([
-      this.probePython(),
-      this.probeNode(),
+      this.probePython(directories),
+      this.probeNode(directories),
       this.probeFfmpeg(),
       this.probeFfprobe(),
       this.probeAgent(),
@@ -332,10 +375,10 @@ export class EngineManager {
       generatedAt: new Date().toISOString(),
       platform: this.platform,
       platformSupport,
-      commit: this.commit,
+      commit,
       featureFlag: { name: 'openmontage', enabled: true },
       policy: { installMode: 'opt-in', autoInstall: false, modifiesGlobalPath: false },
-      directories: { ...this.directories },
+      directories: { ...directories },
       probes: { repo, python, node, ffmpeg, ffprobe, agent },
       engineReady,
       renderReady,
@@ -351,41 +394,41 @@ export class EngineManager {
     }
   }
 
-  private probeRepo(): OpenMontageRepoProbe {
-    const path = this.directories.repo
+  private probeRepo(directories: OpenMontageDirectories, expectedCommit: string): OpenMontageRepoProbe {
+    const path = directories.repo
     const head = readGitHead(path)
     if (head.status !== 'ok') {
       return {
         status: head.status,
         path,
-        expectedCommit: this.commit,
+        expectedCommit,
         actualCommit: null,
         message: head.message,
       }
     }
-    if (head.commit.toLowerCase() !== this.commit.toLowerCase()) {
+    if (head.commit.toLowerCase() !== expectedCommit.toLowerCase()) {
       return {
         status: 'commit_mismatch',
         path,
-        expectedCommit: this.commit,
+        expectedCommit,
         actualCommit: head.commit,
-        message: `引擎仓库 commit 不匹配：需要 ${this.commit}，实际 ${head.commit}`,
+        message: `引擎仓库 commit 不匹配：需要 ${expectedCommit}，实际 ${head.commit}`,
       }
     }
     return {
       status: 'ok',
       path,
-      expectedCommit: this.commit,
+      expectedCommit,
       actualCommit: head.commit,
       message: '仓库存在且 commit 匹配',
     }
   }
 
-  private async probePython(): Promise<OpenMontageToolProbe> {
+  private async probePython(directories: OpenMontageDirectories): Promise<OpenMontageToolProbe> {
     const expectedVersion = this.options.expectedPythonVersion ?? OPENMONTAGE_PYTHON_VERSION
     const expected = `Python ${expectedVersion}.x`
     const hint = `请通过显式安装流程创建隔离 venv（Python ${expectedVersion}），不要修改系统 Python`
-    const executable = this.options.pythonPath ?? resolveIsolatedPython(this.directories.engine, this.platform)
+    const executable = this.options.pythonPath ?? resolveIsolatedPython(directories.engine, this.platform)
     const outcome = await runCommand(executable, ['--version'], {
       env: { ...this.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
       timeoutMs: this.options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
@@ -408,13 +451,13 @@ export class EngineManager {
     return { status: 'ok', executable, version, expected, message: `Python ${version} 可用` }
   }
 
-  private async probeNode(): Promise<OpenMontageToolProbe> {
+  private async probeNode(directories: OpenMontageDirectories): Promise<OpenMontageToolProbe> {
     const expectedMajor = this.options.expectedNodeMajor ?? OPENMONTAGE_NODE_MAJOR
     const expected = `Node ${expectedMajor}.x`
     const hint = `请在私有引擎目录提供隔离 Node ${expectedMajor}.x，不使用并修改系统 Node/PATH`
-    const executable = this.options.nodePath ?? resolveIsolatedNode(this.directories.engine, this.platform)
+    const executable = this.options.nodePath ?? resolveIsolatedNode(directories.engine, this.platform)
     if (!executable) {
-      return toolFailure('missing', null, expected, `未找到隔离 Node（期望 ${expected}）：${join(this.directories.node, this.platform === 'win32' ? '*/node.exe' : 'bin/node')}`, hint)
+      return toolFailure('missing', null, expected, `未找到隔离 Node（期望 ${expected}）：${join(directories.node, this.platform === 'win32' ? '*/node.exe' : 'bin/node')}`, hint)
     }
     const outcome = await runCommand(executable, ['-v'], {
       env: this.env,

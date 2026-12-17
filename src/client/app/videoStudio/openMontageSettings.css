@@ -470,6 +470,112 @@
   padding: 0 4px;
 }
 
+.pa-root .pa-om-settings__version-list,
+.pa-root .pa-om-settings__backup-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pa-root .pa-om-settings__version,
+.pa-root .pa-om-settings__backup {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 10px 11px;
+  background: color-mix(in srgb, var(--pa-surface-panel) 74%, transparent);
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.pa-root .pa-om-settings__version-main,
+.pa-root .pa-om-settings__backup-main {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 260px;
+  gap: 3px;
+}
+
+.pa-root .pa-om-settings__version-main strong,
+.pa-root .pa-om-settings__backup-main strong {
+  color: var(--pa-text);
+  word-break: break-word;
+}
+
+.pa-root .pa-om-settings__version-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pa-root .pa-om-settings__backup-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pa-root .pa-om-settings__select-field,
+.pa-root .pa-om-settings__field {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: var(--pa-quiet);
+  font-size: 11.5px;
+}
+
+.pa-root .pa-om-settings__select-field {
+  flex: 1 1 260px;
+}
+
+.pa-root .pa-om-settings__select-field select,
+.pa-root .pa-om-settings__input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  color: var(--pa-text);
+  background: color-mix(in srgb, var(--pa-panel-raised) 88%, transparent);
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.pa-root .pa-om-settings__check-list {
+  display: grid;
+  gap: 6px;
+}
+
+.pa-root .pa-om-settings__check {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 9px;
+  color: var(--pa-text);
+  background: color-mix(in srgb, var(--pa-surface-panel) 70%, transparent);
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.pa-root .pa-om-settings__check input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  accent-color: var(--pa-accent);
+}
+
 .pa-root .pa-om-settings__loading {
   display: flex;
   min-height: 110px;
@@ -565,6 +671,15 @@
 
   .pa-root .pa-om-settings__summary div {
     grid-template-columns: 78px minmax(0, 1fr);
+  }
+
+  .pa-root .pa-om-settings__select-field {
+    flex: 1 1 100%;
+  }
+
+  .pa-root .pa-om-settings__version .pa-om-settings__btn,
+  .pa-root .pa-om-settings__backup .pa-om-settings__btn {
+    flex: 1 1 100%;
   }
 
   .pa-root .pa-om-settings__modal-backdrop {

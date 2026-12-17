@@ -3365,6 +3365,24 @@ export class VideoProjectRepository {
     return row ? mapRun(row) : null
   }
 
+  listActiveProjectIds(): string[] {
+    const rows = this.db.prepare(`
+      SELECT p.id FROM video_projects p
+      WHERE p.status IN ('queued', 'running', 'cancelling')
+         OR EXISTS (
+           SELECT 1 FROM video_project_runs r
+           WHERE r.project_id = p.id AND r.status = 'active'
+         )
+      ORDER BY p.id ASC
+    `).all() as Array<{ id: string }>
+    return rows.map((row) => row.id)
+  }
+
+  countProjects(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS count FROM video_projects').get() as { count: number }
+    return row.count
+  }
+
   listRuns(projectId: string, status?: VideoRunStatus): VideoRunRecord[] {
     const rows = this.db.prepare(`
       SELECT * FROM video_project_runs

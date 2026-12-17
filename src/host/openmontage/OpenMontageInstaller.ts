@@ -342,6 +342,18 @@ export class OpenMontageInstaller {
     return { ...this.directories }
   }
 
+  getCommit(): string {
+    return this.commit
+  }
+
+  isRunning(): boolean {
+    return this.controller !== null
+  }
+
+  createForCommit(commit: string): OpenMontageInstaller {
+    return new OpenMontageInstaller({ ...this.options, commit })
+  }
+
   getStatus(): OpenMontageInstallProgress | null {
     return this.status ? { ...this.status, completedStages: [...this.status.completedStages], warnings: [...this.status.warnings], error: this.status.error ? { ...this.status.error } : null } : null
   }

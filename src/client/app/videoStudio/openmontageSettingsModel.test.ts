@@ -8,7 +8,7 @@ import {
   installStepLabel,
   probeStatusLabel,
   summarizeOpenMontageSetup,
-} from './openmontageSettingsModel'
+} from './openMontageSettingsModel'
 
 function probe(status: string) {
   return {

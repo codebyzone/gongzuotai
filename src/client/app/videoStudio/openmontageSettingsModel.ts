@@ -238,6 +238,36 @@ export function installStepLabel(stage: string): string {
   return OPENMONTAGE_INSTALL_STEPS.find((step) => step.key === stage)?.label ?? stage
 }
 
+export function lifecycleStageLabel(stage: string): string {
+  if (stage === 'installing') return '隔离 staging 安装中'
+  if (stage === 'validating') return '校验目标版本'
+  if (stage === 'activating') return '原子切换活动版本'
+  if (stage === 'rollback') return '回滚中'
+  if (stage === 'completed') return '已完成'
+  if (stage === 'failed') return '失败'
+  return '已排队'
+}
+
+export function lifecycleStatusLabel(status: string): string {
+  if (status === 'running') return '进行中'
+  if (status === 'completed') return '已完成'
+  if (status === 'failed') return '失败'
+  return status
+}
+
+export function shortCommit(commit: string | null | undefined): string {
+  if (!commit) return '—'
+  return commit.length > 12 ? commit.slice(0, 12) : commit
+}
+
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
+}
+
 export function modelKindLabel(backend: Backend): string {
   if (backend.kind === 'llm-text') return '文字 API'
   if (backend.kind === 'llm-image') return '图片 API'

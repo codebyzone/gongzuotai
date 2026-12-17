@@ -139,3 +139,154 @@ export interface OpenMontageEngineDiagnostics {
   issues: string[]
   notes: string[]
 }
+
+export type OpenMontageEngineActivationReason = 'install' | 'upgrade' | 'rollback' | 'activate'
+
+export interface OpenMontageEngineActivationRecord {
+  commit: string
+  previousCommit: string | null
+  activatedAt: string
+  reason: OpenMontageEngineActivationReason
+}
+
+export interface OpenMontageEngineRegistryState {
+  schemaVersion: 1
+  activeCommit: string
+  previousCommit: string | null
+  updatedAt: string
+  history: OpenMontageEngineActivationRecord[]
+}
+
+export interface OpenMontageEngineVersion {
+  commit: string
+  path: string
+  active: boolean
+  previous: boolean
+  usable: boolean
+  repoCommit: string | null
+  pythonVersion: string | null
+  nodeVersion: string | null
+  installedAt: string | null
+  installStatus: string | null
+}
+
+export interface OpenMontageLifecycleError {
+  code: string
+  message: string
+}
+
+export interface OpenMontageLifecycleOperation {
+  jobId: string
+  kind: 'upgrade' | 'rollback'
+  status: 'running' | 'completed' | 'failed'
+  targetCommit: string
+  previousCommit: string | null
+  stage: 'queued' | 'installing' | 'validating' | 'activating' | 'rollback' | 'completed' | 'failed'
+  message: string
+  progress: number
+  startedAt: string
+  updatedAt: string
+  finishedAt: string | null
+  error: OpenMontageLifecycleError | null
+  install: OpenMontageInstallProgress | null
+}
+
+export interface OpenMontageVersionsSnapshot {
+  storageAvailable: boolean
+  activeCommit: string
+  previousCommit: string | null
+  versions: OpenMontageEngineVersion[]
+  install: OpenMontageInstallProgress | null
+  operation: OpenMontageLifecycleOperation | null
+  canRollback: boolean
+  notes: string[]
+}
+
+export interface OpenMontageRollbackResult {
+  activeCommit: string
+  previousCommit: string | null
+  rolledBackFrom: string
+  versions: OpenMontageEngineVersion[]
+}
+
+export interface OpenMontageUninstallInput {
+  confirm: true
+  removeEngines?: boolean
+  removeProjects?: boolean
+  removeExports?: boolean
+  removeLogs?: boolean
+  removeBackups?: boolean
+}
+
+export interface OpenMontageUninstallResult {
+  removed: {
+    engines: number
+    engineBackups: boolean
+    projects: number
+    exports: boolean
+    logs: boolean
+    backups: boolean
+  }
+  preserved: {
+    userProjects: number
+    sourceAssets: true
+    exportedFiles: number
+  }
+  activeCommit: string | null
+  registryReset: boolean
+}
+
+export interface OpenMontageProjectBackupFile {
+  path: string
+  sha256: string
+  size: number
+}
+
+export interface OpenMontageProjectBackupManifest {
+  schemaVersion: 1
+  kind: 'openmontage-project-backup'
+  id: string
+  projectId: string
+  title: string
+  pipeline: string
+  engineCommit: string
+  projectRevision: number
+  projectStatus: string
+  createdAt: string
+  label: string | null
+  databaseSnapshot: string
+  databaseSha256: string
+  files: OpenMontageProjectBackupFile[]
+  counts: {
+    files: number
+    totalBytes: number
+    artifacts: number
+    stages: number
+    renderOutputs: number
+    mp4Files: number
+    checkpointFiles: number
+  }
+}
+
+export interface OpenMontageProjectBackupSummary {
+  id: string
+  projectId: string
+  title: string
+  pipeline: string
+  engineCommit: string
+  projectRevision: number
+  createdAt: string
+  label: string | null
+  counts: OpenMontageProjectBackupManifest['counts']
+}
+
+export interface OpenMontageProjectRestoreResult {
+  backupId: string
+  projectId: string
+  projectRevision: number
+  restoredFiles: number
+  restoredRows: number
+  integrityVerified: true
+  preRestoreBackupId: string | null
+  restartRequired: false
+}
