@@ -732,12 +732,18 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: min(460px, 58vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }
 
 .pa-root .pa-gzh__title-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 12px;
+  row-gap: 4px;
   padding: 12px 14px;
   border: 1px solid var(--pa-border);
   border-radius: var(--pa-radius-sm);
@@ -758,20 +764,26 @@
 .pa-root .pa-gzh__title-card input {
   accent-color: var(--pa-gold);
   flex-shrink: 0;
+  margin-top: 3px;
 }
 
 .pa-root .pa-gzh__title-card-text {
+  grid-column: 2;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.5;
   color: var(--pa-text);
+  overflow-wrap: anywhere;
 }
 
 .pa-root .pa-gzh__title-card-meta {
-  margin-left: auto;
+  grid-column: 2;
+  min-width: 0;
   font-size: 11px;
+  line-height: 1.5;
   color: var(--pa-muted);
-  text-align: right;
-  flex-shrink: 0;
+  overflow-wrap: anywhere;
 }
 
 .pa-root .pa-gzh__outline {
