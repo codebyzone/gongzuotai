@@ -16,11 +16,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/paipiange/gongzuotai.git"
+    "url": "https://github.com/paipiange2/gongzuotai.git"
   },
-  "homepage": "https://github.com/paipiange/gongzuotai#readme",
+  "homepage": "https://github.com/paipiange2/gongzuotai#readme",
   "bugs": {
-    "url": "https://github.com/paipiange/gongzuotai/issues"
+    "url": "https://github.com/paipiange2/gongzuotai/issues"
   },
   "type": "module",
   "main": "./lib/index.js",

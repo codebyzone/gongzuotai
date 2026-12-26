@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:1b76c9e7-9409-5775-b8db-7fef4e2a0ef1",
+  "serialNumber": "urn:uuid:c30d3568-e2dd-5b54-9a54-9d93728c9887",
   "version": 1,
   "metadata": {
     "component": {
@@ -21,11 +21,11 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/paipiange/gongzuotai.git"
+          "url": "https://github.com/paipiange2/gongzuotai.git"
         },
         {
           "type": "website",
-          "url": "https://github.com/paipiange/gongzuotai#readme"
+          "url": "https://github.com/paipiange2/gongzuotai#readme"
         }
       ],
       "properties": [
