@@ -133,6 +133,10 @@ function buildNpmComponents(pkg) {
   }
   const components = []
   for (const item of [...byKey.values()].sort((a, b) => compareText(`${a.name}@${a.version}`, `${b.name}@${b.version}`))) {
+    // Platform-specific optional binaries differ by CI OS; exclude so SBOM output is reproducible.
+    if (/^(?:@esbuild\/(?:win32|linux|darwin|freebsd|android|netbsd|openbsd|sunos|aix)-|@remotion\/compositor-(?:win32|linux|darwin)|@rspack\/binding-(?:win32|linux|darwin)|@rollup\/rollup-(?:win32|linux|darwin|freebsd|android)|lightningcss-(?:win32|linux|darwin|freebsd|android))/.test(item.name)) {
+      continue
+    }
     const { license, declared } = licenseEntry(item.declared, item.name)
     const properties = [
       { name: 'dsh:distribution', value: 'npm-production-dependency' },

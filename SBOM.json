@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:c253b15f-b525-5b10-8508-6ba3d31f160e",
+  "serialNumber": "urn:uuid:d4476618-2849-50c1-a71e-c7fe724855ee",
   "version": 1,
   "metadata": {
     "component": {
@@ -1004,31 +1004,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40esbuild/win32-x64@0.28.1",
-      "name": "@esbuild/win32-x64",
-      "version": "0.28.1",
-      "scope": "required",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "purl": "pkg:npm/%40esbuild/win32-x64@0.28.1",
-      "properties": [
-        {
-          "name": "dsh:distribution",
-          "value": "npm-production-dependency"
-        },
-        {
-          "name": "cdx:npm:package:path",
-          "value": "@esbuild/win32-x64"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "pkg:npm/%40jridgewell/gen-mapping@0.3.13",
       "name": "@jridgewell/gen-mapping",
       "version": "0.3.13",
@@ -1415,39 +1390,6 @@
         {
           "name": "cdx:npm:package:path",
           "value": "@remotion/codemods"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/%40remotion/compositor-win32-x64-msvc@4.0.542",
-      "name": "@remotion/compositor-win32-x64-msvc",
-      "version": "4.0.542",
-      "scope": "required",
-      "licenses": [
-        {
-          "license": {
-            "name": "Remotion License"
-          }
-        }
-      ],
-      "purl": "pkg:npm/%40remotion/compositor-win32-x64-msvc@4.0.542",
-      "properties": [
-        {
-          "name": "dsh:distribution",
-          "value": "npm-production-dependency"
-        },
-        {
-          "name": "cdx:npm:package:path",
-          "value": "@remotion/compositor-win32-x64-msvc"
-        },
-        {
-          "name": "dsh:declared-license",
-          "value": "Unknown"
-        },
-        {
-          "name": "dsh:license-note",
-          "value": "Non-OSI Remotion License; see THIRD_PARTY_NOTICES.md"
         }
       ]
     },
@@ -1979,31 +1921,6 @@
         {
           "name": "cdx:npm:package:path",
           "value": "@remotion/zod-types"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/%40rspack/binding-win32-x64-msvc@2.3.0",
-      "name": "@rspack/binding-win32-x64-msvc",
-      "version": "2.3.0",
-      "scope": "required",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "purl": "pkg:npm/%40rspack/binding-win32-x64-msvc@2.3.0",
-      "properties": [
-        {
-          "name": "dsh:distribution",
-          "value": "npm-production-dependency"
-        },
-        {
-          "name": "cdx:npm:package:path",
-          "value": "@rspack/binding-win32-x64-msvc"
         }
       ]
     },
@@ -6978,7 +6895,6 @@
         "pkg:npm/%40babel/types@7.29.14",
         "pkg:npm/%40deepseek-ai/cordis@4.1.0",
         "pkg:npm/%40deepseek-ai/cosmokit@1.9.0",
-        "pkg:npm/%40esbuild/win32-x64@0.28.1",
         "pkg:npm/%40jridgewell/gen-mapping@0.3.13",
         "pkg:npm/%40jridgewell/remapping@2.3.5",
         "pkg:npm/%40jridgewell/resolve-uri@3.1.3",
@@ -6994,7 +6910,6 @@
         "pkg:npm/%40remotion/captions@4.0.542",
         "pkg:npm/%40remotion/cli@4.0.542",
         "pkg:npm/%40remotion/codemods@4.0.542",
-        "pkg:npm/%40remotion/compositor-win32-x64-msvc@4.0.542",
         "pkg:npm/%40remotion/effects@4.0.542",
         "pkg:npm/%40remotion/elevenlabs@4.0.542",
         "pkg:npm/%40remotion/licensing@4.0.542",
@@ -7014,7 +6929,6 @@
         "pkg:npm/%40remotion/timeline-utils@4.0.542",
         "pkg:npm/%40remotion/web-renderer@4.0.542",
         "pkg:npm/%40remotion/zod-types@4.0.542",
-        "pkg:npm/%40rspack/binding-win32-x64-msvc@2.3.0",
         "pkg:npm/%40rspack/binding@2.3.0",
         "pkg:npm/%40rspack/core@2.3.0",
         "pkg:npm/%40rspack/plugin-react-refresh@2.0.2",
