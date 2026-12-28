@@ -145,6 +145,27 @@ describe('ExportService', () => {
     expect(text).toContain('#标签')
   })
 
+  it('caps a long douyin title at 30 chars with an ellipsis', () => {
+    const title = 'B'.repeat(40)
+    const text = buildPlatformText({ title, bodyMd: '正文', tags: ['好物'] }, 'douyin')
+    expect(text.startsWith(`${'B'.repeat(30)}…`)).toBe(true)
+    expect(text).toContain('正文')
+    expect(text).toContain('#好物')
+  })
+
+  it('exports a platform package zip with adapted text, cover title, cover png and markdown', () => {
+    const service = newService()
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const result = service.exportPlatformPackage({ ...content, title: '很长的标题'.repeat(6) }, 'douyin', png)
+    expect(result.format).toBe('platform_package')
+    expect(result.fileName.endsWith('-douyin-package.zip')).toBe(true)
+    const text = readFileSync(service.resolveAbsolute(result.relativePath)).toString('utf8')
+    expect(text).toContain('封面标题.txt')
+    expect(text).toContain('-douyin-cover.png')
+    expect(text).toContain('.md')
+    expect(text).toContain('#标签')
+  })
+
   it('sanitizes illegal characters out of the file name', () => {
     const service = newService()
     const result = service.export({ ...content, title: 'a/b:c*d?' }, 'markdown')

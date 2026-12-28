@@ -46,6 +46,7 @@ import type { SpokespersonRenderer } from '../../openmontage/SpokespersonRendere
 import type { LocalizationDubRenderer } from '../../openmontage/LocalizationDubRenderer'
 import type { ReferenceAnalysisService } from '../../openmontage/ReferenceAnalysisService'
 import type { VideoProjectRepository } from '../../storage/videoProjectRepository'
+import type { CatalogService } from '../../catalogs/CatalogService'
 
 /**
  * Shared types and helpers for the Host HTTP API route modules. Kept separate
@@ -75,6 +76,8 @@ export type ApiDeps = {
   buildImageGen: () => ImageGenService
   /** Harness `llm` service (for AI inspiration suggestion). Optional. */
   llm?: LlmService
+  /** Static catalog service (prompts / Muse prompts / tool welfare) served on demand. */
+  catalogs?: CatalogService
   /** OpenMontage engine diagnostics; omitted when the openmontage feature flag is off. */
   openmontageEngine?: EngineManager
   /** Explicit opt-in OpenMontage installer; omitted when the feature flag is off. */

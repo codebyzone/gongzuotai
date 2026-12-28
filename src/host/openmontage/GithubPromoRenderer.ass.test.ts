@@ -16,8 +16,8 @@ function extractionFixture(): OpenMontageGithubPromoExtraction {
           durationSec: 3,
           titleZh: '拍片哥工作台（paipiange） / Paipiange Workbench',
           titleEn: 'Paipiange Workbench',
-          subtitleZh: 'paipiange/gongzuotai · v0.5.3 · 许可证 MIT',
-          subtitleEn: 'paipiange/gongzuotai · v0.5.3 · License MIT',
+          subtitleZh: 'paipiange2/gongzuotai · v0.5.3 · 许可证 MIT',
+          subtitleEn: 'paipiange2/gongzuotai · v0.5.3 · License MIT',
         },
         {
           id: 'scene-2',

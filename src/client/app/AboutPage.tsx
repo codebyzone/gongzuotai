@@ -113,13 +113,13 @@ export function AboutPage({ onToast }: {
       <section className="pa-panel pa-about-panel">
         <SectionHeading title="关于作者" />
         <p className="pa-about-text">
-          “拍片哥”是本站创作者的公开网络昵称，GitHub 账号为 paipiange。“拍片哥AI”则是其内容与工具网站的名称，两者相互印证、明确区分。
+          “拍片哥”是本站创作者的公开网络昵称，GitHub 账号为 paipiange2。“拍片哥AI”则是其内容与工具网站的名称，两者相互印证、明确区分。
         </p>
         <p className="pa-about-text">
           作者关注 Go 开发、AI 图像创作与实用开源工具，代表开源项目包括
           <button type="button" className="pa-about-inline-link" onClick={() => openExternal(`${SITE_URL}/nvzhuang_detail.html`)}>拍片哥女装（nvzhuang）</button>
           与
-          <button type="button" className="pa-about-inline-link" onClick={() => openExternal('https://github.com/paipiange/ai-pose-gallery-zh')}>AI 姿势参考图库（ai-pose-gallery-zh）</button>
+          <button type="button" className="pa-about-inline-link" onClick={() => openExternal('https://github.com/paipiange2/ai-pose-gallery-zh')}>AI 姿势参考图库（ai-pose-gallery-zh）</button>
           。了解完整的作者介绍、项目细节与常见问题解答，请访问作者专属主页。
         </p>
         <div className="pa-about-actions">
@@ -132,7 +132,7 @@ export function AboutPage({ onToast }: {
       <section className="pa-panel pa-about-panel">
         <SectionHeading title="开源项目（GitHub）" />
         <p className="pa-about-text">
-          以下为作者 GitHub（paipiange）公开仓库按 Star 数排序的前 {githubProjects.length} 项，数据由 GitHub CLI 同步于 {githubProjectsMeta.generatedAt}。有站内页的仓库优先跳{' '}
+          以下为作者 GitHub（paipiange2）公开仓库按 Star 数排序的前 {githubProjects.length} 项，数据由 GitHub CLI 同步于 {githubProjectsMeta.generatedAt}。有站内页的仓库优先跳{' '}
           <button type="button" className="pa-about-inline-link" onClick={() => openExternal(SITE_URL)}>
             paipiange.com
           </button>
@@ -238,7 +238,7 @@ export function AboutPage({ onToast }: {
           <button type="button" className="pa-secondary-button" onClick={() => openExternal('https://x.com/paipiange')}>
             <XLogo aria-hidden="true" size={16} />X (Twitter)
           </button>
-          <button type="button" className="pa-secondary-button" onClick={() => openExternal('https://github.com/paipiange')}>
+          <button type="button" className="pa-secondary-button" onClick={() => openExternal('https://github.com/paipiange2')}>
             <GithubLogo aria-hidden="true" size={16} />GitHub
           </button>
         </div>

@@ -11,11 +11,18 @@ env:
 
 jobs:
   test:
-    name: Typecheck + Test + Build
-    runs-on: ubuntu-latest
+    name: Typecheck + Test + Build (${{ matrix.os }} / Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [20, 22]
+        include:
+          - os: ubuntu-latest
+            node-version: 20
+          - os: ubuntu-latest
+            node-version: 22
+          - os: windows-latest
+            node-version: 22
     steps:
       - uses: actions/checkout@v4
 
@@ -44,12 +51,25 @@ jobs:
       - name: Verify SBOM is up to date
         run: pnpm sbom:check
 
-      - name: Ensure FFmpeg is available for local render tests
+      - name: Privacy, secrets and CSS namespace check
+        run: pnpm check:privacy
+
+      - name: Ensure FFmpeg is available for local render tests (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y ffmpeg
           fi
+
+      - name: Ensure FFmpeg is available for local render tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
 
       - name: Typecheck
         run: pnpm typecheck
@@ -60,18 +80,8 @@ jobs:
       - name: Build plugin
         run: pnpm build
 
-      - name: Verify client bundle is a single chunk
-        run: |
-          test -f lib/client.js
-          test -f lib/index.js
-          test -f lib/index.d.ts
-          # 单一 chunk 契约：client.js 不得包含动态 import 拆分
-          if grep -q "import(" lib/client.js; then
-            echo "::error::client.js contains dynamic import (code splitting)"
-            exit 1
-          fi
-          # footer 必须返回干净的 { name, inject, apply }
-          grep -q "return { name, inject, apply }" lib/client.js
+      - name: Verify plugin bundle, single-chunk contract and dataset artifacts
+        run: pnpm check:bundle
 
       - name: Dry-run pack
         run: npm pack --dry-run

@@ -979,7 +979,7 @@ describe('OpenMontageStageQueue', () => {
       cpuCount: () => 4,
       loadAverage: () => 0.2,
     })
-    let nowMs = Date.now() + 500
+    let nowMs = Date.now() + 3000
     const runner = createRunner(async ({ input, onEvent }) => {
       onEvent({
         projectId: input.projectId,

@@ -132,7 +132,7 @@ const OPTIONS = { lookupAsset: (id: string) => ASSETS[id] ?? null }
 
 function baseInput(overrides: Partial<BuildGithubPromoImportInput> = {}): BuildGithubPromoImportInput {
   return {
-    repoUrl: 'https://github.com/paipiange/gongzuotai',
+    repoUrl: 'https://github.com/paipiange2/gongzuotai',
     version: '0.5.3',
     readme: ZH_README,
     screenshots: [{ assetId: 'asset-shot-1', source: '工作台首页实拍（v0.5.3）', caption: '首页导航' }],
@@ -162,10 +162,10 @@ describe('buildGithubPromoImport', () => {
     expect(extraction).toMatchObject({
       version: '1.0',
       repo: {
-        repoUrl: 'https://github.com/paipiange/gongzuotai',
-        owner: 'paipiange',
+        repoUrl: 'https://github.com/paipiange2/gongzuotai',
+        owner: 'paipiange2',
         name: 'gongzuotai',
-        fullName: 'paipiange/gongzuotai',
+        fullName: 'paipiange2/gongzuotai',
       },
       projectTitle: '拍片哥工作台',
       projectTitleEn: 'Paipiange Workbench',
@@ -270,7 +270,7 @@ describe('buildGithubPromoImport', () => {
 
     expect(source).toMatchObject({
       type: 'github',
-      id: 'github:paipiange/gongzuotai',
+      id: 'github:paipiange2/gongzuotai',
       revision: 1,
       status: 'available',
       license: {
@@ -309,7 +309,7 @@ describe('buildGithubPromoImport', () => {
       missingSceneIds: ['scene-feature-1', 'scene-feature-2', 'scene-feature-3'],
     })
     expect(extraction.features.every((feature) => feature.textZh !== null && feature.textEn === null)).toBe(true)
-    expect(extraction.projectTitleEn).toBe('paipiange/gongzuotai')
+    expect(extraction.projectTitleEn).toBe('paipiange2/gongzuotai')
     expect(extraction.warnings.join('\n')).toContain('英文与双语字幕版本不可用')
     expect(source.text?.language).toBe('zh-CN')
   })
@@ -333,7 +333,7 @@ describe('buildGithubPromoImport', () => {
     })
     expect(extraction.languages.bilingual.available).toBe(false)
     expect(extraction.warnings.join('\n')).toContain('仅英文版本可渲染')
-    expect(extraction.projectTitle).toBe('gongzuotai v0.5.3 宣传片（paipiange/gongzuotai）')
+    expect(extraction.projectTitle).toBe('gongzuotai v0.5.3 宣传片（paipiange2/gongzuotai）')
   })
 
   it('rejects malformed repo URLs and versions', () => {
@@ -396,7 +396,7 @@ describe('buildGithubPromoImport', () => {
     expect(undeclared.extraction.warnings.join('\n')).toContain('未识别到许可证')
     expect(undeclared.source.license).toMatchObject({
       licenseStatus: 'not_declared',
-      attribution: 'https://github.com/paipiange/gongzuotai',
+      attribution: 'https://github.com/paipiange2/gongzuotai',
     })
     expect(undeclared.source.license?.license).toBeUndefined()
   })

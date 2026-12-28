@@ -93,7 +93,7 @@ export interface GeneratedImageResult {
   sizeBytes: number
 }
 
-export type GenerationOriginKind = 'studio' | 'template' | 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse'
+export type GenerationOriginKind = 'studio' | 'template' | 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse' | 'ecom'
 
 /** Stable resume contract persisted with every generation task. Never contains credentials or image data URLs. */
 export interface GenerationOrigin {
@@ -129,7 +129,7 @@ export interface InspirationRecord {
   createdAt: string
 }
 
-export type PublishPlatform = 'wechat' | 'xiaohongshu' | 'zhihu' | 'toutiao' | 'other'
+export type PublishPlatform = 'wechat' | 'xiaohongshu' | 'douyin' | 'zhihu' | 'toutiao' | 'other'
 export type PublishStatus = 'draft' | 'ready' | 'exported' | 'published'
 
 export interface PublishItem {

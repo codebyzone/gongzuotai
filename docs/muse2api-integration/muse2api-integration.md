@@ -2,11 +2,11 @@
 
 > 交付对象：Codex / DeepSeek Harness / 其他编程 Agent。本文是待实施的工程规范，不代表功能已开发完成。
 >
-> 目标仓库：https://github.com/paipiange/gongzuotai
+> 目标仓库：https://github.com/paipiange2/gongzuotai
 >
 > 基线：`main`，`8e00569808b6e91868759c678986c1a9015e5e`，v0.4.0，提交时间 2026-12-11 21:48（UTC+8）。
 >
-> 上游服务：https://github.com/paipiange/muse2api ，以本次读取到的 README、`app.py` 为接口参考。实施前重新确认两个仓库 HEAD 和实际服务版本，记录 SHA，不盲目覆盖后续变更。
+> 上游服务：https://github.com/paipiange2/muse2api ，以本次读取到的 README、`app.py` 为接口参考。实施前重新确认两个仓库 HEAD 和实际服务版本，记录 SHA，不盲目覆盖后续变更。
 
 ## 0. 给编程 Agent 的实施指令
 
@@ -456,12 +456,12 @@ pnpm release
 
 ## 16. 参考资料与本方案限制
 
-- 工作台基线：https://github.com/paipiange/gongzuotai/commit/8e00569808b6e91868759c678986c1a9015e5e
-- 工作台约束：https://github.com/paipiange/gongzuotai/blob/8e00569808b6e91868759c678986c1a9015e5e/AGENTS.md
-- 工作台图片 Provider：https://github.com/paipiange/gongzuotai/blob/8e00569808b6e91868759c678986c1a9015e5e/src/host/imagegen/OpenAICompatImageProvider.ts
-- 工作台队列：https://github.com/paipiange/gongzuotai/blob/8e00569808b6e91868759c678986c1a9015e5e/src/host/queue/generationHandlers.ts
-- Muse2API README：https://github.com/paipiange/muse2api/blob/main/README.md
-- Muse2API 实际路由：https://github.com/paipiange/muse2api/blob/main/app.py
+- 工作台基线：https://github.com/paipiange2/gongzuotai/commit/8e00569808b6e91868759c678986c1a9015e5e
+- 工作台约束：https://github.com/paipiange2/gongzuotai/blob/8e00569808b6e91868759c678986c1a9015e5e/AGENTS.md
+- 工作台图片 Provider：https://github.com/paipiange2/gongzuotai/blob/8e00569808b6e91868759c678986c1a9015e5e/src/host/imagegen/OpenAICompatImageProvider.ts
+- 工作台队列：https://github.com/paipiange2/gongzuotai/blob/8e00569808b6e91868759c678986c1a9015e5e/src/host/queue/generationHandlers.ts
+- Muse2API README：https://github.com/paipiange2/muse2api/blob/main/README.md
+- Muse2API 实际路由：https://github.com/paipiange2/muse2api/blob/main/app.py
 
 本方案根据前次 GitHub 目录树和关键源码读取整理，尚未修改或编译任何仓库。Muse2API 的具体实例版本、能力、尺寸/时长支持、视频参考素材效果、DSH Desktop/Go 版本兼容及真实账号的生成效果均须联调验证。Muse2API 代码使用 MIT 许可证不等于获得 Muse 商业服务的无限使用、转售或其他授权。
 

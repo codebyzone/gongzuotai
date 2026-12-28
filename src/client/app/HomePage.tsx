@@ -1,7 +1,7 @@
 import { ArrowRight, ArrowSquareOut, CaretRight, CopySimple, Crosshair, FileText, GithubLogo, Shuffle, Sparkle } from '@phosphor-icons/react'
 import { useMemo } from 'react'
 
-const HOME_GITHUB_REPO_URL = 'https://github.com/paipiange/gongzuotai'
+const HOME_GITHUB_REPO_URL = 'https://github.com/paipiange2/gongzuotai'
 import { categoryPills, inspirations, quickActions, type PageId, type QuickAction, type StudioId } from './data'
 import type { CreationRecord } from './workspaceStore'
 import { assetUrl } from './hostClient'
@@ -128,7 +128,7 @@ export function HomePage({
                 title={`打开开源仓库：${HOME_GITHUB_REPO_URL}`}
               >
                 <GithubLogo aria-hidden="true" size={16} weight="duotone" />
-                <span>GitHub · paipiange/gongzuotai</span>
+                <span>GitHub · paipiange2/gongzuotai</span>
                 <ArrowSquareOut aria-hidden="true" size={14} />
               </button>
             </>

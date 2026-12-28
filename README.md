@@ -1,6 +1,6 @@
 # 拍片哥工作台（paipiange）
 
-[![CI](https://github.com/paipiange/gongzuotai/actions/workflows/ci.yml/badge.svg)](https://github.com/paipiange/gongzuotai/actions/workflows/ci.yml)
+[![CI](https://github.com/paipiange2/gongzuotai/actions/workflows/ci.yml/badge.svg)](https://github.com/paipiange2/gongzuotai/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![npm](https://img.shields.io/npm/v/dsh-paipiange.svg)](https://www.npmjs.com/package/dsh-paipiange)
 [![官网](https://img.shields.io/badge/官网-paipiange.com-d4a24c)](https://paipiange.com)
@@ -15,7 +15,7 @@
 GitHub 访问不便时，可通过夸克网盘获取源码压缩包：
 
 - 夸克网盘：[gongzuotai 源码压缩包](https://pan.quark.cn/s/133dc99621de)
-- 插件安装包（tgz）见 [Releases](https://github.com/paipiange/gongzuotai/releases)
+- 插件安装包（tgz）见 [Releases](https://github.com/paipiange2/gongzuotai/releases)
 
 ## 快速开始
 
@@ -25,11 +25,11 @@ GitHub 访问不便时，可通过夸克网盘获取源码压缩包：
 
 ```bash
 # 先启动并退出一次 Harness，初始化 desktop profile；再按 docs/install.md 配置 pnpm 11 的 esbuild 构建允许
-dsh plugin --profile desktop add dsh-paipiange@0.5.3
+dsh plugin --profile desktop add dsh-paipiange@0.5.5
 ```
 
 也可在 Harness 插件市场（Plugin Market）搜索 `dsh-paipiange` 一键安装，或手动在 profile 的
-`package.json` 声明 `"dsh-paipiange": "0.5.3"` 并把 `dsh-paipiange` 加入 `dsh.profile.bundles`。
+`package.json` 声明 `"dsh-paipiange": "0.5.5"` 并把 `dsh-paipiange` 加入 `dsh.profile.bundles`。
 
 > 新机器使用 Harness 内置 pnpm 11 时，`@remotion/bundler` 依赖的 `esbuild` 构建脚本默认被拦截，
 > 会报 `ERR_PNPM_IGNORED_BUILDS`；请先在 `~/.dsh/profiles/desktop/pnpm-workspace.yaml` 增加
@@ -37,7 +37,7 @@ dsh plugin --profile desktop add dsh-paipiange@0.5.3
 
 > ⚠️ **四个必踩的坑，务必规避：**
 >
-> **1. 一定要钉版本号 `@0.5.3`，不要裸包名或 `^0.2.0`。** pnpm 的 `minimumReleaseAge`
+> **1. 一定要钉版本号 `@0.5.5`，不要裸包名或 `^0.2.0`。** pnpm 的 `minimumReleaseAge`
 > （默认 24 小时）会过滤「发布不足 24 小时」的版本，裸包名/范围会静默回退到旧版
 > （0.2.0~0.2.3 的 `better-sqlite3` 是强依赖，缺 Python 时触发 `node-gyp` 编译失败）。
 > 只有 0.2.6+ 彻底移除了 better-sqlite3 依赖（vendor 内置二进制），安装期零编译。
@@ -52,7 +52,7 @@ dsh plugin --profile desktop add dsh-paipiange@0.5.3
 > 与 dsh 按 entry 名「paipiange」对账时 id 错配，会导致侧边栏 tab 不显示、插件无描述。
 > 请优先安装 `dsh-paipiange`（id 与包名一致，正常显示）。
 >
-> **4. 旧版已 deprecate，但挡不住 minimumReleaseAge 门控，还是得钉 `@0.5.3`。**
+> **4. 旧版已 deprecate，但挡不住 minimumReleaseAge 门控，还是得钉 `@0.5.5`。**
 >
 > 若希望裸包名也能始终装到最新版，可在 Harness profile 的 `pnpm-workspace.yaml` 关闭
 > 发布年龄门控：
@@ -77,7 +77,7 @@ OpenMontage 引擎（隔离 Node/Python/Remotion 与本地渲染）按平台开�
 
 ```bash
 # 1. 克隆并安装依赖
-git clone https://github.com/paipiange/gongzuotai.git
+git clone https://github.com/paipiange2/gongzuotai.git
 cd gongzuotai
 pnpm install
 
@@ -100,16 +100,17 @@ bash scripts/deploy.sh
 - **手绘漫画工坊**：支持文字、图片、图文一键生成中文手绘漫画，内置 12 款画风预设与自定义画风管理、分镜编辑、中文排版合成、ZIP 导出与公众号草稿同步，并支持在线生图、ComfyUI 自定义工作流映射及本地生图串行队列（`SerialGate`）。
 - **专属童话书工坊**：4 步引导创建、6 款本地主题封面、角色参考图锁定、全屏灯箱、翻页阅读器、双语翻译、本地/在线/自定义 HTTP TTS 配音、离线有声包及图文合成 PNG/PDF/HTML/ZIP 导出。
 - **公众号创作工坊**：从选题到排版质检的公众号长文一站式创作（九节点流水线、手动审核闸、乐观锁编辑、9 项质检、三套排版主题、ZIP 导出与公众号草稿同步），复用现有模型与生图后端，无需安装 Python。内置「**卡神**」（`khazix`）与「**卡神和拍片哥综合**」（`khazix-paipiange`）两套独立写作风格（含篇幅档位、公开资料解读 / 已有真实实测素材证据模式、五类文章原型、四层风格质检、新建版本风格切换与同素材多风格对比），方法论参考开源项目 [KKKKhazix/khazix-skills](https://github.com/KKKKhazix/khazix-skills)（MIT License，`Copyright (c) 2026 数字生命卡兹克`），MIT 许可证与固化规则随包保留在 `engines/writing-styles/khazix/`。
+- **电商带货工坊**：内置 18 大电商视觉出图工具（含 4 款本机 Canvas 零成本中文精准合成：卖点图、大促海报、9:16 抖音封面、商详参数卡）与多模型套图/试穿/场景/白底批量队列，直接复用「设置中心 → 后端管理」已配置的图片/文字 API、Muse2API 与 ComfyUI；支持商品卖点档案库（SQLite 持久化 + JSON 导入导出 + AI 提炼）、AI 3 版带货口播脚本与 3 秒钩子矩阵、合规词本地预检；成图自动入库并持久保留最近 60 条画廊记录，可一键存为创作记录、加入发布管理（自动推断小红书/抖音）或把脚本送入视频工坊新建项目。
 - **模板中心、提示词库与素材库**：模板中心支持两步确认删除模板并即时同步首页；提示词库内置 1,686 条公开图片提示词（含 GPT-Image-2 案例分类），支持一键带入图像工作台；首页轮播与素材库支持 `Ctrl+V` 粘贴传图。
 - **工具羊毛与关于页**：内置软件/网站/福利聚合页与「关于」页，支持 GitHub 仓库夸克网盘下载及限制仓库彩蛋解锁。
 - **自定义 TTS 与多后端管理**：设置中心支持多模型后端配置、ChatGPT2API 号池预设，以及 OpenAI 兼容 / 自定义 HTTP TTS 语音后端配置与连通性测试。
-- **OpenMontage 视频工坊（AI 视频工坊）**：在 `AI 视频工坊` 中提供从研究简报、创意方案与人工审批、剧本/分镜/素材、剪辑/字幕/音轨到本地渲染合成、成片质检与交付导出/素材库入库的完整流水线；支持隔离引擎安装/取消/恢复/升级/回滚、项目固定版本、项目级一致性备份恢复与安全卸载，以及 GitHub 宣传片、参考视频分析、产品演示、动画、电影短片/混合/纪录片、长视频/播客切片、口播/数字人、视频翻译与配音、批量生产、系列与模板库、高级本地多比例输出；并联动公众号工坊、手绘漫画、童话书与爆款文章创建视频草稿。详见 [OpenMontage 使用教程](./docs/openmontage/USER_GUIDE.md)。
+- **OpenMontage 视频工坊（AI 视频工坊）**：在 `AI 视频工坊` 中提供从研究简报、创意方案与人工审批、剧本/分镜/素材、剪辑/字幕/音轨到本地渲染合成、成片质检与交付导出/素材库入库的完整流水线；支持隔离引擎安装/取消/恢复/升级/回滚、项目固定版本、项目级一致性备份恢复与安全卸载，以及 GitHub 宣传片、参考视频分析、产品演示、动画、电影短片/混合/纪录片、长视频/播客切片、口播/数字人、视频翻译与配音、批量生产、系列与模板库、高级本地多比例输出；并联动公众号工坊、手绘漫画、童话书、爆款文章与电商带货工坊创建视频草稿；长视频/播客切片与视频翻译入口支持本机离线 Whisper 转写（`faster-whisper`/`openai-whisper`/`whisper-cli`），Windows 可用 `scripts/setup-local-asr.ps1` 一键安装检测（见 [安装文档](./docs/install.md)）。详见 [OpenMontage 使用教程](./docs/openmontage/USER_GUIDE.md)。
 - **Muse2API 集成（v0.5.0）**：新增「Muse 创作」中心（文生图 / 图生图 / 文生视频 / 图生视频 + 纯文本对话），并将 Muse 图片/视频后端接入公众号工坊配图、手绘漫画分镜、专属童话书插画（私有素材需作品内明确授权）与素材库「发送到 Muse 图生视频」；密钥只存本机 Host，配置教程见下方「Muse2API 后端配置」。
 - **爆款文章（RedFox）**：侧栏「运营与发现」新增爆款文章入口，支持全网聚合热点与分平台热榜（快手 / 抖音 / 微博 / 百度 / B站 / 知乎 / 今日头条；小红书因上游数据异常暂未展示），数据仅保存在本机 SQLite 缓存；浏览、搜索、首页组件与公众号工坊的「爆款文章」来源一律只读缓存、绝不自动扣费，刷新与测试必须用户确认且受每日调用预算保护；支持收藏选题、备注与一键转为公众号创作项目（幂等，不自动生成/配图/同步微信）；新增「爆款搜索」栏目：按公众号 / 小红书平台、时间范围（近 1/7/30 天或指定起始日）与关键词（可留空）搜索爆款文章，每次查询与小红书翻页按调用计费且须确认、结果仅本次展示不写入缓存，支持分页、相关搜索词与 CSV/JSON 导出；新增「爆款榜单」栏目：公众号（10W+ 阅读 / 原创爆款 / 综合实力 / 阅读增长 / 头条增长）与小红书（日榜 / 七日榜 / 黑马榜）8 张榜单，只读本地缓存、首次加载与刷新须确认计费；账号二级视图支持公众号 / 小红书账号搜索与作品列表（按调用计费且须确认）；榜单与作品条目可「存为灵感」沉淀到灵感中心「热点收藏」，同一来源幂等去重；新增「内容拆解」面板：公众号单篇全文 / 小红书笔记详情（评论抓取与视频转文字入口暂隐藏），支持一键转公众号工坊；首页「创作灵感」卡片新增跳转爆款文章按钮，所有二次确认弹窗支持 Enter 快捷确认。配置与费用说明见下方「爆款文章（RedFox）数据源」。
 - 页面导航、侧栏折叠、移动抽屉、搜索、灵感切换、Toast、表单校验反馈、375px 至桌面宽度响应式适配、键盘焦点与减少动画支持。
 - 首页最近创作、创作记录搜索、继续编辑、归档、恢复与永久删除；手动草稿复制与 Markdown 导出，未配置模型时不伪造 AI 结果。
-- 本地待发布清单和基于真实草稿状态的数据统计；发布管理保存操作历史、微信 `media_id`、失败原因、重试次数、状态刷新、版本快照与发布前检查。
-- Host 侧 SQLite v14 schema（支持从 `v0.3.13` 等旧库无损自动迁移）、跨平台私有数据目录、持久化生成队列（跨页面/重启继续、并发限制、暂停/继续/取消、指数退避重试）与一致性备份恢复。
+- 本地待发布清单和基于真实草稿状态的数据统计；发布管理保存操作历史、微信 `media_id`、失败原因、重试次数、状态刷新、版本快照与发布前检查；支持公众号 / 小红书 / 抖音 / 知乎 / 头条号平台适配文案、标题长度适配、共享合规词预检，并可为小红书（3:4）/抖音（9:16）生成暖棕金文字封面与适配文案 ZIP 导出包。
+- Host 侧 SQLite v39 schema（支持从 `v0.3.13` 等旧库无损自动迁移）、跨平台私有数据目录、持久化生成队列（跨页面/重启继续、并发限制、暂停/继续/取消、指数退避重试）与一致性备份恢复。
 - 真实插件 `apply()` 端到端回归覆盖 Harness 鉴权、路由、SQLite 迁移、生成队列重启恢复、童话书与手绘漫画完整链路，以及公众号创作工坊流水线冒烟测试（九节点推进、手动审核、乐观锁、暂停恢复、失败重试）。
 
 ## OpenMontage 视频工坊（AI 视频工坊）
@@ -199,10 +200,10 @@ bash scripts/deploy.sh
 
 ## Muse2API 后端配置
 
-[Muse2API](https://github.com/paipiange/muse2api) 是部署在用户自己机器（或自有服务器）上的开源多模态网关，工作台把它当作一类可选后端接入。所有请求由 Host 发送，密钥不进入浏览器代码。
+[Muse2API](https://github.com/paipiange2/muse2api) 是部署在用户自己机器（或自有服务器）上的开源多模态网关，工作台把它当作一类可选后端接入。所有请求由 Host 发送，密钥不进入浏览器代码。
 
 > **说明**：Muse2API 是独立运行的服务器代码，本插件只是它的客户端，不包含、也不托管服务端。获取方式：
-> - **服务端源码**：[github.com/paipiange/muse2api](https://github.com/paipiange/muse2api)（可 Fork 后按仓库说明自行部署）
+> - **服务端源码**：[github.com/paipiange2/muse2api](https://github.com/paipiange2/muse2api)（可 Fork 后按仓库说明自行部署）
 > - **一键安装 exe 与工作台源码**：[夸克网盘](https://pan.quark.cn/s/45db6a9f9140)
 
 1. **部署服务**：按 Muse2API 仓库说明在本机或自有服务器启动服务，默认监听 `http://127.0.0.1:18610`。本地服务不必暴露到公网；若使用反代，请配置 HTTPS 并限制来源。
@@ -305,8 +306,8 @@ AI 视频工坊接入 OpenMontage 本地知识视频流水线：先在「设置�
 
 <a href="https://www.star-history.com/?repos=paipiange%2Fgongzuotai&type=date&legend=top-left">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=paipiange/gongzuotai&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=paipiange/gongzuotai&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=paipiange/gongzuotai&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=paipiange2/gongzuotai&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=paipiange2/gongzuotai&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=paipiange2/gongzuotai&type=date&legend=top-left" />
  </picture>
 </a>

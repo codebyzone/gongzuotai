@@ -42,6 +42,7 @@ import {
   exportCreation,
   exportForPlatform,
   exportPlatformText,
+  exportPlatformPackage,
   getAssetStorage,
   getPublishDetail,
   listAssets,
@@ -81,6 +82,7 @@ import {
   type Backend,
 } from './hostClient'
 import { buildWechatArticleHtml, buildWechatArticlePlainText } from './wechatHtml'
+import { renderPublishCover } from './publishCover'
 import { processImage } from './imageProcessing'
 import { MUSE_PROMPT_MAX_LENGTH, resolveMusePromptApply, type MusePromptEntry } from './museStudio/promptCatalog/catalog'
 import { MusePromptPicker } from './museStudio/promptCatalog/MusePromptPicker'
@@ -90,6 +92,7 @@ type ToastTone = 'info' | 'success' | 'warning'
 const PLATFORM_LABELS: Record<PublishPlatform, string> = {
   wechat: '公众号',
   xiaohongshu: '小红书',
+  douyin: '抖音',
   zhihu: '知乎',
   toutiao: '头条号',
   other: '其他',
@@ -99,6 +102,7 @@ const PLATFORM_LABELS: Record<PublishPlatform, string> = {
 const PLATFORM_PUBLISH_URL: Partial<Record<PublishPlatform, string>> = {
   wechat: 'https://mp.weixin.qq.com/',
   xiaohongshu: 'https://creator.xiaohongshu.com/publish/publish',
+  douyin: 'https://creator.douyin.com/creator-micro/content/upload',
   zhihu: 'https://zhuanlan.zhihu.com/write',
   toutiao: 'https://mp.toutiao.com/profile_v4/graphic/publish',
 }
@@ -113,6 +117,7 @@ function publishActionLabel(action: string): string {
   const labels: Record<string, string> = {
     export: '按平台导出',
     delivery_bundle: '导出交付包',
+    platform_package: '导出封面文案包',
     comic_export: '导出漫画贴图包',
     wechat_draft: '同步微信公众号草稿',
     status_refresh: '刷新发布状态',
@@ -945,6 +950,35 @@ export function PublishQueuePage({ creations, onOpen, onToast }: {
     }
   }
 
+  const downloadPlatformPackage = async (item: PublishItem) => {
+    const creation = creationById.get(item.creationId)
+    if (!creation) return
+    try {
+      let coverPng: Blob | null = null
+      if (item.platform === 'xiaohongshu' || item.platform === 'douyin') {
+        coverPng = await renderPublishCover({
+          platform: item.platform,
+          title: creation.title,
+          body: creation.content || creation.topic || '',
+          tags: creation.tags ?? [],
+          footer: '拍片哥工作台',
+        })
+      }
+      const blob = await exportPlatformPackage(item.creationId, item.platform, coverPng, item.id)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      const safe = creation.title.trim().replace(/[\\/:*?"<>|#\s]+/g, '-').replace(/-+/g, '-').slice(0, 40) || 'paipiange'
+      anchor.download = `${safe}-${item.platform}-package.zip`
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      onToast(`已导出「${PLATFORM_LABELS[item.platform]}」封面与文案适配包`, 'success')
+      void refresh()
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '封面文案包导出失败', 'warning')
+    }
+  }
+
   const copyPlatform = async (item: PublishItem) => {
     try {
       const text = await exportPlatformText(item.creationId, item.platform, item.id)
@@ -1153,6 +1187,11 @@ export function PublishQueuePage({ creations, onOpen, onToast }: {
                   {creation && (
                     <button type="button" className="pa-secondary-button" onClick={() => void downloadDeliveryBundle(item)}>
                       <Stack aria-hidden="true" size={15} />导出交付包
+                    </button>
+                  )}
+                  {creation && (item.platform === 'xiaohongshu' || item.platform === 'douyin') && (
+                    <button type="button" className="pa-secondary-button" data-testid="publish-platform-package-btn" onClick={() => void downloadPlatformPackage(item)}>
+                      <ImageSquare aria-hidden="true" size={15} />导出封面+文案包
                     </button>
                   )}
                   {creation && item.platform === 'wechat' && (

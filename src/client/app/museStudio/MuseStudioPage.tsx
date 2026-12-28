@@ -109,7 +109,7 @@ const PHASE_LABELS: Record<string, string> = {
 }
 
 const MUSE2API_ABOUT_LINKS = [
-  { key: 'github', label: '服务端源码（GitHub，可 Fork）', url: 'https://github.com/paipiange/muse2api' },
+  { key: 'github', label: '服务端源码（GitHub，可 Fork）', url: 'https://github.com/paipiange2/muse2api' },
   { key: 'quark', label: '一键安装 exe 与工作台源码（夸克网盘）', url: 'https://pan.quark.cn/s/61599daa3e9b' },
 ] as const
 

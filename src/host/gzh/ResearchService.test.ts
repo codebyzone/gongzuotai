@@ -49,7 +49,7 @@ describe('githubRepoOf', () => {
       owner: 'lukaizj', repo: 'gzh-article-pipeline',
     })
     expect(githubRepoOf(new URL('https://github.com/owner/repo/'))).toEqual({ owner: 'owner', repo: 'repo' })
-    expect(githubRepoOf(new URL('https://github.com/paipiange/gongzuotai.git'))).toEqual({ owner: 'paipiange', repo: 'gongzuotai' })
+    expect(githubRepoOf(new URL('https://github.com/paipiange2/gongzuotai.git'))).toEqual({ owner: 'paipiange2', repo: 'gongzuotai' })
   })
 
   it('忽略组织/话题/特性页与深层路径', () => {
@@ -112,13 +112,13 @@ describe('fetchSourcePage', () => {
           headers: { 'content-type': 'application/json' },
         })
       }
-      if (url === 'https://github.com/paipiange/gongzuotai') {
+      if (url === 'https://github.com/paipiange2/gongzuotai') {
         return new Response(
-          `<!DOCTYPE html><html><head><title>paipiange/gongzuotai</title><meta property="og:description" content="拍片哥工作台：本地优先的多端自媒体创作工作台"></head><body><p>本地优先的一站式创作工作台，支持公众号与漫画创作。</p></body></html>`,
+          `<!DOCTYPE html><html><head><title>paipiange2/gongzuotai</title><meta property="og:description" content="拍片哥工作台：本地优先的多端自媒体创作工作台"></head><body><p>本地优先的一站式创作工作台，支持公众号与漫画创作。</p></body></html>`,
           { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
         )
       }
-      if (url.includes('raw.githubusercontent.com/paipiange/gongzuotai/HEAD/README.md')) {
+      if (url.includes('raw.githubusercontent.com/paipiange2/gongzuotai/HEAD/README.md')) {
         return new Response('# 拍片哥工作台\n\n一站式公众号、手绘漫画与童话书本地创作工具。', {
           status: 200,
           headers: { 'content-type': 'text/plain; charset=utf-8' },
@@ -126,8 +126,8 @@ describe('fetchSourcePage', () => {
       }
       return new Response('not found', { status: 404 })
     }))
-    const page = await fetchSourcePage('https://github.com/paipiange/gongzuotai')
-    expect(page.title).toBe('paipiange/gongzuotai')
+    const page = await fetchSourcePage('https://github.com/paipiange2/gongzuotai')
+    expect(page.title).toBe('paipiange2/gongzuotai')
     expect(page.siteName).toBe('GitHub')
     expect(page.excerpt).toContain('拍片哥工作台')
     expect(page.text).toContain('一站式公众号、手绘漫画与童话书本地创作工具')
@@ -136,7 +136,7 @@ describe('fetchSourcePage', () => {
   it('GitHub API 与主页均返回 403 时仍可通过 raw README 降级成功', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
       const url = String(input)
-      if (url.includes('raw.githubusercontent.com/paipiange/gongzuotai/HEAD/README.md')) {
+      if (url.includes('raw.githubusercontent.com/paipiange2/gongzuotai/HEAD/README.md')) {
         return new Response('# 拍片哥工作台\n\n支持公众号三写作风格与一键同步草稿箱。', {
           status: 200,
           headers: { 'content-type': 'text/plain; charset=utf-8' },
@@ -144,8 +144,8 @@ describe('fetchSourcePage', () => {
       }
       return new Response('forbidden', { status: 403, headers: { 'content-type': 'text/html' } })
     }))
-    const page = await fetchSourcePage('https://github.com/paipiange/gongzuotai')
-    expect(page.title).toBe('paipiange/gongzuotai')
+    const page = await fetchSourcePage('https://github.com/paipiange2/gongzuotai')
+    expect(page.title).toBe('paipiange2/gongzuotai')
     expect(page.text).toContain('支持公众号三写作风格与一键同步草稿箱')
   })
 })

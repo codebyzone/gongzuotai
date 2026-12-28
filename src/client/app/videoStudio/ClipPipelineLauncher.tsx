@@ -11,6 +11,7 @@ import {
 } from '../hostClient'
 import type { ToastState } from '../primitives'
 import { createClientRequestId } from './videoStudioModel'
+import { LocalAsrExtractBar } from './LocalAsrExtractBar'
 
 const PIPELINE_OPTIONS: Array<{ value: OpenMontageClipPipeline; label: string }> = [
   { value: 'clip-factory', label: 'clip-factory（长视频精彩切片）' },
@@ -505,6 +506,17 @@ export function ClipPipelineLauncher({
               <div className="pa-media__section-head">
                 <h3>带时间码的转录（禁止虚构说话内容）</h3>
               </div>
+              <LocalAsrExtractBar
+                open={open}
+                assetId={sourceVideo?.assetId ?? null}
+                disabled={busy}
+                onExtracted={(srt) => {
+                  setTranscriptMode('pasted')
+                  setTranscriptText(srt)
+                  setError(null)
+                }}
+                onToast={onToast}
+              />
               <div className="pa-media__grid-3">
                 <label className="pa-vstudio__field">
                   <span>转录来源<em aria-hidden="true">*</em></span>

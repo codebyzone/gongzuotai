@@ -11,9 +11,10 @@ export type TaskResumeDestination =
   | { kind: 'comic'; projectId: string | null }
   | { kind: 'gzh'; projectId: string | null }
   | { kind: 'muse'; state: Record<string, unknown> }
+  | { kind: 'ecom'; state: Record<string, unknown> }
 
 export interface StoredTaskOrigin {
-  kind: 'studio' | 'template' | 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse'
+  kind: 'studio' | 'template' | 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse' | 'ecom'
   id: string
   label?: string
   state: Record<string, unknown>
@@ -48,7 +49,7 @@ export function storedTaskOrigin(task: TaskRecord): StoredTaskOrigin | null {
   const value = task.input.origin
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const raw = value as Record<string, unknown>
-  if (raw.kind !== 'studio' && raw.kind !== 'template' && raw.kind !== 'graphic' && raw.kind !== 'storybook' && raw.kind !== 'comic' && raw.kind !== 'gzh' && raw.kind !== 'muse') return null
+  if (raw.kind !== 'studio' && raw.kind !== 'template' && raw.kind !== 'graphic' && raw.kind !== 'storybook' && raw.kind !== 'comic' && raw.kind !== 'gzh' && raw.kind !== 'muse' && raw.kind !== 'ecom') return null
   if (typeof raw.id !== 'string' || !raw.id) return null
   return {
     kind: raw.kind,
@@ -78,6 +79,7 @@ export function resolveTaskResume(task: TaskRecord): TaskResumeDestination {
   if (origin?.kind === 'template') return { kind: 'template', templateId: origin.id }
   if (origin?.kind === 'graphic') return { kind: 'graphic', sessionId: origin.id }
   if (origin?.kind === 'muse') return { kind: 'muse', state: origin.state }
+  if (origin?.kind === 'ecom') return { kind: 'ecom', state: origin.state }
   if (origin?.kind === 'studio') {
     const studio = origin.id
     if (studio === 'article' || studio === 'image' || studio === 'video' || studio === 'headline' || studio === 'marketing' || studio === 'xiaohongshu') {

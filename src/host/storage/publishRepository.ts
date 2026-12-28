@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
+import { PUBLISH_PLATFORMS, type PublishPlatformName } from '../../shared/publishPreflight'
 
-export type PublishPlatform = 'wechat' | 'xiaohongshu' | 'zhihu' | 'toutiao' | 'other'
+export type PublishPlatform = PublishPlatformName
 export type PublishStatus = 'draft' | 'ready' | 'exported' | 'published'
 export type PublishAttemptStatus = 'running' | 'success' | 'failed'
 
@@ -76,7 +77,7 @@ interface VersionRow {
   snapshot_json: string; created_at: string
 }
 
-const PLATFORMS: PublishPlatform[] = ['wechat', 'xiaohongshu', 'zhihu', 'toutiao', 'other']
+const PLATFORMS: readonly PublishPlatform[] = PUBLISH_PLATFORMS
 
 /** Publish queue plus immutable attempt/version audit history. */
 export class PublishRepository {

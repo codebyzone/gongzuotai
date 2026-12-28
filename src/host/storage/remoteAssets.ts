@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises'
  * 因此改为：默认只随包分发一个轻量「资源清单」，运行时首次用到某资源时从远程拉取，
  * 落盘到本地缓存目录，之后永久复用，实现「瘦包 + 按需下载」。
  *
- * 托管源：GitHub 公开仓库（paipiange/gongzuotai）的 raw 地址，支持多镜像 fallback，
+ * 托管源：GitHub 公开仓库（paipiange2/gongzuotai）的 raw 地址，支持多镜像 fallback，
  * 并允许通过环境变量覆盖镜像（例如内网/自建 CDN）。
  */
 
@@ -32,8 +32,8 @@ export interface RemoteAssetSpec {
 function resolveMirrors(): string[] {
   const custom = process.env.PAIPIANGE_CDN
   const defaults = [
-    'https://cdn.jsdelivr.net/gh/paipiange/gongzuotai@main',
-    'https://raw.githubusercontent.com/paipiange/gongzuotai/main',
+    'https://cdn.jsdelivr.net/gh/paipiange2/gongzuotai@main',
+    'https://raw.githubusercontent.com/paipiange2/gongzuotai/main',
   ]
   if (custom) {
     const trimmed = custom.replace(/\/+$/, '')

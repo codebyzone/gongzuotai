@@ -29,7 +29,7 @@ function extractionFixture(): OpenMontageGithubPromoExtraction {
   const sha = 'a'.repeat(64)
   return buildGithubPromoImport(
     {
-      repoUrl: 'https://github.com/paipiange/gongzuotai',
+      repoUrl: 'https://github.com/paipiange2/gongzuotai',
       version: '0.5.3',
       readme: ['# 拍片哥工作台', '', '本地内容创作工作台。', '', '## 当前已实现', '', '- 文章工坊：支持多模板创作'].join('\n'),
       screenshots: [{ assetId: 'asset-shot-1', source: '真实截图' }],
@@ -136,7 +136,7 @@ describe('video project GitHub promo persistence (migration v30)', () => {
 
       expect(() => repo.saveProjectGithubPromoImport({
         projectId: 'missing-project',
-        sourceRepo: 'github:paipiange/gongzuotai',
+        sourceRepo: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
         extraction,
       })).toThrowError(expect.objectContaining({ code: 'PROJECT_NOT_FOUND' }))
@@ -148,26 +148,26 @@ describe('video project GitHub promo persistence (migration v30)', () => {
       })).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }))
       expect(() => repo.saveProjectGithubPromoImport({
         projectId: project.id,
-        sourceRepo: 'github:paipiange/gongzuotai',
+        sourceRepo: 'github:paipiange2/gongzuotai',
         sourceRevision: -1,
         extraction,
       })).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }))
       expect(() => repo.saveProjectGithubPromoImport({
         projectId: project.id,
-        sourceRepo: 'github:paipiange/gongzuotai',
+        sourceRepo: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
         extraction: [] as never,
       })).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }))
 
       const saved = repo.saveProjectGithubPromoImport({
         projectId: project.id,
-        sourceRepo: 'github:paipiange/gongzuotai',
+        sourceRepo: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
         extraction,
       })
       expect(saved).toMatchObject({
         projectId: project.id,
-        sourceRepo: 'github:paipiange/gongzuotai',
+        sourceRepo: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
       })
       expect(saved.extraction).toEqual(extraction)

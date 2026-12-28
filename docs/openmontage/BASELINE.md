@@ -11,7 +11,7 @@
 
 | 项目 | 值 |
 |---|---|
-| 远端 | `https://github.com/paipiange/gongzuotai.git` |
+| 远端 | `https://github.com/paipiange2/gongzuotai.git` |
 | 分支 | `main`（与 `origin/main` 同步） |
 | 实施文档基线 commit | `34f85ef2e172d84b636d593ded8bf2cbe10a438e`（文档编制时快照，v0.5.2） |
 | 当前实际 HEAD | `c073422a2d75580ad1449d866f6bfa6235b17312`（`chore(release): v0.5.3 with Muse prompt libraries`，2026-12-15） |

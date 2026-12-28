@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import type { Backend, ComfyUiConfig, LlmImageConfig } from '../imagegen/types'
 import type { WechatChannelConfig } from '../publish/WechatPublishService'
 import type { RedFoxConfig, RedFoxSummary } from '../../shared/hotspot/types'
+import type { EcomProduct } from '../../shared/ecom/catalog'
 
 const IMAGE_LLM_KEY = 'imagegen.llm'
 const IMAGE_COMFYUI_KEY = 'imagegen.comfyui'
@@ -530,6 +531,17 @@ export class SettingsRepository {
       tts: b.tts ? { ...b.tts, apiKey: '', hasApiKey: Boolean(b.tts.apiKey?.trim()) } : undefined,
       muse: b.muse ? { ...b.muse, apiKey: '', hasApiKey: Boolean(b.muse.apiKey?.trim()) } : undefined,
     }
+  }
+
+  private readonly ECOM_PRODUCTS_KEY = 'ecom.products'
+
+  getEcomProducts(): EcomProduct[] {
+    const value = readJson(this.db, this.ECOM_PRODUCTS_KEY) as EcomProduct[] | undefined
+    return Array.isArray(value) ? value : []
+  }
+
+  setEcomProducts(products: EcomProduct[]): void {
+    writeJson(this.db, this.ECOM_PRODUCTS_KEY, products)
   }
 
   private newBackendId(): string {

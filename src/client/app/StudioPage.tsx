@@ -29,7 +29,7 @@ import { storedTaskOrigin } from './taskResume'
 const VIDEO_REDIRECT_URL = 'https://github.com/Merziller/dsh-video-workbench'
 
 export function StudioPage({ studio, initialCreation, resumeTask = null, initialPrompt, onResumeConsumed, onBack, onSave, onToast, onOpenSettings }: {
-  studio: Exclude<StudioId, 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse'>
+  studio: Exclude<StudioId, 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse' | 'ecom'>
   initialCreation: CreationRecord | null
   resumeTask?: TaskRecord | null
   /** 打开图像工作台时的提示词预设（如从提示词库带入）。 */
@@ -770,7 +770,7 @@ export function StudioPage({ studio, initialCreation, resumeTask = null, initial
             <button type="button" className="pa-secondary-button" disabled={isVideo} onClick={() => save('draft')}><FloppyDisk aria-hidden="true" size={17} />保存草稿</button>
             <button type="button" className="pa-secondary-button" disabled={isVideo} onClick={() => save('queued')}><PaperPlaneTilt aria-hidden="true" size={17} />加入待发布</button>
           </div>
-          {isVideo && <p className="pa-form-notice">本工作台已下线内置 AI 视频生成，推荐使用 Merziller 的开源视频工作台，点击上方按钮了解。</p>}
+          {isVideo && <p className="pa-form-notice">旧版单页视频入口已停用；需要完整分阶段本地出片请使用左侧栏「AI 视频工坊」，或点击上方按钮了解 Merziller 视频工具。</p>}
         </form>
         <section className="pa-panel pa-studio-canvas">
           <div className="pa-studio-canvas__toolbar">
@@ -820,7 +820,16 @@ export function StudioPage({ studio, initialCreation, resumeTask = null, initial
                 </div>
               )}
               <label htmlFor="pa-manual-content">{isImage ? '图片构思、提示词补充或版权说明' : '正文草稿'}</label>
-              <MarkdownEditor value={content} onChange={setContent} placeholder={isImage ? '记录画面主体、构图、光线和需要规避的元素…' : generating ? '正在生成…' : '从这里开始手动写作，支持 Markdown 语法，或点击「开始生成」由模型产出…'} />
+              <MarkdownEditor
+                value={content}
+                onChange={setContent}
+                onToast={onToast}
+                onUploadImage={async (file) => {
+                  const asset = await uploadAsset(file, creationId)
+                  return assetUrl(asset.id)
+                }}
+                placeholder={isImage ? '记录画面主体、构图、光线和需要规避的元素…' : generating ? '正在生成…' : '从这里开始手动写作，支持 Markdown 语法、Ctrl+V 粘贴图片与分屏预览，或点击「开始生成」由模型产出…'}
+              />
               <div className="pa-manual-editor__footer"><span>{content.length} 字</span><span>{creationId ? '已建立本地草稿' : '尚未保存'}</span></div>
             </div>
           )}

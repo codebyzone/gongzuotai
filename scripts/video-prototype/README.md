@@ -1,6 +1,6 @@
 # 本地轻量视频渲染原型
 
-借鉴 [`paipiange/dsh-video-workbench`](https://github.com/paipiange/dsh-video-workbench) 的
+借鉴 [`paipiange/dsh-video-workbench`](https://github.com/paipiange2/dsh-video-workbench) 的
 **HTML5 引擎**思路，实现的一条**完全本地、不依赖任何视频供应商**的轻量出片链路：
 
 ```

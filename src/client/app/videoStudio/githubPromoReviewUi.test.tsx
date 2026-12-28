@@ -13,10 +13,10 @@ function extractionFixture(overrides: Partial<OpenMontageGithubPromoExtraction> 
   return {
     version: '1.0',
     repo: {
-      repoUrl: 'https://github.com/paipiange/gongzuotai',
-      owner: 'paipiange',
+      repoUrl: 'https://github.com/paipiange2/gongzuotai',
+      owner: 'paipiange2',
       name: 'gongzuotai',
-      fullName: 'paipiange/gongzuotai',
+      fullName: 'paipiange2/gongzuotai',
     },
     projectTitle: '拍片哥工作台 v0.5.3 宣传片',
     projectTitleEn: 'Paipiange Workbench',
@@ -132,8 +132,8 @@ function extractionFixture(overrides: Partial<OpenMontageGithubPromoExtraction> 
           kind: 'intro',
           titleZh: '拍片哥工作台 v0.5.3',
           titleEn: 'Paipiange Workbench',
-          subtitleZh: 'paipiange/gongzuotai · v0.5.3 · 许可证 MIT',
-          subtitleEn: 'paipiange/gongzuotai · v0.5.3 · License MIT',
+          subtitleZh: 'paipiange2/gongzuotai · v0.5.3 · 许可证 MIT',
+          subtitleEn: 'paipiange2/gongzuotai · v0.5.3 · License MIT',
           sourceFeatureIds: [],
           sourceQuote: null,
           visualId: 'screenshot-1',
@@ -192,7 +192,7 @@ function extractionFixture(overrides: Partial<OpenMontageGithubPromoExtraction> 
           kind: 'outro',
           titleZh: '版本与许可证',
           titleEn: 'Version and License',
-          subtitleZh: '版本 v0.5.3 · 许可证 MIT · https://github.com/paipiange/gongzuotai · 未使用 AI 模拟界面',
+          subtitleZh: '版本 v0.5.3 · 许可证 MIT · https://github.com/paipiange2/gongzuotai · 未使用 AI 模拟界面',
           subtitleEn: 'Version 0.5.3 · License MIT · no AI-simulated UI',
           sourceFeatureIds: [],
           sourceQuote: null,
@@ -229,7 +229,7 @@ function detailFixture(overrides: Partial<OpenMontageGithubPromoImportDetail> = 
     sourceReference: {
       state: 'available',
       sourceType: 'github',
-      sourceId: 'github:paipiange/gongzuotai',
+      sourceId: 'github:paipiange2/gongzuotai',
       sourceRevision: 1,
       snapshotRetained: true,
       missingAssetRefs: [],
@@ -238,12 +238,12 @@ function detailFixture(overrides: Partial<OpenMontageGithubPromoImportDetail> = 
     snapshot: {
       id: 'snapshot-1',
       sourceType: 'github',
-      sourceId: 'github:paipiange/gongzuotai',
+      sourceId: 'github:paipiange2/gongzuotai',
       sourceRevision: 1,
       snapshotHash: 'd'.repeat(64),
-      title: 'paipiange/gongzuotai 0.5.3 宣传片素材',
+      title: 'paipiange2/gongzuotai 0.5.3 宣传片素材',
       text: {
-        title: 'paipiange/gongzuotai v0.5.3',
+        title: 'paipiange2/gongzuotai v0.5.3',
         summary: '本地内容创作与本地渲染出片工作台。',
         body: '# 拍片哥工作台',
         language: 'zh-CN',
@@ -328,14 +328,14 @@ describe('GithubPromoReviewPanel', () => {
     )
     expect(html).toContain('拍片哥工作台 v0.5.3 宣传片')
     expect(html).toContain('Paipiange Workbench')
-    expect(html).toContain('paipiange/gongzuotai')
+    expect(html).toContain('paipiange2/gongzuotai')
     expect(html).toContain('版本 v0.5.3')
     expect(html).toContain('5 个场景')
     expect(html).toContain('预计 16.1 秒')
     expect(html).toContain('真实素材 3 项（截图 2 · 录屏 1）')
     expect(html).toContain('paidCalls: false · 零网络（remoteFetchUsed: false）')
     expect(html).toContain('aiSimulatedUiUsed: false（未使用 AI 模拟 UI）')
-    expect(html).toContain('https://github.com/paipiange/gongzuotai')
+    expect(html).toContain('https://github.com/paipiange2/gongzuotai')
     expect(html).toContain('MIT · 从 README 识别')
     expect(html).toContain('拍片哥工作台项目及截图作者')
     expect(html).toContain('README.md · 14 行 · 中文为主')

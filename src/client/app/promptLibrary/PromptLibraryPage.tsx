@@ -2,14 +2,12 @@ import { ArrowSquareOut, Copy, MagnifyingGlass, Sparkle, VideoCamera, X } from '
 import { useEffect, useMemo, useState } from 'react'
 import { PageIntro, EmptyState, type ToastState } from '../primitives'
 import {
-  buildCatalog,
   copyPromptText,
-  filterCatalog,
-  gptCategories,
   imageCandidates,
   promptPresetOf,
   PROMPT_IMAGE_BASE,
   type CatalogEntry,
+  type DatasetManifest,
   type PromptCollection,
   type PromptPreset,
 } from './catalog'
@@ -21,12 +19,7 @@ import {
   type MusePromptEntry,
 } from '../museStudio/promptCatalog/catalog'
 import { MusePoster, MusePromptMeta } from '../museStudio/promptCatalog/MusePromptPicker'
-import promptsData from './datasets/prompts.data'
-import gptImage2Data from './datasets/gpt-image-2.data'
-import manifestRaw from './datasets/manifest.json'
-import type { DatasetManifest } from './catalog'
-
-const manifest = manifestRaw as unknown as DatasetManifest
+import { fetchPromptCatalogPage } from '../hostClient/catalogs'
 
 const PAGE_SIZE = 60
 
@@ -71,6 +64,7 @@ export function PromptLibraryPage({ onToast, onUsePrompt, onUseMusePrompt }: {
   const [collection, setCollection] = useState<LibraryCollection>('all')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [selected, setSelected] = useState<CatalogEntry | null>(null)
   const [failedDetailImages, setFailedDetailImages] = useState<Set<number>>(() => new Set())
@@ -80,23 +74,80 @@ export function PromptLibraryPage({ onToast, onUsePrompt, onUseMusePrompt }: {
   const [museError, setMuseError] = useState<string | null>(null)
   const [museReloadKey, setMuseReloadKey] = useState(0)
 
-  const catalog = useMemo(() => buildCatalog(promptsData, gptImage2Data), [])
-  const categories = useMemo(() => gptCategories(catalog), [catalog])
-  const counts = useMemo(() => {
-    const result = { prompts: 0, 'gpt-image-2': 0 }
-    for (const entry of catalog) result[entry.collection] += 1
-    return result
-  }, [catalog])
-  const filtered = useMemo(
-    () => (collection === 'muse-video' ? [] : filterCatalog(catalog, { query, collection, category })),
-    [catalog, query, collection, category],
-  )
+  const [imageItems, setImageItems] = useState<CatalogEntry[]>([])
+  const [imageTotal, setImageTotal] = useState(0)
+  const [counts, setCounts] = useState<Record<PromptCollection, number>>({ prompts: 0, 'gpt-image-2': 0 })
+  const [categories, setCategories] = useState<{ label: string; count: number }[]>([])
+  const [manifest, setManifest] = useState<DatasetManifest | null>(null)
+  const [imageLoading, setImageLoading] = useState(true)
+  const [imageLoadingMore, setImageLoadingMore] = useState(false)
+  const [imageError, setImageError] = useState<string | null>(null)
+  const [imageReloadKey, setImageReloadKey] = useState(0)
+
+  const totalImageCount = counts.prompts + counts['gpt-image-2']
   const museCategories = useMemo(() => (museCatalog ? musePromptCategories(museCatalog.entries) : []), [museCatalog])
   const filteredMuse = useMemo(
     () => (museCatalog ? filterMusePrompts(museCatalog.entries, { query, category }) : []),
     [museCatalog, query, category],
   )
   const isMuse = collection === 'muse-video'
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  // 图片提示词由 Host 按需分页/搜索下发，避免在浏览器端一次性载入 4.6MB 静态数据。
+  useEffect(() => {
+    if (collection === 'muse-video') return
+    let cancelled = false
+    setImageLoading(true)
+    setImageError(null)
+    fetchPromptCatalogPage({
+      collection,
+      category: collection === 'gpt-image-2' ? category : '',
+      q: debouncedQuery,
+      offset: 0,
+      limit: PAGE_SIZE,
+    })
+      .then((page) => {
+        if (cancelled) return
+        setImageItems(page.items)
+        setImageTotal(page.total)
+        setCounts(page.counts)
+        setCategories(page.categories)
+        setManifest(page.manifest)
+      })
+      .catch((cause) => {
+        if (!cancelled) setImageError(cause instanceof Error ? cause.message : '提示词库加载失败')
+      })
+      .finally(() => {
+        if (!cancelled) setImageLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [collection, category, debouncedQuery, imageReloadKey])
+
+  async function loadMoreImages() {
+    if (collection === 'muse-video' || imageLoadingMore || imageItems.length >= imageTotal) return
+    setImageLoadingMore(true)
+    try {
+      const page = await fetchPromptCatalogPage({
+        collection,
+        category: collection === 'gpt-image-2' ? category : '',
+        q: debouncedQuery,
+        offset: imageItems.length,
+        limit: PAGE_SIZE,
+      })
+      setImageItems((prev) => [...prev, ...page.items])
+      setImageTotal(page.total)
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '加载更多失败', 'warning')
+    } finally {
+      setImageLoadingMore(false)
+    }
+  }
 
   // Muse 数据集切到该 tab 时才归一化目录，避免首屏额外构建；失败后可重试。
   useEffect(() => {
@@ -159,14 +210,16 @@ export function PromptLibraryPage({ onToast, onUsePrompt, onUseMusePrompt }: {
     }
   }
 
-  const syncLabel = manifest.source.kind === 'local' ? `本地仓库 ${manifest.source.path ?? ''}` : String(manifest.source.url ?? '')
-  const syncDate = manifest.generatedAt.slice(0, 10)
+  const syncLabel = manifest
+    ? (manifest.source.kind === 'local' ? `本地仓库 ${manifest.source.path ?? ''}` : String(manifest.source.url ?? ''))
+    : '本机 Host 目录'
+  const syncDate = manifest ? manifest.generatedAt.slice(0, 10) : ''
 
   return (
     <div className="pa-page">
       <PageIntro
         title="提示词库"
-        description={`精选图片生成提示词、GPT-Image-2 案例与 Muse 视频提示词，浏览、复制或一键带入对应工作台。数据同步自 ${syncLabel} · ${syncDate} · 图片提示词 ${catalog.length} 条${museCatalog ? ` · Muse 视频提示词 ${museCatalog.entries.length} 条` : ''}。`}
+        description={`精选图片生成提示词、GPT-Image-2 案例与 Muse 视频提示词，浏览、复制或一键带入对应工作台。${manifest ? `数据同步自 ${syncLabel} · ${syncDate} · ` : ''}图片提示词 ${totalImageCount || '…'} 条${museCatalog ? ` · Muse 视频提示词 ${museCatalog.entries.length} 条` : ''}。`}
       />
 
       <section className="pa-panel pa-promptlib-panel">
@@ -183,7 +236,7 @@ export function PromptLibraryPage({ onToast, onUsePrompt, onUseMusePrompt }: {
                 onClick={() => { setCollection(tab); setCategory('') }}
               >
                 {COLLECTION_LABELS[tab]}
-                <span>{tab === 'all' ? catalog.length : tab === 'muse-video' ? (museCatalog?.entries.length ?? '…') : counts[tab]}</span>
+                <span>{tab === 'all' ? (totalImageCount || '…') : tab === 'muse-video' ? (museCatalog?.entries.length ?? '…') : (counts[tab] || '…')}</span>
               </button>
             ))}
           </div>
@@ -236,7 +289,9 @@ export function PromptLibraryPage({ onToast, onUsePrompt, onUseMusePrompt }: {
         <p className="pa-promptlib-count" role="status" aria-live="polite">
           {isMuse && museLoading
             ? '正在加载 Muse 提示词…'
-            : `共 ${isMuse ? filteredMuse.length : filtered.length} 条结果${isMuse && museCatalog ? ` · 数据版本 ${museCatalog.manifest.museVersion.slice(0, 8)} · ${museCatalog.manifest.generatedAt.slice(0, 10)} 同步` : ''}`}
+            : !isMuse && imageLoading
+              ? '正在从本地服务按需加载提示词…'
+              : `共 ${isMuse ? filteredMuse.length : imageTotal} 条结果${isMuse && museCatalog ? ` · 数据版本 ${museCatalog.manifest.museVersion.slice(0, 8)} · ${museCatalog.manifest.generatedAt.slice(0, 10)} 同步` : ''}`}
         </p>
 
         {isMuse ? (
@@ -273,12 +328,21 @@ export function PromptLibraryPage({ onToast, onUsePrompt, onUseMusePrompt }: {
               )}
             </>
           )
-        ) : filtered.length === 0 ? (
+        ) : imageError ? (
+          <EmptyState
+            title="提示词库加载失败"
+            description={imageError}
+            action="重试"
+            onAction={() => setImageReloadKey((key) => key + 1)}
+          />
+        ) : imageLoading && imageItems.length === 0 ? (
+          <p className="pa-promptlib-count">正在按需加载数据集…</p>
+        ) : imageItems.length === 0 ? (
           <EmptyState title="没有匹配的提示词" description="换个关键词或分类试试" action="清空筛选" onAction={() => { setQuery(''); setCategory('') }} />
         ) : (
           <>
             <div className="pa-promptlib-grid">
-              {filtered.slice(0, visible).map((entry) => (
+              {imageItems.map((entry) => (
                 <button key={entry.key} type="button" className="pa-promptlib-card" onClick={() => void handleSelect(entry)}>
                   <PromptThumb entry={entry} />
                   <span className="pa-promptlib-card__copy">
@@ -291,9 +355,14 @@ export function PromptLibraryPage({ onToast, onUsePrompt, onUseMusePrompt }: {
                 </button>
               ))}
             </div>
-            {filtered.length > visible && (
-              <button type="button" className="pa-secondary-button pa-promptlib-more" onClick={() => setVisible((current) => current + PAGE_SIZE)}>
-                加载更多（还有 {filtered.length - visible} 条）
+            {imageItems.length < imageTotal && (
+              <button
+                type="button"
+                className="pa-secondary-button pa-promptlib-more"
+                disabled={imageLoadingMore}
+                onClick={() => void loadMoreImages()}
+              >
+                {imageLoadingMore ? '正在加载更多…' : `加载更多（还有 ${imageTotal - imageItems.length} 条）`}
               </button>
             )}
           </>

@@ -1,6 +1,7 @@
 import type { TemplateRepository } from '../../storage/templateRepository'
 import type { PublishPlatform, PublishStatus } from '../../storage/publishRepository'
 import type { ExportFormat } from '../../storage/exportService'
+import { PUBLISH_PLATFORMS, buildPublishPreflight, type PublishPlatformName } from '../../../shared/publishPreflight'
 import { providerRouteOf } from '../../textgen/types'
 import { error, json, type ApiDeps, type RegisterRoute } from './shared'
 
@@ -261,7 +262,7 @@ export function registerContentRoutes(deps: ApiDeps, register: RegisterRoute) {
       if (request.method === 'POST') {
         const body = await request.json().catch(() => null) as { creationId?: string; platform?: string; status?: string } | null
         if (!body || !body.creationId || !body.platform) return error('缺少 creationId 或 platform')
-        if (!['wechat', 'xiaohongshu', 'zhihu', 'toutiao', 'other'].includes(body.platform)) return error('不支持的发布平台')
+        if (!PUBLISH_PLATFORMS.includes(body.platform as PublishPlatformName)) return error('不支持的发布平台')
         try {
           const record = publish.create({ creationId: body.creationId, platform: body.platform as PublishPlatform, status: body.status === 'ready' || body.status === 'exported' || body.status === 'published' ? body.status as PublishStatus : 'draft' })
           return json({ item: record }, 201)
@@ -278,7 +279,7 @@ export function registerContentRoutes(deps: ApiDeps, register: RegisterRoute) {
       if (!id) return error('缺少 id')
       const body = await request.json().catch(() => null) as { platform?: string } | null
       if (!body || !body.platform) return error('缺少 platform')
-      if (!['wechat', 'xiaohongshu', 'zhihu', 'toutiao', 'other'].includes(body.platform)) return error('不支持的发布平台')
+      if (!PUBLISH_PLATFORMS.includes(body.platform as PublishPlatformName)) return error('不支持的发布平台')
       const current = publish.getById(id)
       if (!current) return error('发布项不存在', 404)
       if (body.platform === current.platform) return json({ item: current })
@@ -414,20 +415,29 @@ export function registerContentRoutes(deps: ApiDeps, register: RegisterRoute) {
   })
 
   register('/api/paipiange.export', ['POST'], async (request) => {
-      const body = await request.json().catch(() => null) as { creationId?: string; format?: string; platform?: string; publishItemId?: string } | null
+      const body = await request.json().catch(() => null) as { creationId?: string; format?: string; platform?: string; publishItemId?: string; coverPngBase64?: string } | null
       if (!body || !body.creationId) return error('缺少 creationId')
       const format = body.format ?? 'markdown'
-      if (!['markdown', 'html', 'zip', 'text'].includes(format)) return error('不支持的导出格式')
+      if (!['markdown', 'html', 'zip', 'text', 'platform_package'].includes(format)) return error('不支持的导出格式')
       const creation = creations.getById(body.creationId)
       if (!creation) return error('创作记录不存在', 404)
       const { readFileSync } = await import('node:fs')
       const publishItem = body.publishItemId ? publish.getById(body.publishItemId) : null
       if (body.publishItemId && (!publishItem || publishItem.creationId !== creation.id)) return error('发布项与创作记录不匹配', 409)
+      let coverPng: Uint8Array | undefined
+      if (format === 'platform_package' && body.coverPngBase64) {
+        const raw = String(body.coverPngBase64).replace(/^data:image\/png;base64,/, '').trim()
+        if (!raw || raw.length > 12 * 1024 * 1024) return error('封面图片数据为空或过大')
+        const bytes = Buffer.from(raw, 'base64')
+        const isPng = bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+        if (!isPng || bytes.length > 8 * 1024 * 1024) return error('封面图片数据无效或过大（仅支持 PNG，最大 8MB）')
+        coverPng = new Uint8Array(bytes)
+      }
       if (publishItem) recordPublishVersion(publish, publishItem.id, creation, 'export')
       const attempt = publishItem ? publish.createAttempt({
         publishItemId: publishItem.id,
         platform: publishItem.platform,
-        action: format === 'zip' ? 'delivery_bundle' : 'export',
+        action: format === 'zip' ? 'delivery_bundle' : format === 'platform_package' ? 'platform_package' : 'export',
         retryNo: publishItem.retryCount,
         request: { format, platform: body.platform ?? publishItem.platform },
       }) : null
@@ -435,7 +445,7 @@ export function registerContentRoutes(deps: ApiDeps, register: RegisterRoute) {
       try {
         // Platform-adapted plain-text export.
         if (format === 'text') {
-        const platform = ['wechat', 'xiaohongshu', 'zhihu', 'toutiao', 'other'].includes(body.platform ?? '') ? body.platform as 'wechat' | 'xiaohongshu' | 'zhihu' | 'toutiao' | 'other' : 'other'
+        const platform = PUBLISH_PLATFORMS.includes(body.platform as PublishPlatformName) ? body.platform as PublishPlatformName : 'other'
         const result = exports.exportForPlatform(
           {
             title: creation.title,
@@ -452,6 +462,31 @@ export function registerContentRoutes(deps: ApiDeps, register: RegisterRoute) {
         return new Response(new Uint8Array(buffer), {
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
+            'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,
+            'Cache-Control': 'no-store',
+          },
+        })
+        }
+
+        if (format === 'platform_package') {
+        const platform = PUBLISH_PLATFORMS.includes(body.platform as PublishPlatformName) ? body.platform as PublishPlatformName : 'other'
+        const result = exports.exportPlatformPackage(
+          {
+            title: creation.title,
+            bodyMd: creation.bodyMd,
+            bodyHtml: creation.bodyHtml,
+            topic: creation.summary,
+            tags: Array.isArray(creation.params.tags) ? creation.params.tags as string[] : [],
+          },
+          platform,
+          coverPng,
+        )
+        if (attempt) publish.finishAttempt(attempt.id, { status: 'success', itemStatus: 'exported', exportPath: result.relativePath, result: { fileName: result.fileName } })
+        const absolute = exports.resolveAbsolute(result.relativePath)
+        const buffer = readFileSync(absolute)
+        return new Response(new Uint8Array(buffer), {
+          headers: {
+            'Content-Type': 'application/zip',
             'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,
             'Cache-Control': 'no-store',
           },
@@ -500,21 +535,11 @@ function buildPublishChecklist(
   wechatConfigured: boolean,
 ) {
   if (!creation) return [{ key: 'creation', label: '创作记录仍然存在', passed: false, message: '原始创作已删除' }]
-  const content = creation.bodyMd.trim() || creation.summary.trim()
-  const checks = [
-    { key: 'title', label: '标题已填写', passed: Boolean(creation.title.trim()), message: creation.title.trim() ? '' : '请补充标题' },
-    { key: 'content', label: '正文已填写', passed: Boolean(content), message: content ? '' : '请补充正文或主题' },
-    { key: 'platform', label: '发布平台已选择', passed: item.platform !== 'other', message: item.platform === 'other' ? '建议选择明确平台' : '' },
-  ]
-  if (item.platform === 'wechat') {
-    checks.push(
-      { key: 'wechat-title', label: '公众号标题不超过 64 字', passed: creation.title.trim().length <= 64, message: creation.title.trim().length <= 64 ? '' : '请缩短标题' },
-      { key: 'cover', label: '公众号封面已设置', passed: Boolean(creation.coverAssetId), message: creation.coverAssetId ? '' : '请先设置封面' },
-      { key: 'channel', label: '公众号凭据已配置', passed: wechatConfigured, message: wechatConfigured ? '' : '请在设置中心配置公众号' },
-    )
-  }
-  if (item.platform === 'xiaohongshu') {
-    checks.push({ key: 'xiaohongshu-title', label: '小红书标题建议不超过 20 字', passed: creation.title.trim().length <= 20, message: creation.title.trim().length <= 20 ? '' : '建议缩短标题' })
-  }
-  return checks
+  return buildPublishPreflight({
+    platform: item.platform,
+    title: creation.title,
+    content: creation.bodyMd.trim() || creation.summary.trim(),
+    hasCover: Boolean(creation.coverAssetId),
+    wechatConfigured,
+  })
 }

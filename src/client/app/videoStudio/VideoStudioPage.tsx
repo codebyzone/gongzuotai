@@ -120,12 +120,16 @@ export function VideoStudioPage({
   status,
   targetProjectId,
   onTargetConsumed,
+  initialDraft,
+  onInitialDraftConsumed,
   onToast,
   onOpenSettings,
 }: {
   status?: OpenMontageStatus | null
   targetProjectId?: string | null
   onTargetConsumed?: () => void
+  initialDraft?: { title?: string; topic?: string } | null
+  onInitialDraftConsumed?: () => void
   onToast: (message: string, tone?: ToastState['tone']) => void
   onOpenSettings?: () => void
 }) {
@@ -285,6 +289,24 @@ export function VideoStudioPage({
     void loadLibrary()
     if (validPipelines.length === 0 && !pipelinesLoading) void loadPipelines(true)
   }
+
+  useEffect(() => {
+    if (!initialDraft) return
+    const initial = defaultCreateVideoProjectForm(validPipelines)
+    setForm({
+      ...initial,
+      title: initialDraft.title?.trim() ?? '',
+      topic: initialDraft.topic?.trim() ?? '',
+    })
+    setCreateError(null)
+    createRequestRef.current = null
+    setCreateOpen(true)
+    void loadLibrary()
+    if (validPipelines.length === 0 && !pipelinesLoading) void loadPipelines(true)
+    onInitialDraftConsumed?.()
+    // initialDraft 由父级消费后清空，仅需响应新的草稿对象
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDraft])
 
   const openLibraryManager = () => {
     setLibraryOpen(true)

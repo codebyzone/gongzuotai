@@ -3,10 +3,11 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { StoragePaths } from './paths'
 import { resolvePrivatePath } from './paths'
+import type { PublishPlatformName } from '../../shared/publishPreflight'
 
-export type ExportFormat = 'markdown' | 'html' | 'zip' | 'text'
+export type ExportFormat = 'markdown' | 'html' | 'zip' | 'text' | 'platform_package'
 
-export type ExportPlatform = 'wechat' | 'xiaohongshu' | 'zhihu' | 'toutiao' | 'other'
+export type ExportPlatform = PublishPlatformName
 
 export interface ExportResult {
   id: string
@@ -192,6 +193,29 @@ export class ExportService {
     writeFileSync(join(this.paths.exports, fileName), data)
     return { id, format: 'text', fileName, relativePath: join('exports', fileName).replace(/\\/g, '/'), sizeBytes: data.byteLength }
   }
+
+  /**
+   * Platform delivery package: adapted plain text, adapted cover title, optional
+   * cover PNG, and the original Markdown body bundled into a single ZIP.
+   */
+  exportPlatformPackage(content: ExportableContent, platform: ExportPlatform, coverPng?: Uint8Array): ExportResult {
+    const id = randomUUID()
+    const baseName = sanitizeFileName(content.title)
+    mkdirSync(this.paths.exports, { recursive: true })
+    const encoder = new TextEncoder()
+    const entries: Array<{ name: string; data: Uint8Array }> = [
+      { name: `${baseName}-${platform}.txt`, data: encoder.encode(buildPlatformText(content, platform)) },
+      { name: '封面标题.txt', data: encoder.encode(buildPlatformTitle(content.title, platform)) },
+      { name: `${baseName}.md`, data: encoder.encode(content.bodyMd || content.bodyHtml || content.title) },
+    ]
+    if (coverPng && coverPng.byteLength > 0) {
+      entries.push({ name: `${baseName}-${platform}-cover.png`, data: coverPng })
+    }
+    const zipData = buildZip(entries)
+    const fileName = `${baseName}-${platform}-package.zip`
+    writeFileSync(join(this.paths.exports, fileName), zipData)
+    return { id, format: 'platform_package', fileName, relativePath: join('exports', fileName).replace(/\\/g, '/'), sizeBytes: zipData.byteLength }
+  }
 }
 
 /**
@@ -199,15 +223,20 @@ export class ExportService {
  * Pure function; exported for unit testing.
  */
 export function buildPlatformText(content: ExportableContent, platform: ExportPlatform): string {
-  const title = content.title?.trim() ?? ''
+  const title = buildPlatformTitle(content.title, platform)
   const body = stripMarkdown(content.bodyMd || content.bodyHtml || '').trim()
   const hashtags = synthesizeHashtags(content.topic, content.tags)
 
   switch (platform) {
     case 'xiaohongshu': {
       // 小红书：标题 ≤ 20 字，正文前加空行分隔，话题标签铺底。
-      const capped = title.length > 20 ? `${title.slice(0, 20)}…` : title
-      const parts = [capped, body]
+      const parts = [title, body]
+      if (hashtags.length) parts.push(hashtags.join(' '))
+      return parts.filter(Boolean).join('\n\n')
+    }
+    case 'douyin': {
+      // 抖音：标题 ≤ 30 字 + 口播/发布正文 + 话题标签。
+      const parts = [title, body]
       if (hashtags.length) parts.push(hashtags.join(' '))
       return parts.filter(Boolean).join('\n\n')
     }
@@ -228,6 +257,14 @@ export function buildPlatformText(content: ExportableContent, platform: ExportPl
     default:
       return [title, body].filter(Boolean).join('\n\n')
   }
+}
+
+/** Adapt a title to a platform's display limit while keeping it recognizable. */
+export function buildPlatformTitle(rawTitle: string, platform: ExportPlatform): string {
+  const title = rawTitle?.trim() ?? ''
+  const limit = platform === 'xiaohongshu' ? 20 : platform === 'douyin' ? 30 : null
+  if (limit === null || title.length <= limit) return title
+  return `${title.slice(0, limit)}…`
 }
 
 /** Strip Markdown syntax into plain text (headings, emphasis, links, lists). */

@@ -2,7 +2,7 @@ name: Publish to npm
 
 # 通过 OIDC trusted publishing 发布 dsh-paipiange + paipiange 双包到 npm。
 # 触发：推送 v* 标签。发布前需在 npm 包设置里配置 trusted publisher：
-#   dsh-paipiange -> 关联 paipiange/gongzuotai，workflow 文件名 publish-npm.yml，允许 npm publish
+#   dsh-paipiange -> 关联 paipiange2/gongzuotai，workflow 文件名 publish-npm.yml，允许 npm publish
 #   paipiange     -> 同上
 # 参考：https://docs.npmjs.com/generating-provenance-statements
 #       https://docs.npmjs.com/trusted-publishers

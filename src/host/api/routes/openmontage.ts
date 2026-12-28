@@ -37,12 +37,19 @@ import { redactBridgeText } from '../../openmontage/BridgeClient'
 import { startSse } from '../../textgen/sse'
 import { VideoProjectRepositoryError, type VideoProjectRepository } from '../../storage/videoProjectRepository'
 import { OpenMontageObservabilityError, OpenMontageResourceError } from '../../openmontage/OpenMontageObservability'
+import { LocalAsrError, LocalAsrService } from '../../openmontage/LocalAsrService'
 
 type JsonObject = Record<string, unknown>
 type FetchHandler = (request: Request) => Promise<Response> | Response
 
 function failurePayload(cause: unknown): { status: number; body: { error: string; code: string; details?: Record<string, unknown> } } {
   if (cause instanceof OpenMontageApiError) {
+    return {
+      status: cause.status,
+      body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
+    }
+  }
+  if (cause instanceof LocalAsrError) {
     return {
       status: cause.status,
       body: { error: cause.message, code: cause.code, ...(cause.details ? { details: cause.details } : {}) },
@@ -1355,6 +1362,26 @@ export function registerOpenMontageRoutes(deps: ApiDeps, register: RegisterRoute
       head,
     })
     return mediaResponse(media, head)
+  })
+
+  const localAsr = new LocalAsrService()
+
+  route('/api/paipiange.openmontage.asr.status', ['GET'], async () => {
+    const status = await localAsr.probe()
+    return json(status)
+  })
+
+  route('/api/paipiange.openmontage.asr.transcribe', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) as JsonObject | null
+    if (!body || typeof body !== 'object') {
+      throw new LocalAsrError('LOCAL_ASR_INVALID_INPUT', '请求体必须为 JSON 对象', 400)
+    }
+    const result = await localAsr.transcribeAsset(deps.assets, {
+      assetId: typeof body.assetId === 'string' ? body.assetId : '',
+      language: typeof body.language === 'string' ? body.language : undefined,
+      model: typeof body.model === 'string' ? body.model : undefined,
+    })
+    return json(result)
   })
 }
 

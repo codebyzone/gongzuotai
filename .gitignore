@@ -38,3 +38,8 @@ ai_image_studio_workbench/
 
 # 风格库中间产物（styles.meta.json 由 build-styles.ts 生成，不入库）
 src/host/videogen/styles/styles.meta.json
+
+# 本地参考材料 / 演示宣传片 / 含密钥的临时记录（不入库）
+muse2api.txt
+docs/[1-8].png
+宣传视频/

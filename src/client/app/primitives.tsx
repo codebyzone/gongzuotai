@@ -22,6 +22,7 @@ export const studioLabels: Record<StudioId, string> = {
   comic: '手绘漫画',
   gzh: '公众号创作工坊',
   muse: 'Muse 创作',
+  ecom: '电商带货工坊',
 }
 
 export const statusLabels: Record<CreationStatus, string> = {

@@ -45,7 +45,7 @@ direct publish」的 npm 政策限制）。
 
 1. 打开包的 **Settings → Trusted Publishing**，点 **Add trusted publisher**，选 **GitHub Actions**。
 2. 填写：
-   - Organization/user：`paipiange`
+   - Organization/user：`paipiange2`
    - Repository：`gongzuotai`
    - Workflow filename：`publish-npm.yml`（只填文件名，带 `.yml`）
 3. **Allowed actions 勾选「Allow npm publish」**（否则只允许 staged publish，版本不会自动落地）。
@@ -203,6 +203,22 @@ npm pack --dry-run --json --ignore-scripts
 1. 从 Harness 侧栏移除插件入口（profile 中删除 `paipiange` 条目）。
 2. 从依赖中移除 `dsh-paipiange`。
 3. 如需清空本地数据，删除数据目录 `~/.dsh/paipiange/`（含 SQLite、素材与导出文件）。**此操作不可逆，请先备份。**
+
+## 本机离线 ASR（Whisper，可选）
+
+长视频/播客切片（`clip-factory` / `podcast-repurpose`）与视频翻译配音入口内置「本机离线转写」条：检测到本机 Whisper 后端后可把真实音视频转成标准 SRT 时间码文本并填入转录框，不上传云端、不发起付费调用。优先支持 Python 的 `faster-whisper`，也兼容 `openai-whisper` 与 `whisper-cli`（设置环境变量 `PAIPIANGE_WHISPER_CLI` 与 `PAIPIANGE_WHISPER_MODEL_PATH`）。
+
+Windows 一键安装与检测（在仓库根目录执行）：
+
+```powershell
+# 安装 faster-whisper 并检测可用后端
+powershell -ExecutionPolicy Bypass -File scripts\setup-local-asr.ps1
+
+# 只检测不安装
+powershell -ExecutionPolicy Bypass -File scripts\setup-local-asr.ps1 -CheckOnly
+```
+
+也可以直接双击 `scripts\setup-local-asr.bat`，或手动执行 `py -3 -m pip install --user faster-whisper`。安装后回到工作台点击「重新检测」；首次转写会自动下载 Whisper 模型缓存，离线使用前请先联网完成一次下载。`podcast-repurpose` 仍要求每段转录带明确说话人标注，识别后请核对并按模板补充。
 
 ## 安全说明
 

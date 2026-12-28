@@ -29,6 +29,8 @@ import { registerHotSpotRoutes } from './routes/hotspot'
 import { registerInspirationSaveRoutes } from './routes/inspiration'
 import { registerMuseRoutes } from './routes/muse'
 import { registerOpenMontageRoutes } from './routes/openmontage'
+import { registerCatalogRoutes } from './routes/catalogs'
+import { registerEcomRoutes } from './routes/ecom'
 import type { ApiDeps, RegisterRoute } from './routes/shared'
 
 export type { ApiDeps, RegisterRoute } from './routes/shared'
@@ -47,4 +49,6 @@ export function registerApiRoutes(deps: ApiDeps, register: RegisterRoute) {
   registerInspirationSaveRoutes(deps, register)
   registerMuseRoutes(deps, register)
   registerOpenMontageRoutes(deps, register)
+  registerCatalogRoutes(deps, register)
+  registerEcomRoutes(deps, register)
 }

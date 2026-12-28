@@ -8,7 +8,7 @@
 
 你是本项目的资深 TypeScript 全栈开发者。请阅读本文、仓库 `AGENTS.md`、`docs/architecture.md`、`package.json`、现有测试及实际代码后实施。不要只输出计划或界面原型，要实现可运行的真实功能。
 
-- 工作台：https://github.com/paipiange/gongzuotai
+- 工作台：https://github.com/paipiange2/gongzuotai
 - 授权合作项目：https://github.com/lukaizj/gzh-article-pipeline
 - 本方案基于工作台 `main` 的 `a6b0b8c55fca59b0df047b31c04f88adbba66d15`（package.json 版本 0.3.16）和上游 `main` 的 `bb598b8153fa0b531cf64d4de6f31c4bda7435b0` 目录树与关键源码。开始开发时确认当前 HEAD 和未提交修改；不要覆盖用户已有工作。
 - 优先完整实现 P0；P1/P2/P3 分阶段完成，不允许用假数据、空按钮或硬编码成功状态冒充完成。未完成能力不显示或明确标为不可用。
@@ -504,15 +504,15 @@ bash scripts/deploy.sh
 
 ## 17. 参考源码及方案边界
 
-- 工作台 README：https://github.com/paipiange/gongzuotai/blob/main/README.md
-- 页面根组件：https://github.com/paipiange/gongzuotai/blob/main/src/client/app/PaipiangeRoot.tsx
-- 队列处理器：https://github.com/paipiange/gongzuotai/blob/main/src/host/queue/generationHandlers.ts
-- 发布路由：https://github.com/paipiange/gongzuotai/blob/main/src/host/api/routes/publish.ts
-- 数据库迁移：https://github.com/paipiange/gongzuotai/blob/main/src/host/storage/migrations.ts
+- 工作台 README：https://github.com/paipiange2/gongzuotai/blob/main/README.md
+- 页面根组件：https://github.com/paipiange2/gongzuotai/blob/main/src/client/app/PaipiangeRoot.tsx
+- 队列处理器：https://github.com/paipiange2/gongzuotai/blob/main/src/host/queue/generationHandlers.ts
+- 发布路由：https://github.com/paipiange2/gongzuotai/blob/main/src/host/api/routes/publish.ts
+- 数据库迁移：https://github.com/paipiange2/gongzuotai/blob/main/src/host/storage/migrations.ts
 - 上游 Skill：https://github.com/lukaizj/gzh-article-pipeline/blob/main/gzh-article-pipeline/SKILL.md
 - 上游质检：https://github.com/lukaizj/gzh-article-pipeline/blob/main/gzh-article-pipeline/scripts/validate_article.py
 - 上游排版：https://github.com/lukaizj/gzh-article-pipeline/blob/main/gzh-article-pipeline/references/olive_journal_template.py
-- 许可：https://github.com/paipiange/gongzuotai/blob/main/LICENSE 、https://github.com/lukaizj/gzh-article-pipeline/blob/main/LICENSE
+- 许可：https://github.com/paipiange2/gongzuotai/blob/main/LICENSE 、https://github.com/lukaizj/gzh-article-pipeline/blob/main/LICENSE
 
 本文为技术实施设计，不是已完成代码；上一轮已读取两个仓库的 README、目录树、关键脚本、路由、队列、迁移及主 LICENSE，未编译或运行整合版本。新增文件名、API、数据结构、版本号、阈值与 UI 为建议设计，Agent 必须以最新实际源码验证；第三方子组件授权、微信实际接口及浏览器数据读取能力需在对应阶段独立核查。
 

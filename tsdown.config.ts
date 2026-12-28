@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -171,6 +171,52 @@ function copyVideoEnginePlugin() {
   }
 }
 
+/**
+ * 把前端静态目录数据集（提示词库、Muse 视频提示词、工具羊毛）提取为纯 JSON 落到
+ * `lib/datasets/`，供 Host 侧 `CatalogService` 惰性按需分页读取，避免将 7.3MB+ 静态数据
+ * 打进浏览器单文件 `lib/client.js`。
+ */
+function extractDataTsJsonText(source: string, fileLabel: string): string {
+  const assignIdx = source.indexOf('const data')
+  if (assignIdx === -1) throw new Error(`数据集 ${fileLabel} 缺少 const data 声明`)
+  const eqIdx = source.indexOf('=', assignIdx)
+  if (eqIdx === -1) throw new Error(`数据集 ${fileLabel} 缺少赋值符号`)
+  const exportIdx = source.lastIndexOf('export default data')
+  const jsonText = (exportIdx === -1 ? source.slice(eqIdx + 1) : source.slice(eqIdx + 1, exportIdx)).trim()
+  // 构建期校验 JSON 合法性，防止产出损坏数据文件。
+  JSON.parse(jsonText)
+  return jsonText
+}
+
+function copyDatasetsPlugin() {
+  const projectRoot = dirname(fileURLToPath(import.meta.url))
+  const entries: ReadonlyArray<{ src: string; out: string; kind: 'data-ts' | 'json' }> = [
+    { src: 'src/client/app/promptLibrary/datasets/prompts.data.ts', out: 'prompts.json', kind: 'data-ts' },
+    { src: 'src/client/app/promptLibrary/datasets/gpt-image-2.data.ts', out: 'gpt-image-2.json', kind: 'data-ts' },
+    { src: 'src/client/app/promptLibrary/datasets/manifest.json', out: 'prompts.manifest.json', kind: 'json' },
+    { src: 'src/client/app/museStudio/promptCatalog/datasets/muse-prompts.data.ts', out: 'muse-prompts.json', kind: 'data-ts' },
+    { src: 'src/client/app/museStudio/promptCatalog/datasets/manifest.json', out: 'muse-prompts.manifest.json', kind: 'json' },
+    { src: 'src/client/app/toolWelfare/datasets/software.data.ts', out: 'software.json', kind: 'data-ts' },
+    { src: 'src/client/app/toolWelfare/datasets/websites.data.ts', out: 'websites.json', kind: 'data-ts' },
+    { src: 'src/client/app/toolWelfare/datasets/welfare.data.ts', out: 'welfare.json', kind: 'data-ts' },
+    { src: 'src/client/app/toolWelfare/datasets/manifest.json', out: 'tool-welfare.manifest.json', kind: 'json' },
+  ]
+  return {
+    name: 'paipiange-copy-datasets',
+    writeBundle() {
+      const outDir = join(projectRoot, 'lib', 'datasets')
+      mkdirSync(outDir, { recursive: true })
+      for (const item of entries) {
+        const srcPath = join(projectRoot, item.src)
+        if (!existsSync(srcPath)) throw new Error(`缺少静态目录源文件：${item.src}`)
+        const raw = readFileSync(srcPath, 'utf8')
+        const jsonText = item.kind === 'json' ? (JSON.parse(raw), raw) : extractDataTsJsonText(raw, item.src)
+        writeFileSync(join(outDir, item.out), jsonText, 'utf8')
+      }
+    },
+  }
+}
+
 const clientExternals = [
   'react',
   'react/jsx-runtime',
@@ -196,7 +242,7 @@ export default defineConfig([
     clean: true,
     dts: true,
     external: hostExternals,
-    plugins: [copyAssetsPlugin(), copyNativePlugin(), copyVendorPlugin(), copyVideoEnginePlugin()],
+    plugins: [copyAssetsPlugin(), copyNativePlugin(), copyVendorPlugin(), copyVideoEnginePlugin(), copyDatasetsPlugin()],
     outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
   },
   {

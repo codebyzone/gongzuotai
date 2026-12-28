@@ -1,10 +1,7 @@
 import { ArrowSquareOut, Copy, MagnifyingGlass, Sparkle, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  buildCatalog,
   copyPromptText,
-  filterCatalog,
-  gptCategories,
   imageCandidates,
   promptPresetOf,
   PROMPT_IMAGE_BASE,
@@ -12,32 +9,17 @@ import {
   type DatasetManifest,
   type PromptCollection,
 } from './catalog'
-import promptsData from './datasets/prompts.data'
-import gptImage2Data from './datasets/gpt-image-2.data'
-import manifestRaw from './datasets/manifest.json'
+import { fetchPromptCatalogPage } from '../hostClient/catalogs'
 
 type PickerTone = 'info' | 'success' | 'warning'
 type PickerCollection = 'all' | PromptCollection
 
 const PAGE_SIZE = 60
-const MANIFEST = manifestRaw as unknown as DatasetManifest
 
 const COLLECTION_LABELS: Record<PickerCollection, string> = {
   all: '全部图片',
   prompts: '经典提示词',
   'gpt-image-2': 'GPT-Image-2 案例',
-}
-
-let cachedCatalog: { entries: CatalogEntry[]; counts: Record<PromptCollection, number> } | null = null
-
-function loadImageCatalog() {
-  if (!cachedCatalog) {
-    const entries = buildCatalog(promptsData, gptImage2Data)
-    const counts: Record<PromptCollection, number> = { prompts: 0, 'gpt-image-2': 0 }
-    for (const entry of entries) counts[entry.collection] += 1
-    cachedCatalog = { entries, counts }
-  }
-  return cachedCatalog
 }
 
 function sourceUrl(entry: CatalogEntry): string | null {
@@ -101,22 +83,36 @@ export interface ImagePromptPickerProps {
 
 export function ImagePromptPicker({ open, onClose, onApply, onToast, applyLabel = '使用此提示词' }: ImagePromptPickerProps) {
   const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [collection, setCollection] = useState<PickerCollection>('all')
   const [category, setCategory] = useState('')
-  const [visible, setVisible] = useState(PAGE_SIZE)
   const [selectedKey, setSelectedKey] = useState('')
+  const [items, setItems] = useState<CatalogEntry[]>([])
+  const [total, setTotal] = useState(0)
+  const [counts, setCounts] = useState<Record<PromptCollection, number>>({ prompts: 0, 'gpt-image-2': 0 })
+  const [categories, setCategories] = useState<{ label: string; count: number }[]>([])
+  const [manifest, setManifest] = useState<DatasetManifest | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!open) return
     setQuery('')
+    setDebouncedQuery('')
     setCollection('all')
     setCategory('')
-    setVisible(PAGE_SIZE)
     setSelectedKey('')
     const focusTimer = window.setTimeout(() => searchRef.current?.focus(), 0)
     return () => window.clearTimeout(focusTimer)
   }, [open])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150)
+    return () => window.clearTimeout(timer)
+  }, [query])
 
   useEffect(() => {
     if (!open) return
@@ -128,16 +124,58 @@ export function ImagePromptPicker({ open, onClose, onApply, onToast, applyLabel 
   }, [open, onClose])
 
   useEffect(() => {
-    setVisible(PAGE_SIZE)
-  }, [query, collection, category])
+    if (!open) return
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    fetchPromptCatalogPage({
+      collection,
+      category: collection === 'gpt-image-2' ? category : '',
+      q: debouncedQuery,
+      offset: 0,
+      limit: PAGE_SIZE,
+    })
+      .then((page) => {
+        if (cancelled) return
+        setItems(page.items)
+        setTotal(page.total)
+        setCounts(page.counts)
+        setCategories(page.categories)
+        setManifest(page.manifest)
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : '图像提示词库加载失败')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, collection, category, debouncedQuery, reloadKey])
 
-  const { entries, counts } = useMemo(() => (open ? loadImageCatalog() : { entries: [], counts: { prompts: 0, 'gpt-image-2': 0 } }), [open])
-  const categories = useMemo(() => gptCategories(entries), [entries])
-  const filtered = useMemo(
-    () => (open ? filterCatalog(entries, { query, collection, category }) : []),
-    [open, entries, query, collection, category],
-  )
-  const selected = filtered.find((entry) => entry.key === selectedKey) ?? filtered[0] ?? null
+  const loadMore = async () => {
+    if (loadingMore || items.length >= total) return
+    setLoadingMore(true)
+    try {
+      const page = await fetchPromptCatalogPage({
+        collection,
+        category: collection === 'gpt-image-2' ? category : '',
+        q: debouncedQuery,
+        offset: items.length,
+        limit: PAGE_SIZE,
+      })
+      setItems((prev) => [...prev, ...page.items])
+      setTotal(page.total)
+    } catch (cause) {
+      onToast?.(cause instanceof Error ? cause.message : '加载更多失败', 'warning')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const totalAll = counts.prompts + counts['gpt-image-2']
+  const selected = items.find((entry) => entry.key === selectedKey) ?? items[0] ?? null
 
   if (!open) return null
 
@@ -182,7 +220,7 @@ export function ImagePromptPicker({ open, onClose, onApply, onToast, applyLabel 
             />
           </div>
           <span className="pa-muse-picker__sync">
-            共 {filtered.length} 条 · {entries.length} 条图片提示词 · {MANIFEST.generatedAt.slice(0, 10)} 同步
+            {loading ? '正在加载…' : `共 ${total} 条 · ${totalAll || '…'} 条图片提示词${manifest ? ` · ${manifest.generatedAt.slice(0, 10)} 同步` : ''}`}
           </span>
         </div>
         <div className="pa-promptlib-tabs pa-image-picker__tabs" role="tablist" aria-label="图像提示词数据集切换">
@@ -197,7 +235,7 @@ export function ImagePromptPicker({ open, onClose, onApply, onToast, applyLabel 
               onClick={() => { setCollection(tab); setCategory('') }}
             >
               {COLLECTION_LABELS[tab]}
-              <span>{tab === 'all' ? entries.length : counts[tab]}</span>
+              <span>{tab === 'all' ? (totalAll || '…') : (counts[tab] || '…')}</span>
             </button>
           ))}
         </div>
@@ -220,12 +258,19 @@ export function ImagePromptPicker({ open, onClose, onApply, onToast, applyLabel 
           </div>
         )}
         <div className="pa-muse-picker__body">
-          {filtered.length === 0 ? (
+          {error ? (
+            <div className="pa-muse-picker__state">
+              <p>{error}</p>
+              <button type="button" className="pa-secondary-button" onClick={() => setReloadKey((k) => k + 1)}>重试</button>
+            </div>
+          ) : loading && items.length === 0 ? (
+            <p className="pa-muse-picker__state">正在从本地服务加载图像提示词…</p>
+          ) : items.length === 0 ? (
             <p className="pa-muse-picker__state">没有匹配的提示词，换个关键词或分类试试。</p>
           ) : (
             <>
               <div className="pa-muse-picker__list" aria-label="图像提示词列表">
-                {filtered.slice(0, visible).map((entry) => {
+                {items.map((entry) => {
                   const active = selected?.key === entry.key
                   return (
                     <button
@@ -247,13 +292,14 @@ export function ImagePromptPicker({ open, onClose, onApply, onToast, applyLabel 
                     </button>
                   )
                 })}
-                {filtered.length > visible && (
+                {items.length < total && (
                   <button
                     type="button"
                     className="pa-secondary-button pa-image-picker__more"
-                    onClick={() => setVisible((current) => current + PAGE_SIZE)}
+                    disabled={loadingMore}
+                    onClick={() => void loadMore()}
                   >
-                    加载更多（还有 {filtered.length - visible} 条）
+                    {loadingMore ? '正在加载更多…' : `加载更多（还有 ${total - items.length} 条）`}
                   </button>
                 )}
               </div>

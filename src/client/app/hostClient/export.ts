@@ -52,3 +52,32 @@ export async function exportGraphicZip(input: { assetIds: string[]; title?: stri
   }
   return response.blob()
 }
+
+/** Export a platform delivery ZIP (adapted text + cover title + optional cover PNG + Markdown). */
+export async function exportPlatformPackage(
+  creationId: string,
+  platform: PublishPlatform,
+  coverPng: Blob | null,
+  publishItemId?: string,
+): Promise<Blob> {
+  let coverPngBase64: string | undefined
+  if (coverPng) {
+    const bytes = new Uint8Array(await coverPng.arrayBuffer())
+    let binary = ''
+    const chunk = 0x8000
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+    }
+    coverPngBase64 = btoa(binary)
+  }
+  const response = await fetch(`${BASE}.export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ creationId, format: 'platform_package', platform, publishItemId, coverPngBase64 }),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null
+    throw new HostError(body?.error ?? `导出失败 (HTTP ${response.status})`, response.status)
+  }
+  return response.blob()
+}

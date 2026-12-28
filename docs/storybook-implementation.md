@@ -1,6 +1,6 @@
 # 拍片哥工作台 · AI 专属童话书技术实现方案
 
-> 文档版本：v1.0 | 2026-12-08 | 实施对象：`paipiange/gongzuotai`（DeepSeek Harness 原生插件）
+> 文档版本：v1.0 | 2026-12-08 | 实施对象：`paipiange2/gongzuotai`（DeepSeek Harness 原生插件）
 > 实施顺序：**P0 → P1 → P2 → P3**。P0/P1/P2 是首个完整交付范围；P3 必须在前三阶段全部验收后再启动。
 > 实施状态：P0 核心代码与自动化回归已落地，原生上传、真实模型及完整 UI 实机验收仍未通过；不得进入 P1。第 14/15 节记录逐项状态与证据。
 
@@ -889,25 +889,25 @@ pnpm build
 
 源码依据（阅读 main 分支，实施前重新核对）：
 
-- [README](https://github.com/paipiange/gongzuotai/blob/main/README.md)
-- [AGENTS.md](https://github.com/paipiange/gongzuotai/blob/main/AGENTS.md)
-- [Architecture](https://github.com/paipiange/gongzuotai/blob/main/docs/architecture.md)
-- [GraphicStudioPage](https://github.com/paipiange/gongzuotai/blob/main/src/client/app/graphicStudio/GraphicStudioPage.tsx)
-- [PaipiangeRoot](https://github.com/paipiange/gongzuotai/blob/main/src/client/app/PaipiangeRoot.tsx)
-- [storyboardService](https://github.com/paipiange/gongzuotai/blob/main/src/host/textgen/storyboardService.ts)
-- [OpenAICompatImageProvider](https://github.com/paipiange/gongzuotai/blob/main/src/host/imagegen/OpenAICompatImageProvider.ts)
-- [Image types](https://github.com/paipiange/gongzuotai/blob/main/src/host/imagegen/types.ts)
-- [GenerationQueue](https://github.com/paipiange/gongzuotai/blob/main/src/host/queue/GenerationQueue.ts)
-- [generationHandlers](https://github.com/paipiange/gongzuotai/blob/main/src/host/queue/generationHandlers.ts)
-- [generation routes](https://github.com/paipiange/gongzuotai/blob/main/src/host/api/routes/generation.ts)
-- [taskOrigin](https://github.com/paipiange/gongzuotai/blob/main/src/host/taskOrigin.ts)
-- [taskResume](https://github.com/paipiange/gongzuotai/blob/main/src/client/app/taskResume.ts)
-- [taskRepository](https://github.com/paipiange/gongzuotai/blob/main/src/host/storage/taskRepository.ts)
-- [graphicSessionRepository](https://github.com/paipiange/gongzuotai/blob/main/src/host/storage/graphicSessionRepository.ts)
-- [migrations](https://github.com/paipiange/gongzuotai/blob/main/src/host/storage/migrations.ts)
-- [assetRepository](https://github.com/paipiange/gongzuotai/blob/main/src/host/storage/assetRepository.ts)
-- [paths](https://github.com/paipiange/gongzuotai/blob/main/src/host/storage/paths.ts)
-- [exportService](https://github.com/paipiange/gongzuotai/blob/main/src/host/storage/exportService.ts)
-- [ttsService](https://github.com/paipiange/gongzuotai/blob/main/src/host/videogen/ttsService.ts)
+- [README](https://github.com/paipiange2/gongzuotai/blob/main/README.md)
+- [AGENTS.md](https://github.com/paipiange2/gongzuotai/blob/main/AGENTS.md)
+- [Architecture](https://github.com/paipiange2/gongzuotai/blob/main/docs/architecture.md)
+- [GraphicStudioPage](https://github.com/paipiange2/gongzuotai/blob/main/src/client/app/graphicStudio/GraphicStudioPage.tsx)
+- [PaipiangeRoot](https://github.com/paipiange2/gongzuotai/blob/main/src/client/app/PaipiangeRoot.tsx)
+- [storyboardService](https://github.com/paipiange2/gongzuotai/blob/main/src/host/textgen/storyboardService.ts)
+- [OpenAICompatImageProvider](https://github.com/paipiange2/gongzuotai/blob/main/src/host/imagegen/OpenAICompatImageProvider.ts)
+- [Image types](https://github.com/paipiange2/gongzuotai/blob/main/src/host/imagegen/types.ts)
+- [GenerationQueue](https://github.com/paipiange2/gongzuotai/blob/main/src/host/queue/GenerationQueue.ts)
+- [generationHandlers](https://github.com/paipiange2/gongzuotai/blob/main/src/host/queue/generationHandlers.ts)
+- [generation routes](https://github.com/paipiange2/gongzuotai/blob/main/src/host/api/routes/generation.ts)
+- [taskOrigin](https://github.com/paipiange2/gongzuotai/blob/main/src/host/taskOrigin.ts)
+- [taskResume](https://github.com/paipiange2/gongzuotai/blob/main/src/client/app/taskResume.ts)
+- [taskRepository](https://github.com/paipiange2/gongzuotai/blob/main/src/host/storage/taskRepository.ts)
+- [graphicSessionRepository](https://github.com/paipiange2/gongzuotai/blob/main/src/host/storage/graphicSessionRepository.ts)
+- [migrations](https://github.com/paipiange2/gongzuotai/blob/main/src/host/storage/migrations.ts)
+- [assetRepository](https://github.com/paipiange2/gongzuotai/blob/main/src/host/storage/assetRepository.ts)
+- [paths](https://github.com/paipiange2/gongzuotai/blob/main/src/host/storage/paths.ts)
+- [exportService](https://github.com/paipiange2/gongzuotai/blob/main/src/host/storage/exportService.ts)
+- [ttsService](https://github.com/paipiange2/gongzuotai/blob/main/src/host/videogen/ttsService.ts)
 
 注意：P0 实现与自动化验证已更新到第 14/15 节，真实 Harness/模型验收尚未完成。PDF、TTS 与后续阶段保持未实施；不得将设计示例或 mock 输出视为实际生成结果。

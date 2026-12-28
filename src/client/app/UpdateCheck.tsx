@@ -11,7 +11,7 @@ declare const __APP_VERSION__: string
 // 优先读 npm registry 的 dist-tags.latest（权威、即时、无 CDN 缓存延迟），
 // 兜底读 GitHub 公开仓库的 package.json（raw / jsDelivr，带 CORS 头）。
 // api.github.com/releases 因未认证限流严格（共享代理 IP 极易 403）已弃用。
-const GITHUB_REPO = 'paipiange/gongzuotai'
+const GITHUB_REPO = 'paipiange2/gongzuotai'
 const NPM_PACKAGE = 'dsh-paipiange' // 双包（dsh-paipiange / paipiange）同步发布，latest 一致
 const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`
 

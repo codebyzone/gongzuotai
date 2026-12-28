@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMarkdownAction, renderMarkdown } from './markdown'
+import { applyMarkdownAction, insertMarkdownText, renderMarkdown, sanitizeImageUrl } from './markdown'
 
 describe('renderMarkdown', () => {
   it('renders headings, emphasis, links and escapes raw HTML', () => {
@@ -23,6 +23,38 @@ describe('renderMarkdown', () => {
     expect(html).toContain('<hr />')
   })
 
+  it('renders fenced code blocks and pipe tables with HTML escaping', () => {
+    const md = [
+      '```ts',
+      'const a = "<tag>"',
+      '```',
+      '',
+      '| 指标 | 数值 |',
+      '| --- | --- |',
+      '| **包体** | `4.5 MB` |',
+    ].join('\n')
+    const html = renderMarkdown(md)
+    expect(html).toContain('<pre><code>const a = &quot;&lt;tag&gt;&quot;</code></pre>')
+    expect(html).toContain('<table><thead><tr><th>指标</th><th>数值</th></tr></thead>')
+    expect(html).toContain('<tbody><tr><td><strong>包体</strong></td><td><code>4.5 MB</code></td></tr></tbody></table>')
+  })
+
+  it('renders safe images and blocks unsafe image schemes including svg/javascript', () => {
+    const okHost = renderMarkdown('![封面](/api/paipiange.asset?id=abc_123)')
+    expect(okHost).toContain('<img class="pa-md-img" src="/api/paipiange.asset?id=abc_123" alt="封面"')
+
+    const okHttps = renderMarkdown('![示例](https://example.com/a.png)')
+    expect(okHttps).toContain('src="https://example.com/a.png"')
+
+    const blockedJs = renderMarkdown('![x](javascript:alert(1))')
+    expect(blockedJs).not.toContain('<img')
+    expect(blockedJs).toContain('已拦截不安全图片链接')
+
+    const blockedSvg = renderMarkdown('![x](data:image/svg+xml;base64,PHN2Zz4=)')
+    expect(blockedSvg).not.toContain('<img')
+    expect(sanitizeImageUrl('data:image/png;base64,iVBORw0KGgo=')).toMatch(/^data:image\/png/)
+  })
+
   it('neutralizes javascript: and other unsafe URL schemes in links', () => {
     const js = renderMarkdown('[点我](javascript:alert(1))')
     expect(js).not.toContain('javascript:')
@@ -43,7 +75,7 @@ describe('renderMarkdown', () => {
   })
 })
 
-describe('applyMarkdownAction', () => {
+describe('applyMarkdownAction / insertMarkdownText', () => {
   it('wraps the selection for bold', () => {
     const result = applyMarkdownAction('hello world', 0, 5, 'bold')
     expect(result.value).toBe('**hello** world')
@@ -59,5 +91,15 @@ describe('applyMarkdownAction', () => {
   it('builds a link around the selection', () => {
     const result = applyMarkdownAction('点击 这里 查看', 3, 5, 'link')
     expect(result.value).toBe('点击 [这里](https://) 查看')
+  })
+
+  it('supports ordered list, hr, table, image and snippet insertion', () => {
+    expect(applyMarkdownAction('', 0, 0, 'ordered').value).toBe('\n1. 编号条目')
+    expect(applyMarkdownAction('a', 1, 1, 'hr').value).toBe('a\n\n---\n\n')
+    expect(applyMarkdownAction('', 0, 0, 'table').value).toContain('| 列 1 | 列 2 |')
+    expect(applyMarkdownAction('配图', 0, 2, 'image').value).toBe('![配图](https://)')
+    const inserted = insertMarkdownText('前文后文', 2, 2, '![图](/api/paipiange.asset?id=1)')
+    expect(inserted.value).toBe('前文![图](/api/paipiange.asset?id=1)后文')
+    expect(inserted.selectionStart).toBe(inserted.selectionEnd)
   })
 })

@@ -2,7 +2,7 @@
 
 > 文档类型：可执行开发规范 / AI Coding TODO / 验收清单  
 > 编制日期：2026-12-15  
-> 目标：在现有 `paipiange/gongzuotai` 中增量接入 OpenMontage，形成可恢复、可审核、可控成本的 AI 视频工坊。  
+> 目标：在现有 `paipiange2/gongzuotai` 中增量接入 OpenMontage，形成可恢复、可审核、可控成本的 AI 视频工坊。  
 > 执行对象：Claude Code / Codex / DeepSeek Harness 开发 Agent。  
 > 当前状态：T01–T60 已全部实现并通过最终总验收（2026-12-17），M0–M7 里程碑全部完成；仅本地交付，未发布/推送。
 
@@ -50,7 +50,7 @@
 
 | 项目 | 基线 commit | 事实 |
 |---|---|---|
-| [gongzuotai](https://github.com/paipiange/gongzuotai) | `34f85ef2e172d84b636d593ded8bf2cbe10a438e` | MIT；`package.json` 版本 0.5.2（源码版本，不等于 npm 发布版本）；React 18、TypeScript、Cordis、Harness Host/Client、pnpm 9.11.0、Node >=20、SQLite、Remotion 4.0.542 |
+| [gongzuotai](https://github.com/paipiange2/gongzuotai) | `34f85ef2e172d84b636d593ded8bf2cbe10a438e` | MIT；`package.json` 版本 0.5.2（源码版本，不等于 npm 发布版本）；React 18、TypeScript、Cordis、Harness Host/Client、pnpm 9.11.0、Node >=20、SQLite、Remotion 4.0.542 |
 | [OpenMontage](https://github.com/OpenMontageInc/OpenMontage) | `f8caaff1a75e4ebd231748890d311dd7bed89e41` | AGPL-3.0；Python 工具、YAML 工作流、Markdown Skill、JSON Schema、Agent 调度；Python 3.10+、FFmpeg、独立 Node 环境（`.node-version` 为 22.23.4） |
 
 已检查工作台实际 `migrations.ts` 的最大迁移版本为 **21**，README 的 v14 描述已落后，不能固定使用 v15 或假定 v22 永远可用。开发时重新读取 `latestSchemaVersion`，在当前最大版本之后追加迁移。
@@ -738,15 +738,15 @@ AGENT_GUIDE.md、PROJECT_CONTEXT.md、manifest、schema 和对应 skill。
 ## 11. 主要源码参考（锁定版本）
 
 工作台：
-- [package.json](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/package.json)
-- [README.md](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/README.md)
-- [Host apply](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/index.ts)
-- [API 路由注册](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/api/routes.ts)
-- [GenerationQueue](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/queue/GenerationQueue.ts)
-- [generationHandlers](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/queue/generationHandlers.ts)
-- [TaskRepository](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/storage/taskRepository.ts)
-- [SQLite migrations](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/storage/migrations.ts)
-- [LICENSE](https://github.com/paipiange/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/LICENSE)
+- [package.json](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/package.json)
+- [README.md](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/README.md)
+- [Host apply](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/index.ts)
+- [API 路由注册](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/api/routes.ts)
+- [GenerationQueue](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/queue/GenerationQueue.ts)
+- [generationHandlers](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/queue/generationHandlers.ts)
+- [TaskRepository](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/storage/taskRepository.ts)
+- [SQLite migrations](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/src/host/storage/migrations.ts)
+- [LICENSE](https://github.com/paipiange2/gongzuotai/blob/34f85ef2e172d84b636d593ded8bf2cbe10a438e/LICENSE)
 
 OpenMontage：
 - [AGENT_GUIDE.md](https://github.com/OpenMontageInc/OpenMontage/blob/f8caaff1a75e4ebd231748890d311dd7bed89e41/AGENT_GUIDE.md)
@@ -760,6 +760,6 @@ OpenMontage：
 - [Backlot README](https://github.com/OpenMontageInc/OpenMontage/blob/f8caaff1a75e4ebd231748890d311dd7bed89e41/backlot/README.md)
 - [LICENSE](https://github.com/OpenMontageInc/OpenMontage/blob/f8caaff1a75e4ebd231748890d311dd7bed89e41/LICENSE)
 
-附：[Muse2API](https://github.com/paipiange/muse2api)、[Mimi](https://github.com/paipiange/Mimi)。这两项在本次未完整核验 API 契约，分别在 T33–T36、T51 中核验后再实现。
+附：[Muse2API](https://github.com/paipiange2/muse2api)、[Mimi](https://github.com/paipiange2/Mimi)。这两项在本次未完整核验 API 契约，分别在 T33–T36、T51 中核验后再实现。
 
 **本方案结束。第一项执行 T01。**

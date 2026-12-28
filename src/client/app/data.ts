@@ -17,6 +17,7 @@ import {
   PaperPlaneTilt,
   Quotes,
   Sparkle,
+  Storefront,
   TextAa,
   VideoCamera,
 } from '@phosphor-icons/react'
@@ -30,6 +31,7 @@ export type PageId =
   | 'comic'
   | 'gzh'
   | 'muse'
+  | 'ecom'
   | 'videoStudio'
   | 'templates'
   | 'assets'
@@ -43,7 +45,7 @@ export type PageId =
   | 'about'
   | 'settings'
 
-export type StudioId = 'article' | 'image' | 'video' | 'headline' | 'marketing' | 'xiaohongshu' | 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse'
+export type StudioId = 'article' | 'image' | 'video' | 'headline' | 'marketing' | 'xiaohongshu' | 'graphic' | 'storybook' | 'comic' | 'gzh' | 'muse' | 'ecom'
 
 export type IconComponent = ComponentType<{
   size?: number | string
@@ -104,6 +106,7 @@ export const navigation: NavItem[] = [
   { id: 'create', label: 'AI 创作', icon: Sparkle, group: 'create' },
   { id: 'videoStudio', label: 'AI 视频工坊', icon: VideoCamera, group: 'create' },
   { id: 'muse', label: 'Muse 创作', icon: CloudArrowUp, group: 'create' },
+  { id: 'ecom', label: '电商带货', icon: Storefront, group: 'create' },
   { id: 'comic', label: '手绘漫画', icon: Palette, group: 'create' },
   { id: 'storybook', label: '专属童话书', icon: BookOpen, group: 'create' },
   { id: 'gzh', label: '公众号工坊', icon: Newspaper, group: 'create' },
@@ -138,6 +141,14 @@ export const quickActions: QuickAction[] = [
     icon: CloudArrowUp,
     category: '热门推荐',
     art: 'night',
+  },
+  {
+    id: 'ecom',
+    title: '电商带货工坊',
+    description: '18 大电商视觉出图（本机秒出 + 多第三方 API）、商品卖点档案、3 版脚本与合规预检',
+    icon: Storefront,
+    category: '热门推荐',
+    art: 'court',
   },
   {
     id: 'storybook',
@@ -235,6 +246,7 @@ export const pageMeta: Record<PageId, { title: string; description: string }> = 
   comic: { title: '手绘漫画', description: '把文字、图片、图文一键变成中文漫画与发布文案' },
   gzh: { title: '公众号创作工坊', description: '从选题到排版质检的公众号长文一站式创作' },
   muse: { title: 'Muse 创作', description: 'Muse2API 远程文生图、图生图、文生视频、图生视频与对话' },
+  ecom: { title: '电商带货工坊', description: '18 大电商视觉出图、商品档案、AI 3 版带货脚本与合规预检' },
   videoStudio: { title: 'AI 视频工坊', description: '本地知识视频流水线：研究、方案、剧本、分镜、素材、剪辑与渲染' },
   templates: { title: '模板中心', description: '选用创作模板，按字段快速生成内容' },
   assets: { title: '素材库', description: '统一管理图片、文字、提示词与文件' },

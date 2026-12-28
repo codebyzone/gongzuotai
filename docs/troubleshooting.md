@@ -1,6 +1,6 @@
 # 常见问题排查（Troubleshooting）
 
-本文汇总拍片哥工作台在安装与使用中最常见的问题，按「现象 → 原因 → 解决」组织。若以下条目未覆盖你的问题，请到 [Issues](https://github.com/paipiange/gongzuotai/issues) 描述现象、环境（操作系统、dsh 版本）与复现步骤。
+本文汇总拍片哥工作台在安装与使用中最常见的问题，按「现象 → 原因 → 解决」组织。若以下条目未覆盖你的问题，请到 [Issues](https://github.com/paipiange2/gongzuotai/issues) 描述现象、环境（操作系统、dsh 版本）与复现步骤。
 
 ## 目录
 

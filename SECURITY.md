@@ -19,7 +19,7 @@
 如果你发现了安全漏洞，请**不要**在公开 issue 中披露，请通过以下私密渠道联系我们：
 
 - **GitHub 私密安全通告（推荐）**：在仓库页面进入 **Security → Report a vulnerability**，或直接访问
-  `https://github.com/paipiange/gongzuotai/security/advisories/new`
+  `https://github.com/paipiange2/gongzuotai/security/advisories/new`
 - **邮件**：`security@paipiange.dev`（如该地址暂不可用，请改用 GitHub 私密通告）
 
 请在报告中尽量包含：

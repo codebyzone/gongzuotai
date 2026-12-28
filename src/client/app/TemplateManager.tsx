@@ -1,6 +1,6 @@
 import { DownloadSimple, UploadSimple, Stack } from '@phosphor-icons/react'
-import { useRef, useState } from 'react'
-import { exportTemplates, importTemplates, listTemplates, type TemplateExportPayload, type TemplateRecord } from './hostClient'
+import { useEffect, useRef, useState } from 'react'
+import { exportTemplates, importTemplates, listTemplates, type TemplateExportPayload } from './hostClient'
 
 type Toast = (message: string, tone?: 'info' | 'success' | 'warning') => void
 
@@ -17,6 +17,14 @@ export function TemplateManager({ onToast }: { onToast: Toast }) {
       setCount(null)
     }
   }
+
+  useEffect(() => {
+    let cancelled = false
+    listTemplates()
+      .then((rows) => { if (!cancelled) setCount(rows.length) })
+      .catch(() => { if (!cancelled) setCount(null) })
+    return () => { cancelled = true }
+  }, [])
 
   const handleExport = async () => {
     try {

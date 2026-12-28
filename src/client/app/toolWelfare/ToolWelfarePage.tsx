@@ -1,14 +1,13 @@
 import { ArrowSquareOut, GithubLogo, Globe, MagnifyingGlass, WarningCircle, X } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { renderMarkdown } from '../markdown'
 import { EmptyState, PageIntro, type ToastState } from '../primitives'
 import {
   TAB_LABELS,
-  categoryOptions,
   displayTitle,
-  filterItems,
   isSafeExternalUrl,
   sourceUrlOf,
+  type CategoryOption,
   type DatasetManifest,
   type RawSoftwareItem,
   type RawToolWelfareItem,
@@ -16,18 +15,7 @@ import {
   type RawWelfareItem,
   type ToolTab,
 } from './catalog'
-import softwareData from './datasets/software.data'
-import websitesData from './datasets/websites.data'
-import welfareData from './datasets/welfare.data'
-import manifestRaw from './datasets/manifest.json'
-
-const manifest = manifestRaw as unknown as DatasetManifest
-
-const DATASETS: Record<ToolTab, RawToolWelfareItem[]> = {
-  software: softwareData,
-  websites: websitesData,
-  welfare: welfareData,
-}
+import { fetchWelfareCatalogPage } from '../hostClient/catalogs'
 
 const TAB_ORDER: ToolTab[] = ['software', 'websites', 'welfare']
 
@@ -249,28 +237,72 @@ export function ToolWelfarePage({ onToast }: {
   const [tab, setTab] = useState<ToolTab>('software')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
-  const [visible, setVisible] = useState(PAGE_SIZE)
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [selected, setSelected] = useState<Selection | null>(null)
-
-  const counts = useMemo(() => {
-    const result = { software: 0, websites: 0, welfare: 0 }
-    for (const key of TAB_ORDER) result[key] = DATASETS[key].length
-    return result
-  }, [])
-
-  const categories = useMemo(() => categoryOptions(DATASETS[tab]), [tab])
-  const filtered = useMemo(
-    () => filterItems(DATASETS[tab], query).filter((item) => {
-      if (!category) return true
-      const label = (item as RawWebsiteItem | RawWelfareItem).categoryLabel
-      return label === category
-    }),
-    [tab, query, category],
-  )
+  const [items, setItems] = useState<RawToolWelfareItem[]>([])
+  const [total, setTotal] = useState(0)
+  const [counts, setCounts] = useState<Record<ToolTab, number>>({ software: 0, websites: 0, welfare: 0 })
+  const [categories, setCategories] = useState<CategoryOption[]>([])
+  const [manifest, setManifest] = useState<DatasetManifest | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
-    setVisible(PAGE_SIZE)
-  }, [tab, query, category])
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    fetchWelfareCatalogPage({
+      tab,
+      category: tab === 'software' ? '' : category,
+      q: debouncedQuery,
+      offset: 0,
+      limit: PAGE_SIZE,
+    })
+      .then((page) => {
+        if (cancelled) return
+        setItems(page.items)
+        setTotal(page.total)
+        setCounts(page.counts)
+        setCategories(page.categories)
+        setManifest(page.manifest)
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : '工具羊毛目录加载失败')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tab, category, debouncedQuery, reloadKey])
+
+  const loadMore = async () => {
+    if (loadingMore || items.length >= total) return
+    setLoadingMore(true)
+    try {
+      const page = await fetchWelfareCatalogPage({
+        tab,
+        category: tab === 'software' ? '' : category,
+        q: debouncedQuery,
+        offset: items.length,
+        limit: PAGE_SIZE,
+      })
+      setItems((prev) => [...prev, ...page.items])
+      setTotal(page.total)
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '加载更多失败', 'warning')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   useEffect(() => {
     if (!selected) return
@@ -295,8 +327,10 @@ export function ToolWelfarePage({ onToast }: {
     else setSelected({ tab: 'welfare', item: item as RawWelfareItem })
   }
 
-  const syncLabel = manifest.source.kind === 'local' ? `本地仓库 ${manifest.source.path ?? ''}` : String(manifest.source.url ?? '')
-  const syncDate = manifest.generatedAt.slice(0, 10)
+  const syncLabel = manifest
+    ? (manifest.source.kind === 'local' ? `本地仓库 ${manifest.source.path ?? ''}` : String(manifest.source.url ?? ''))
+    : '本机 Host 目录'
+  const syncDate = manifest ? manifest.generatedAt.slice(0, 10) : ''
 
   const selectedUrls = selected?.tab === 'software'
     ? [
@@ -311,7 +345,7 @@ export function ToolWelfarePage({ onToast }: {
     <div className="pa-page">
       <PageIntro
         title="工具羊毛"
-        description={`免费工具、有趣网站与福利羊毛精选。数据同步自 ${syncLabel} · ${syncDate} · 软件 ${counts.software} 条 / 网站 ${counts.websites} 条 / 福利 ${counts.welfare} 条。`}
+        description={`免费工具、有趣网站与福利羊毛精选。${manifest ? `数据同步自 ${syncLabel} · ${syncDate} · ` : ''}软件 ${counts.software || '…'} 条 / 网站 ${counts.websites || '…'} 条 / 福利 ${counts.welfare || '…'} 条。`}
       />
 
       <section className="pa-panel pa-toolwelfare-panel">
@@ -328,7 +362,7 @@ export function ToolWelfarePage({ onToast }: {
                 onClick={() => { setTab(key); setCategory('') }}
               >
                 {TAB_LABELS[key]}
-                <span>{counts[key]}</span>
+                <span>{counts[key] || '…'}</span>
               </button>
             ))}
           </div>
@@ -361,20 +395,36 @@ export function ToolWelfarePage({ onToast }: {
           </div>
         )}
 
-        <p className="pa-toolwelfare-count" role="status" aria-live="polite">共 {filtered.length} 条结果</p>
+        <p className="pa-toolwelfare-count" role="status" aria-live="polite">
+          {loading ? '正在从本地服务按需加载…' : `共 ${total} 条结果`}
+        </p>
 
-        {filtered.length === 0 ? (
+        {error ? (
+          <EmptyState
+            title="工具羊毛加载失败"
+            description={error}
+            action="重试"
+            onAction={() => setReloadKey((k) => k + 1)}
+          />
+        ) : loading && items.length === 0 ? (
+          <p className="pa-toolwelfare-count">正在按需加载数据集…</p>
+        ) : items.length === 0 ? (
           <EmptyState title="没有匹配的内容" description="换个关键词或分类试试" action="清空筛选" onAction={() => { setQuery(''); setCategory('') }} />
         ) : (
           <>
             <div className="pa-toolwelfare-grid">
-              {filtered.slice(0, visible).map((item) => (
+              {items.map((item) => (
                 <Card key={item.slug} tab={tab} item={item} onOpen={() => openDetail(tab, item)} />
               ))}
             </div>
-            {filtered.length > visible && (
-              <button type="button" className="pa-secondary-button pa-toolwelfare-more" onClick={() => setVisible((current) => current + PAGE_SIZE)}>
-                加载更多（还有 {filtered.length - visible} 条）
+            {items.length < total && (
+              <button
+                type="button"
+                className="pa-secondary-button pa-toolwelfare-more"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                {loadingMore ? '正在加载更多…' : `加载更多（还有 ${total - items.length} 条）`}
               </button>
             )}
           </>

@@ -1,6 +1,6 @@
 {
   "name": "dsh-paipiange",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "面向 DeepSeek Harness 的本地优先 AI 内容创作工作台：公众号/小红书/知乎/头条多平台文案、配图、视频与 Q 版情侣漫画，一键选题到发布。",
   "license": "MIT",
   "author": "paipiange contributors",
@@ -68,9 +68,11 @@
     "sync:writing-style": "node scripts/sync-writing-style.mjs",
     "sbom": "node scripts/generate-sbom.mjs",
     "sbom:check": "node scripts/generate-sbom.mjs --check",
-    "prepack": "pnpm sbom:check && pnpm build:plugin",
-    "prepublishOnly": "pnpm typecheck && pnpm sbom:check && pnpm test && pnpm build:plugin",
-    "release": "pnpm typecheck && pnpm sbom:check && pnpm test && pnpm build:plugin && npm pack --pack-destination .artifacts"
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "prepack": "pnpm sbom:check && pnpm build:plugin && pnpm check:bundle",
+    "prepublishOnly": "pnpm typecheck && pnpm sbom:check && pnpm check:privacy && pnpm test && pnpm build:plugin && pnpm check:bundle",
+    "release": "pnpm typecheck && pnpm sbom:check && pnpm check:privacy && pnpm test && pnpm build:plugin && pnpm check:bundle && npm pack --pack-destination .artifacts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "^4.1.0",

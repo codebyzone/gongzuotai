@@ -403,7 +403,7 @@ async function importFixtureProject(base: string, options: {
     pipeline: 'demo-pipeline',
     ...(options.newVersion ? { newVersion: true } : {}),
     title: options.title ?? '拍片哥工作台 v0.5.3 宣传片',
-    repoUrl: 'https://github.com/paipiange/gongzuotai.git',
+    repoUrl: 'https://github.com/paipiange2/gongzuotai.git',
     version: '0.5.3',
     licenseAttribution: '拍片哥工作台项目及截图作者',
     readme: options.readme,
@@ -449,7 +449,7 @@ describe('OpenMontage GitHub promo import (T44)', () => {
       clientRequestId: 'github-promo-e2e-import-1',
       pipeline: 'demo-pipeline',
       title: '拍片哥工作台 v0.5.3 宣传片',
-      repoUrl: 'https://github.com/paipiange/gongzuotai.git',
+      repoUrl: 'https://github.com/paipiange2/gongzuotai.git',
       version: '0.5.3',
       licenseAttribution: '拍片哥工作台项目及截图作者',
       readme: ZH_README,
@@ -478,10 +478,10 @@ describe('OpenMontage GitHub promo import (T44)', () => {
         status: 'draft',
         revision: 1,
         sourceType: 'github',
-        sourceId: 'github:paipiange/gongzuotai',
+        sourceId: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
         settings: {
-          topic: 'paipiange/gongzuotai v0.5.3 GitHub 项目宣传片',
+          topic: 'paipiange2/gongzuotai v0.5.3 GitHub 项目宣传片',
           language: 'zh-CN',
           durationSec: 17,
           aspectRatio: '16:9',
@@ -499,7 +499,7 @@ describe('OpenMontage GitHub promo import (T44)', () => {
       },
       import: {
         sourceType: 'github',
-        sourceId: 'github:paipiange/gongzuotai',
+        sourceId: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
         importVersion: 1,
         retentionPolicy: 'retain_snapshot',
@@ -517,10 +517,10 @@ describe('OpenMontage GitHub promo import (T44)', () => {
     expect(extraction).toMatchObject({
       version: '1.0',
       repo: {
-        repoUrl: 'https://github.com/paipiange/gongzuotai',
-        owner: 'paipiange',
+        repoUrl: 'https://github.com/paipiange2/gongzuotai',
+        owner: 'paipiange2',
         name: 'gongzuotai',
-        fullName: 'paipiange/gongzuotai',
+        fullName: 'paipiange2/gongzuotai',
       },
       projectTitle: '拍片哥工作台 v0.5.3 宣传片',
       projectTitleEn: 'Paipiange Workbench',
@@ -627,9 +627,9 @@ describe('OpenMontage GitHub promo import (T44)', () => {
     expect(extraction.script.scenes.map((scene) => scene.durationSec)).toEqual([3, 3.2, 3.2, 3.5, 3.2])
     expect(extraction.script.totalDurationSec).toBe(16.1)
     const intro = extraction.script.scenes[0]
-    expect(intro.subtitleZh).toContain('paipiange/gongzuotai · v0.5.3 · 许可证 MIT')
+    expect(intro.subtitleZh).toContain('paipiange2/gongzuotai · v0.5.3 · 许可证 MIT')
     expect(intro.subtitleZh).toContain('本地内容创作与本地渲染出片工作台。')
-    expect(intro.subtitleEn).toContain('paipiange/gongzuotai · v0.5.3 · License MIT')
+    expect(intro.subtitleEn).toContain('paipiange2/gongzuotai · v0.5.3 · License MIT')
     expect(intro.subtitleEn).toContain('Local content creation workbench.')
     expect(intro.sourceRef).toBe('README.md · version 0.5.3 · license MIT')
     const feature1 = extraction.script.scenes[1]
@@ -654,7 +654,7 @@ describe('OpenMontage GitHub promo import (T44)', () => {
     expect(recordingScene.sourceRef).toContain(`visual:recording-1 · sha256:${sha256(recordingBytes).slice(0, 12)}`)
     const outro = extraction.script.scenes[4]
     expect(outro.subtitleZh).toContain('版本 v0.5.3 · 许可证 MIT')
-    expect(outro.subtitleZh).toContain('https://github.com/paipiange/gongzuotai')
+    expect(outro.subtitleZh).toContain('https://github.com/paipiange2/gongzuotai')
     expect(outro.subtitleZh).toContain('未使用 AI 模拟界面')
     expect(outro.subtitleEn).toContain('Version 0.5.3 · License MIT')
     expect(outro.subtitleEn).toContain('no AI-simulated UI')
@@ -676,14 +676,14 @@ describe('OpenMontage GitHub promo import (T44)', () => {
       sourceReference: {
         state: 'available',
         sourceType: 'github',
-        sourceId: 'github:paipiange/gongzuotai',
+        sourceId: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
         snapshotRetained: true,
         missingAssetRefs: [],
         warnings: [],
       },
       snapshot: {
-        title: 'paipiange/gongzuotai 0.5.3 宣传片素材',
+        title: 'paipiange2/gongzuotai 0.5.3 宣传片素材',
         sourceStatus: 'available',
         license: { licenseStatus: 'declared', license: 'MIT', attribution: '拍片哥工作台项目及截图作者' },
       },
@@ -735,7 +735,7 @@ describe('OpenMontage GitHub promo import (T44)', () => {
     expect(explicitVersion.data.project.id).not.toBe(projectId)
     expect(explicitVersion.data.import).toMatchObject({
       sourceType: 'github',
-      sourceId: 'github:paipiange/gongzuotai',
+      sourceId: 'github:paipiange2/gongzuotai',
       sourceRevision: 1,
       importVersion: 2,
       snapshotHash,
@@ -779,7 +779,7 @@ describe('OpenMontage GitHub promo import (T44)', () => {
       const promoRow = storage.db.prepare(
         'SELECT source_repo, source_revision, extraction_json FROM video_project_github_promos WHERE project_id = ?',
       ).get(projectId) as { source_repo: string; source_revision: number; extraction_json: string }
-      expect(promoRow.source_repo).toBe('github:paipiange/gongzuotai')
+      expect(promoRow.source_repo).toBe('github:paipiange2/gongzuotai')
       expect(promoRow.source_revision).toBe(1)
       expect(JSON.parse(promoRow.extraction_json)).toEqual(extraction)
       const eventRows = storage.db.prepare(
@@ -792,7 +792,7 @@ describe('OpenMontage GitHub promo import (T44)', () => {
       }
       expect(payload.import).toMatchObject({
         sourceType: 'github',
-        sourceId: 'github:paipiange/gongzuotai',
+        sourceId: 'github:paipiange2/gongzuotai',
         sourceRevision: 1,
         snapshotHash,
         importVersion: 1,
@@ -997,7 +997,7 @@ describe('OpenMontage GitHub promo import (T44)', () => {
     }
     expect(zhSources).toMatchObject({
       schemaVersion: '1.0',
-      repo: { fullName: 'paipiange/gongzuotai' },
+      repo: { fullName: 'paipiange2/gongzuotai' },
       projectVersion: '0.5.3',
       license: { license: 'MIT', licenseStatus: 'declared' },
       output: {

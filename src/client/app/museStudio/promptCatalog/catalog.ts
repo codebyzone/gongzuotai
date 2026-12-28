@@ -1,10 +1,10 @@
 /**
- * Muse 视频提示词目录数据层：把打包进前端的 muse-prompts.data.ts 归一化为选择器目录，
- * 提供搜索、分类、套用参数解析（画幅/时长/参考图）与缓存加载。
+ * Muse 视频提示词目录数据层：提供搜索、分类、套用参数解析（画幅/时长/参考图）
+ * 与从 Host 按需拉取目录的缓存加载（数据集由 Host 侧 `lib/datasets/muse-prompts.json` 提供，
+ * 不再静态打进浏览器单文件 bundle）。
  * 数据集由 scripts/sync-muse-prompts.mjs 同步，见 datasets/manifest.json。
  */
-import manifestRaw from './datasets/manifest.json'
-import museData from './datasets/muse-prompts.data'
+import { fetchMuseCatalogPage } from '../../hostClient/catalogs'
 
 /** Muse 提示词输入上限；数据集最长约 7300 字，放宽到 8000 以完整容纳。 */
 export const MUSE_PROMPT_MAX_LENGTH = 8000
@@ -185,17 +185,27 @@ export function resolveMusePromptApply(entry: MusePromptEntry): MusePromptApply 
 }
 
 let cachedCatalog: MusePromptCatalog | null = null
+let inflightCatalog: Promise<MusePromptCatalog> | null = null
 
 /**
- * 首次调用时归一化目录并缓存结果。
- * 用静态 import 打包数据（插件客户端为单文件 CJS 工厂，动态 chunk 的 require 在宿主里不可用）。
+ * 首次调用时从 Host 侧 `/api/paipiange.catalog.muse?all=1` 按需拉取并缓存；
+ * 失败后清理 inflight 状态以便用户点击重试。
  */
 export function loadMusePromptCatalog(): Promise<MusePromptCatalog> {
-  if (!cachedCatalog) {
-    cachedCatalog = {
-      entries: buildMuseCatalog(museData),
-      manifest: manifestRaw as unknown as MusePromptManifest,
-    }
+  if (cachedCatalog) return Promise.resolve(cachedCatalog)
+  if (!inflightCatalog) {
+    inflightCatalog = fetchMuseCatalogPage({ all: true })
+      .then((response) => {
+        const result: MusePromptCatalog = {
+          entries: response.items,
+          manifest: response.manifest,
+        }
+        cachedCatalog = result
+        return result
+      })
+      .finally(() => {
+        inflightCatalog = null
+      })
   }
-  return Promise.resolve(cachedCatalog)
+  return inflightCatalog
 }

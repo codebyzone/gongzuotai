@@ -3146,3 +3146,52 @@ export function getOpenMontageDiagnostics(projectId?: string): Promise<OpenMonta
   const params = projectId ? new URLSearchParams({ projectId }) : null
   return apiFetch<OpenMontageDiagnosticsResponse>(`.openmontage.diagnostics${params ? `?${params.toString()}` : ''}`)
 }
+
+export interface OpenMontageLocalAsrBackendProbe {
+  kind: 'faster-whisper' | 'whisper-cli' | 'whisper-cli-python'
+  label: string
+  available: boolean
+  detail: string
+}
+
+export interface OpenMontageLocalAsrInstallCommand {
+  key: string
+  label: string
+  command: string
+}
+
+export interface OpenMontageLocalAsrStatus {
+  available: boolean
+  activeBackend: 'faster-whisper' | 'whisper-cli' | 'whisper-cli-python' | null
+  backends: OpenMontageLocalAsrBackendProbe[]
+  offlineOnly: true
+  paidCalls: false
+  installHint: string
+  installCommands?: OpenMontageLocalAsrInstallCommand[]
+}
+
+export interface OpenMontageLocalAsrTranscribeResult {
+  srt: string
+  segmentCount: number
+  backend: 'faster-whisper' | 'whisper-cli' | 'whisper-cli-python'
+  language: string
+  model: string
+  durationMs: number
+  offlineOnly: true
+  paidCalls: false
+}
+
+export function getOpenMontageLocalAsrStatus(): Promise<OpenMontageLocalAsrStatus> {
+  return apiFetch<OpenMontageLocalAsrStatus>('.openmontage.asr.status')
+}
+
+export function transcribeAssetWithLocalAsr(input: {
+  assetId: string
+  language?: string
+  model?: string
+}): Promise<OpenMontageLocalAsrTranscribeResult> {
+  return apiFetch<OpenMontageLocalAsrTranscribeResult>('.openmontage.asr.transcribe', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}

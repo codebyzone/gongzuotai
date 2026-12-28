@@ -1,6 +1,6 @@
 /**
  * 首页默认远程轮播图：专属的首页轮播图（2508×627 横版，人物右侧 + 左侧留白），
- * 托管在 GitHub 公开仓库（paipiange/gongzuotai）的 raw 地址，经 jsDelivr CDN 加速。
+ * 托管在 GitHub 公开仓库（paipiange2/gongzuotai）的 raw 地址，经 jsDelivr CDN 加速。
  *
  * 这些图片不进插件包（瘦包），首页 <img> 直接引用远程地址；加载失败时 Hero 会
  * 自动跳过该张（onError 隐藏），且第一张永远是内置 base64 兜底图（HERO_BG）。
@@ -10,7 +10,7 @@
  * 专属 banner，走前端 jsDelivr 直接引用。
  */
 
-const CDN = 'https://cdn.jsdelivr.net/gh/paipiange/gongzuotai@main'
+const CDN = 'https://cdn.jsdelivr.net/gh/paipiange2/gongzuotai@main'
 const DIR = 'src/host/assets/carousel'
 
 /** 生成仓库内相对路径的 jsDelivr 完整 URL。 */

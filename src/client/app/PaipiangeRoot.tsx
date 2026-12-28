@@ -20,6 +20,8 @@ import { StorybookPage, type StorybookTarget } from './storybook/StorybookPage'
 import { ComicStudioPage } from './comicStudio/ComicStudioPage'
 import { GzhStudioPage } from './gzhStudio/GzhStudioPage'
 import { MuseStudioPage } from './museStudio/MuseStudioPage'
+import { EcomStudioPage } from './ecomStudio/EcomStudioPage'
+import type { EcomVideoDraft } from './ecomStudio/ecomStorage'
 import { VideoStudioPage } from './videoStudio/VideoStudioPage'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OpenMontageStatus, TaskRecord } from './hostClient'
@@ -58,6 +60,7 @@ export function PaipiangeRoot() {
   const [comicTargetProjectId, setComicTargetProjectId] = useState<string | null>(null)
   const [gzhTargetProjectId, setGzhTargetProjectId] = useState<string | null>(null)
   const [videoTargetProjectId, setVideoTargetProjectId] = useState<string | null>(null)
+  const [videoDraft, setVideoDraft] = useState<EcomVideoDraft | null>(null)
   const [museResumeTask, setMuseResumeTask] = useState<TaskRecord | null>(null)
   const [museInitialPrompt, setMuseInitialPrompt] = useState<MusePromptEntry | null>(null)
   const [openMontageStatus, setOpenMontageStatus] = useState<OpenMontageStatus | null>(null)
@@ -172,6 +175,7 @@ export function PaipiangeRoot() {
   const navigate = (page: PageId) => {
     if (!canLeaveStorybook()) return
     setVideoTargetProjectId(null)
+    setVideoDraft(null)
     if (page === 'storybook') {
       setStorybookVisit(n => n + 1)
       setActivePage('storybook')
@@ -214,6 +218,13 @@ export function PaipiangeRoot() {
       setMobileOpen(false)
       return
     }
+    if (page === 'ecom') {
+      setActivePage('ecom')
+      setStudio('ecom')
+      setSelectedCreation(null)
+      setMobileOpen(false)
+      return
+    }
     setActivePage(page)
     setStudio(null)
     setSelectedCreation(null)
@@ -223,6 +234,7 @@ export function PaipiangeRoot() {
   const openStudio = (id: StudioId) => {
     if (!canLeaveStorybook()) return
     setVideoTargetProjectId(null)
+    setVideoDraft(null)
     setStorybookTarget(null)
     if (id === 'storybook') setStorybookVisit(n => n + 1)
     if (id === 'comic') setComicTargetProjectId(null)
@@ -231,7 +243,7 @@ export function PaipiangeRoot() {
       setMuseResumeTask(null)
       setMuseInitialPrompt(null)
     }
-    setActivePage(id === 'storybook' ? 'storybook' : id === 'comic' ? 'comic' : id === 'gzh' ? 'gzh' : id === 'muse' ? 'muse' : 'create')
+    setActivePage(id === 'storybook' ? 'storybook' : id === 'comic' ? 'comic' : id === 'gzh' ? 'gzh' : id === 'muse' ? 'muse' : id === 'ecom' ? 'ecom' : 'create')
     setStudio(id)
     setSelectedCreation(null)
     setStudioResumeTask(null)
@@ -242,6 +254,7 @@ export function PaipiangeRoot() {
 
   const openVideoProjectFromGzh = (projectId: string) => {
     setGzhTargetProjectId(null)
+    setVideoDraft(null)
     setVideoTargetProjectId(projectId)
     setStudio(null)
     setActivePage('videoStudio')
@@ -251,6 +264,7 @@ export function PaipiangeRoot() {
 
   const openVideoProjectFromComic = (projectId: string) => {
     setComicTargetProjectId(null)
+    setVideoDraft(null)
     setVideoTargetProjectId(projectId)
     setStudio(null)
     setActivePage('videoStudio')
@@ -259,6 +273,7 @@ export function PaipiangeRoot() {
   }
 
   const openVideoProjectFromHotspot = (projectId: string) => {
+    setVideoDraft(null)
     setVideoTargetProjectId(projectId)
     setStudio(null)
     setActivePage('videoStudio')
@@ -268,7 +283,17 @@ export function PaipiangeRoot() {
 
   const openVideoProjectFromStorybook = (projectId: string) => {
     setStorybookTarget(null)
+    setVideoDraft(null)
     setVideoTargetProjectId(projectId)
+    setStudio(null)
+    setActivePage('videoStudio')
+    setSelectedCreation(null)
+    setMobileOpen(false)
+  }
+
+  const sendToVideoStudio = (draft: EcomVideoDraft) => {
+    setVideoTargetProjectId(null)
+    setVideoDraft(draft)
     setStudio(null)
     setActivePage('videoStudio')
     setSelectedCreation(null)
@@ -333,6 +358,16 @@ export function PaipiangeRoot() {
       setActivePage('muse')
       setMobileOpen(false)
       showToast('已回到 Muse 创作中心，可继续查看任务结果', 'info')
+      return
+    }
+    if (destination.kind === 'ecom') {
+      setSelectedCreation(null)
+      setStudioResumeTask(null)
+      setTemplateResumeTask(null)
+      setStudio('ecom')
+      setActivePage('ecom')
+      setMobileOpen(false)
+      showToast('已回到电商带货工坊', 'info')
       return
     }
     const resumeState = storedTaskOrigin(task)?.state ?? {}
@@ -465,7 +500,7 @@ export function PaipiangeRoot() {
 
   const goBack = () => {
     if (!canLeaveStorybook()) return
-    if (studio === 'storybook' || studio === 'comic' || studio === 'gzh' || studio === 'muse') {
+    if (studio === 'storybook' || studio === 'comic' || studio === 'gzh' || studio === 'muse' || studio === 'ecom') {
       setStudio(null)
       setStorybookTarget(null)
       setComicTargetProjectId(null)
@@ -513,10 +548,11 @@ export function PaipiangeRoot() {
             {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} onVideoCreated={openVideoProjectFromStorybook} />}
             {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} onVideoCreated={openVideoProjectFromComic} />}
             {studio === 'gzh' && <GzhStudioPage targetProjectId={gzhTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} onVideoCreated={openVideoProjectFromGzh} />}
-            {activePage === 'videoStudio' && !studio && <VideoStudioPage status={openMontageStatus} targetProjectId={videoTargetProjectId} onTargetConsumed={() => setVideoTargetProjectId(null)} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
+            {activePage === 'videoStudio' && !studio && <VideoStudioPage status={openMontageStatus} targetProjectId={videoTargetProjectId} onTargetConsumed={() => setVideoTargetProjectId(null)} initialDraft={videoDraft} onInitialDraftConsumed={() => setVideoDraft(null)} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {studio === 'muse' && <MuseStudioPage resumeTask={museResumeTask} onResumeConsumed={() => setMuseResumeTask(null)} initialPrompt={museInitialPrompt} onInitialPromptConsumed={() => setMuseInitialPrompt(null)} onOpenSettings={() => navigate('settings')} onOpenAssets={() => navigate('assets')} onToast={showToast} />}
-            {studio && studio !== 'graphic' && studio !== 'storybook' && studio !== 'comic' && studio !== 'gzh' && studio !== 'muse' && <StudioPage studio={studio} initialCreation={selectedCreation} resumeTask={studioResumeTask} initialPrompt={studioInitialPrompt ?? undefined} onResumeConsumed={() => setStudioResumeTask(null)} onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null); setStudioInitialPrompt(null) }} onSave={saveCreation} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
-            {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && activePage !== 'gzh' && activePage !== 'muse' && activePage !== 'videoStudio' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} onUseMusePrompt={useMusePrompt} onOpenGzhProject={(projectId) => { setGzhTargetProjectId(projectId); setStudio('gzh'); setActivePage('gzh'); setMobileOpen(false) }} onOpenVideoProject={openVideoProjectFromHotspot} showOpenMontage={openMontageAvailable} />}
+            {studio === 'ecom' && <EcomStudioPage onOpenSettings={() => navigate('settings')} onOpenAssets={() => navigate('assets')} onOpenPublish={() => navigate('publish')} onSendToVideoStudio={sendToVideoStudio} onSaveCreation={saveCreation} onToast={showToast} />}
+            {studio && studio !== 'graphic' && studio !== 'storybook' && studio !== 'comic' && studio !== 'gzh' && studio !== 'muse' && studio !== 'ecom' && <StudioPage studio={studio} initialCreation={selectedCreation} resumeTask={studioResumeTask} initialPrompt={studioInitialPrompt ?? undefined} onResumeConsumed={() => setStudioResumeTask(null)} onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null); setStudioInitialPrompt(null) }} onSave={saveCreation} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
+            {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && activePage !== 'gzh' && activePage !== 'muse' && activePage !== 'ecom' && activePage !== 'videoStudio' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} onUseMusePrompt={useMusePrompt} onOpenGzhProject={(projectId) => { setGzhTargetProjectId(projectId); setStudio('gzh'); setActivePage('gzh'); setMobileOpen(false) }} onOpenVideoProject={openVideoProjectFromHotspot} showOpenMontage={openMontageAvailable} />}
           </ErrorBoundary>
         </main>
       </div>

@@ -19,7 +19,8 @@ const cleanups: Array<() => void> = []
 const originalFetch = globalThis.fetch
 
 const ENGINE_COMMIT = 'f8caaff1a75e4ebd231748890d311dd7bed89e41'
-const FETCHED_AT = '2026-12-16T08:00:00.000Z'
+// Relative to test run time so seeded cache stays within the 7-day retention window.
+const FETCHED_AT = new Date(Date.now() - 60_000).toISOString()
 const FETCHED_AT_MS = Date.parse(FETCHED_AT)
 const AGGREGATE_QUERY: HotQuery = { kind: 'aggregate', range: 'today' }
 
