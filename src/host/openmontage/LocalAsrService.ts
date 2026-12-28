@@ -394,7 +394,12 @@ export class LocalAsrService {
       throw new LocalAsrError('LOCAL_ASR_UNSUPPORTED_MEDIA', `素材类型不支持语音转写（${asset.mimeType || ext || '未知'}）`, 422)
     }
 
-    const mediaPath = assets.resolveAbsolutePath(asset)
+    let mediaPath: string
+    try {
+      mediaPath = assets.resolveAbsolutePath(asset)
+    } catch {
+      throw new LocalAsrError('LOCAL_ASR_ASSET_FORBIDDEN', '拒绝读取越界路径或符号链接素材', 403)
+    }
     if (!existsSync(mediaPath)) {
       throw new LocalAsrError('LOCAL_ASR_ASSET_NOT_FOUND', '素材文件在磁盘上不存在', 404)
     }
